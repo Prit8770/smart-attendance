@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   LogOut, User, MapPin, Navigation, History, CheckCircle2, XCircle, RefreshCw, 
-  Smartphone, Sun, Moon, QrCode, Camera, ShieldAlert, ZoomIn, ZoomOut, GraduationCap,
+  Smartphone, Sun, Moon, QrCode, ScanQrCode, Home, Camera, ShieldAlert, ZoomIn, ZoomOut, GraduationCap,
   LayoutGrid, BarChart3, Calendar, FileText, Bell, Settings, ShieldCheck, Clock, 
   BookOpen, Menu, X, ChevronRight, Send, Check, AlertCircle, Award, Info, Search, Building2,
   KeyRound, ClipboardList, Download, Paperclip
@@ -2985,77 +2985,54 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
         </main>
       </div>
 
-      {/* Mobile Curved Dock Bottom Navigation Bar (Paytm / Fintech FAB Scoop Notch Style) */}
+      {/* Mobile Curved Dock Bottom Navigation Bar (Matching Reference UI) */}
       <div className="student-mobile-curved-dock">
-        {/* SVG Curved Scoop Notch Background matching reference image */}
-        <svg className="student-dock-svg-bg" viewBox="0 0 375 68" preserveAspectRatio="none">
-          {/* Soft Scoop Shadow Groove */}
+        {/* SVG Curved Scoop Notch Background matching reference image 2 */}
+        <svg className="student-dock-svg-bg" viewBox="0 0 375 70" preserveAspectRatio="none">
+          {/* Main White Dock Body with Smooth Rounded Corners & Shoulders */}
           <path 
-            d="M 134,12 C 148,12 154,54 187.5,54 C 221,54 227,12 241,12 Z" 
-            fill="#cbd5e1" 
-            opacity="0.5"
-          />
-          {/* Main White Dock Body with Top Rounded Corners */}
-          <path 
-            d="M 16,12 L 134,12 C 148,12 154,50 187.5,50 C 221,50 227,12 241,12 L 359,12 C 368,12 375,19 375,28 L 375,68 L 0,68 L 0,28 C 0,19 7,12 16,12 Z" 
+            d="M 0,26 C 0,16 8,10 20,10 L 130,10 C 142,10 149,14 155,22 C 161,30 172,45 187.5,45 C 203,45 214,30 220,22 C 226,14 233,10 245,10 L 355,10 C 367,10 375,16 375,26 L 375,70 L 0,70 Z" 
             fill="#ffffff" 
+          />
+          {/* Top Border Line with Rounded Curvature */}
+          <path 
+            d="M 0,26 C 0,16 8,10 20,10 L 130,10 C 142,10 149,14 155,22 C 161,30 172,45 187.5,45 C 203,45 214,30 220,22 C 226,14 233,10 245,10 L 355,10 C 367,10 375,16 375,26" 
+            fill="none" 
+            stroke="#e2e8f0" 
+            strokeWidth="1.2" 
           />
         </svg>
 
         <div className="student-dock-content">
-          {/* Slot 1: Leave */}
+          {/* Slot 1: Home */}
+          <button
+            type="button"
+            className={`student-dock-item ${activeTab === 'mark-attendance' ? 'active' : ''}`}
+            onClick={() => setActiveTab('mark-attendance')}
+          >
+            <Home size={21} strokeWidth={activeTab === 'mark-attendance' ? 2.4 : 2} />
+            <span>Home</span>
+          </button>
+
+          {/* Slot 2: Leave */}
           <button
             type="button"
             className={`student-dock-item ${activeTab === 'leave' ? 'active' : ''}`}
             onClick={() => setActiveTab('leave')}
           >
-            <FileText size={21} />
+            <FileText size={21} strokeWidth={activeTab === 'leave' ? 2.4 : 2} />
             <span>Leave</span>
           </button>
 
-          {/* Slot 2: Notice / Notification */}
-          <button
-            type="button"
-            className={`student-dock-item ${activeTab === 'notices' ? 'active' : ''}`}
-            onClick={() => setActiveTab('notices')}
-            style={{ position: 'relative' }}
-          >
-            <div style={{ position: 'relative', display: 'inline-flex' }}>
-              <Bell size={21} />
-              {unreadNoticeCount > 0 && (
-                <span style={{
-                  position: 'absolute',
-                  top: '-3px',
-                  right: '-6px',
-                  background: '#ef4444',
-                  color: '#ffffff',
-                  fontSize: '0.65rem',
-                  fontWeight: '800',
-                  minWidth: '15px',
-                  height: '15px',
-                  padding: '0 4px',
-                  borderRadius: '10px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  border: '1.5px solid #ffffff'
-                }}>
-                  {unreadNoticeCount}
-                </span>
-              )}
-            </div>
-            <span>Notice</span>
-          </button>
-
-          {/* Center Elevated Floating Action Button (FAB): Mark Attendance / QR */}
+          {/* Center Elevated Floating Action Button (FAB): Scan / QR */}
           <div className="student-fab-container">
             <button
               type="button"
-              className={`student-fab-btn ${activeTab === 'mark-attendance' ? 'active' : ''}`}
+              className="student-fab-btn"
               onClick={() => setActiveTab('mark-attendance')}
               title="Mark Attendance"
             >
-              <QrCode size={25} color="#ffffff" strokeWidth={2.4} />
+              <ScanQrCode size={22} color="#ffffff" strokeWidth={2.4} />
             </button>
           </div>
 
@@ -3065,17 +3042,17 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             className={`student-dock-item ${activeTab === 'report' ? 'active' : ''}`}
             onClick={() => setActiveTab('report')}
           >
-            <BarChart3 size={20} />
+            <BarChart3 size={20} strokeWidth={activeTab === 'report' ? 2.4 : 2} />
             <span>Report</span>
           </button>
 
-          {/* Slot 5: Profile (Last option in footer dock) */}
+          {/* Slot 5: Profile */}
           <button
             type="button"
             className={`student-dock-item ${activeTab === 'profile' ? 'active' : ''}`}
             onClick={() => setActiveTab('profile')}
           >
-            <User size={20} />
+            <User size={20} strokeWidth={activeTab === 'profile' ? 2.4 : 2} />
             <span>Profile</span>
           </button>
         </div>

@@ -1218,72 +1218,6 @@ export default function FacultyDashboard({
   const [selectedSubject, setSelectedSubject] = useState('');
   const [selectedSubjectKey, setSelectedSubjectKey] = useState('');
 
-  // Extract unique semester numbers assigned to this faculty member that have student records in database
-  const assignedSemesters = (() => {
-    const semSet = new Set();
-    const rawDept = activeUser?.department || '';
-    let subs = Array.isArray(activeUser?.subjects) ? activeUser.subjects : [];
-    
-    if (subs.length === 0 && rawDept.includes('||SUB:')) {
-      try {
-        const jsonStr = rawDept.split('||SUB:')[1].split('||')[0];
-        const parsed = JSON.parse(jsonStr);
-        if (Array.isArray(parsed)) subs = parsed;
-      } catch(e) {}
-    }
-
-    // Build set of active semesters present in student database records
-    const activeStudentSemSet = new Set();
-    if (studentsList && Array.isArray(studentsList)) {
-      studentsList.forEach(st => {
-        if (st && st.semester !== undefined && st.semester !== null) {
-          const num = String(st.semester).replace(/\D/g, '');
-          if (num) activeStudentSemSet.add(num);
-        }
-      });
-    }
-
-    subs.forEach(s => {
-      if (s && s.semester) {
-        const semNum = String(s.semester).replace(/\D/g, '');
-        if (semNum) {
-          // If student records are loaded, only include semesters that actually have student records
-          if (activeStudentSemSet.size === 0 || activeStudentSemSet.has(semNum)) {
-            semSet.add(semNum);
-          }
-        }
-      }
-    });
-
-    const list = Array.from(semSet).sort((a, b) => Number(a) - Number(b));
-    if (list.length > 0) return list;
-
-    // Fallback: extract semesters from today's/past sessions or logs conducted by this faculty
-    const sessionSemSet = new Set();
-    (facultySessionsToday || []).forEach(sess => {
-      if (sess.semester) {
-        const num = String(sess.semester).replace(/\D/g, '');
-        if (num) {
-          if (activeStudentSemSet.size === 0 || activeStudentSemSet.has(num)) {
-            sessionSemSet.add(num);
-          }
-        }
-      }
-    });
-    (liveLogs || []).forEach(log => {
-      if (log.semester) {
-        const num = String(log.semester).replace(/\D/g, '');
-        if (num) {
-          if (activeStudentSemSet.size === 0 || activeStudentSemSet.has(num)) {
-            sessionSemSet.add(num);
-          }
-        }
-      }
-    });
-
-    return Array.from(sessionSemSet).sort((a, b) => Number(a) - Number(b));
-  })();
-
   // All teaching subjects assigned to this faculty
   const allFacultySubjects = (() => {
     const subMap = new Map();
@@ -1330,37 +1264,53 @@ export default function FacultyDashboard({
     return Array.from(subMap.values());
   })();
 
-  // Extract unique semester numbers strictly assigned to this faculty member THAT ALSO HAVE REGISTERED STUDENTS
-  const facultyAssignedSemesters = (() => {
+  // Extract unique semester numbers assigned to this faculty member directly from assigned subjects
+  const assignedSemesters = (() => {
     const semSet = new Set();
-    const semestersWithStudents = new Set(
-      (studentsList || []).map(st => String(st.semester || '').replace(/\D/g, '').trim()).filter(Boolean)
-    );
-
     (allFacultySubjects || []).forEach(s => {
-      if (s && s.semester) {
-        const num = String(s.semester).replace(/\D/g, '').trim();
-        if (num && (semestersWithStudents.size === 0 || semestersWithStudents.has(num))) {
-          semSet.add(num);
-        }
+      if (s) {
+        const semNum = String(s.semester || '1').replace(/\D/g, '').trim();
+        if (semNum) semSet.add(semNum);
       }
     });
 
-    if (semSet.size > 0) {
-      return Array.from(semSet).sort((a, b) => Number(a) - Number(b));
-    }
-
-    const fallbackSems = (assignedSemesters || []).filter(s => {
-      const num = String(s).replace(/\D/g, '').trim();
-      return num && (semestersWithStudents.size === 0 || semestersWithStudents.has(num));
+    [fetchedFacultyUser?.subjects, activeUser?.subjects, user?.subjects].forEach(arr => {
+      if (Array.isArray(arr)) {
+        arr.forEach(s => {
+          if (s) {
+            const semNum = String(s.semester || '1').replace(/\D/g, '').trim();
+            if (semNum) semSet.add(semNum);
+          }
+        });
+      }
     });
 
-    if (fallbackSems.length > 0) {
-      return fallbackSems;
+    // Fallback: extract semesters from today's/past sessions or logs conducted by this faculty
+    if (semSet.size === 0) {
+      (facultySessionsToday || []).forEach(sess => {
+        if (sess && sess.semester) {
+          const num = String(sess.semester).replace(/\D/g, '').trim();
+          if (num) semSet.add(num);
+        }
+      });
+      (liveLogs || []).forEach(log => {
+        if (log && log.semester) {
+          const num = String(log.semester).replace(/\D/g, '').trim();
+          if (num) semSet.add(num);
+        }
+      });
     }
 
-    return [];
+    // Ultimate fallback if faculty has subjects but none had a semester
+    if (semSet.size === 0 && allFacultySubjects.length > 0) {
+      semSet.add('1');
+    }
+
+    return Array.from(semSet).sort((a, b) => Number(a) - Number(b));
   })();
+
+  // Synchronized faculty assigned semesters
+  const facultyAssignedSemesters = assignedSemesters;
 
   // Filter teaching subjects for the currently selected semester
   const availableSubjectsForSem = (() => {
@@ -2222,38 +2172,96 @@ export default function FacultyDashboard({
     }
   };
 
-  // Opens semester modal then calls handler
-  const openSemesterModal = (type) => {
-    fetchStudents();
-    setSelectedSemester('');
-    setSelectedDivision('');
-    setSelectedSubject('');
-    setSelectedSubjectKey('');
-    setAvailableDivisions([]);
-    setSemesterModal(type);
-  };
+  const getDivisionsForSemester = (semStr) => {
+    const cleanSem = String(semStr || '').replace(/\D/g, '');
+    const semDivs = new Set();
+    const allDivs = new Set();
 
-  const handleSelectSemesterForModal = (semStr) => {
-    const divs = new Set();
     if (studentsList && Array.isArray(studentsList)) {
       studentsList.forEach(st => {
-        if (String(st.semester) === String(semStr) && st.division && String(st.division).trim() !== '') {
-          divs.add(String(st.division).trim().toUpperCase());
+        if (!st) return;
+        const rawDiv = String(st.division || '').replace(/Div(ision)?\s*/i, '').trim().toUpperCase();
+        if (rawDiv && rawDiv !== 'ALL') {
+          allDivs.add(rawDiv);
+          const sSem = String(st.semester || '').replace(/\D/g, '');
+          if (cleanSem && sSem === cleanSem) {
+            semDivs.add(rawDiv);
+          }
         }
       });
     }
-    const sortedDivs = Array.from(divs).sort();
 
-    setSelectedSemester(semStr);
+    [facultySessionsToday, liveLogs, dateLogs].forEach(arr => {
+      if (Array.isArray(arr)) {
+        arr.forEach(item => {
+          if (item && item.division && item.division !== 'ALL') {
+            const rawDiv = String(item.division).replace(/Div(ision)?\s*/i, '').trim().toUpperCase();
+            if (rawDiv) {
+              allDivs.add(rawDiv);
+              const sSem = String(item.semester || '').replace(/\D/g, '');
+              if (cleanSem && sSem === cleanSem) semDivs.add(rawDiv);
+            }
+          }
+        });
+      }
+    });
+
+    const combined = new Set([...semDivs, ...allDivs]);
+    if (combined.size > 0) {
+      return Array.from(combined).sort();
+    }
+    return ['A', 'B', 'C'];
+  };
+
+  const handleSelectSemesterForModal = (semStr) => {
+    const sortedDivs = getDivisionsForSemester(semStr);
+
+    setSelectedSemester(String(semStr));
     setAvailableDivisions(sortedDivs);
     setSelectedDivision('');
     setSelectedSubject('');
     setSelectedSubjectKey('');
   };
 
+  const handleSelectDivisionForModal = (divStr) => {
+    setSelectedDivision(divStr);
+
+    const cleanSem = String(selectedSemester).replace(/\D/g, '');
+    const subsForSem = (allFacultySubjects || []).filter(s => {
+      if (!s) return false;
+      const semNum = String(s.semester || '1').replace(/\D/g, '');
+      return semNum === cleanSem || (!semNum && cleanSem === '1');
+    });
+
+    if (subsForSem.length === 1) {
+      const subObj = subsForSem[0];
+      const subLabel = subObj.shortName || subObj.subjectName || subObj.name || subObj.code || 'Subject';
+      const subType = subObj.type || subObj.subjectType || 'Theory';
+      const subCode = subObj.code || subObj.subjectCode || '';
+      const subUniqueKey = subObj.id ? String(subObj.id) : `${subLabel}_${subType}_${subCode}_0`;
+      const fullSubValue = subCode ? `${subLabel} (${subCode})` : `${subLabel} (${subType})`;
+      setSelectedSubjectKey(subUniqueKey);
+      setSelectedSubject(fullSubValue);
+    } else {
+      setSelectedSubject('');
+      setSelectedSubjectKey('');
+    }
+  };
+
+  // Opens semester modal then calls handler
+  const openSemesterModal = (type) => {
+    fetchStudents();
+    setSemesterModal(type);
+    setSelectedSemester('');
+    setSelectedDivision('');
+    setSelectedSubject('');
+    setSelectedSubjectKey('');
+    setAvailableDivisions([]);
+  };
+
   const confirmSemesterAndGenerate = () => {
     if (!selectedSemester) { alert('Please select a semester first!'); return; }
-    if (availableDivisions.length > 0 && !selectedDivision) {
+    if (!selectedDivision) {
       alert('Please select a division (or All Divisions) for this semester!');
       return;
     }
@@ -3115,7 +3123,7 @@ export default function FacultyDashboard({
                     }}>ROTATING QR SESSION</div>
                     {activeQrSessionDetails.semester && (
                       <div style={{ fontSize: '0.9rem', fontWeight: '700', color: '#334155', marginBottom: '16px' }}>
-                        Target: Sem {activeQrSessionDetails.semester} {activeQrSessionDetails.division ? `• Div ${activeQrSessionDetails.division}` : '• All Divisions'}
+                        Target: Sem {activeQrSessionDetails.semester} {(activeQrSessionDetails.division && activeQrSessionDetails.division !== 'ALL') ? `• Div ${activeQrSessionDetails.division}` : '• All Divisions'}
                       </div>
                     )}
                     <div style={{
@@ -3144,7 +3152,7 @@ export default function FacultyDashboard({
                     }}>STATIC OTP CODE</div>
                     {activeOtpDetails.semester && (
                       <div style={{ fontSize: '0.9rem', fontWeight: '700', color: '#334155', marginBottom: '16px' }}>
-                        Target: Sem {activeOtpDetails.semester} {activeOtpDetails.division ? `• Div ${activeOtpDetails.division}` : '• All Divisions'}
+                        Target: Sem {activeOtpDetails.semester} {(activeOtpDetails.division && activeOtpDetails.division !== 'ALL') ? `• Div ${activeOtpDetails.division}` : '• All Divisions'}
                       </div>
                     )}
                     <div style={{
@@ -3905,7 +3913,7 @@ export default function FacultyDashboard({
                       </div>
 
                       <div style={{ fontSize: '0.98rem', fontWeight: '600', color: 'var(--text-primary)', textAlign: 'center', marginBottom: '4px' }}>
-                        Target: Sem {activeQrSessionDetails.semester || '1'} • Div {activeQrSessionDetails.division || 'All'} {activeQrSessionDetails.subject ? `• 📚 ${activeQrSessionDetails.subject}` : ''}
+                        Target: Sem {activeQrSessionDetails.semester || '1'} • {(activeQrSessionDetails.division && activeQrSessionDetails.division !== 'ALL') ? `Div ${activeQrSessionDetails.division}` : 'All Divisions'} {activeQrSessionDetails.subject ? `• 📚 ${activeQrSessionDetails.subject}` : ''}
                       </div>
 
                       {/* White Rounded Box for QR Code */}
@@ -4011,7 +4019,7 @@ export default function FacultyDashboard({
 
                       {activeOtpDetails.semester && (
                         <div style={{ fontSize: '0.92rem', fontWeight: '600', color: 'var(--text-secondary)', textAlign: 'center' }}>
-                          Sem {activeOtpDetails.semester} {activeOtpDetails.division ? `• Div ${activeOtpDetails.division}` : '• All Divisions'} {activeOtpDetails.subject ? `• 📚 ${activeOtpDetails.subject}` : ''}
+                          Sem {activeOtpDetails.semester} {(activeOtpDetails.division && activeOtpDetails.division !== 'ALL') ? `• Div ${activeOtpDetails.division}` : '• All Divisions'} {activeOtpDetails.subject ? `• 📚 ${activeOtpDetails.subject}` : ''}
                         </div>
                       )}
 
@@ -6120,19 +6128,27 @@ export default function FacultyDashboard({
                 {/* Step 2: Division Selection (Conditional on Selected Semester) */}
                 {selectedSemester && (
                   <div style={{ textAlign: 'left', marginBottom: '16px', paddingTop: '14px', borderTop: '1px solid #e2e8f0' }}>
-                    <label style={{ fontSize: '0.88rem', fontWeight: '800', color: '#000000', display: 'block', marginBottom: '8px' }}>
-                      2️⃣ Select Division (Sem {selectedSemester}):
-                    </label>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                      <label style={{ fontSize: '0.88rem', fontWeight: '800', color: '#000000', margin: 0 }}>
+                        2️⃣ Select Division (Sem {selectedSemester}):
+                      </label>
+                      {selectedDivision && (
+                        <span style={{ fontSize: '0.78rem', fontWeight: '700', color: '#d97706', background: '#fffbeb', padding: '2px 8px', borderRadius: '6px', border: '1px solid #fde68a' }}>
+                          Selected: {selectedDivision === 'ALL' ? 'All Divisions' : `Div ${selectedDivision}`}
+                        </span>
+                      )}
+                    </div>
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                       <button
                         type="button"
-                        onClick={() => setSelectedDivision('ALL')}
+                        onClick={() => handleSelectDivisionForModal('ALL')}
                         style={{
                           padding: '7px 14px', borderRadius: '8px', fontWeight: '700',
                           fontSize: '0.82rem', cursor: 'pointer', transition: 'all 0.15s ease',
                           border: selectedDivision === 'ALL' ? '2px solid #f59e0b' : '1px solid #cbd5e1',
-                          background: selectedDivision === 'ALL' ? 'rgba(124, 58, 237, 0.12)' : '#f8fafc',
-                          color: selectedDivision === 'ALL' ? '#f59e0b' : '#000000'
+                          background: selectedDivision === 'ALL' ? '#fffbeb' : '#f8fafc',
+                          color: selectedDivision === 'ALL' ? '#f59e0b' : '#000000',
+                          boxShadow: selectedDivision === 'ALL' ? '0 2px 8px rgba(245, 158, 11, 0.2)' : 'none'
                         }}
                       >
                         All Divisions
@@ -6141,13 +6157,14 @@ export default function FacultyDashboard({
                         <button
                           key={d}
                           type="button"
-                          onClick={() => setSelectedDivision(d)}
+                          onClick={() => handleSelectDivisionForModal(d)}
                           style={{
                             padding: '7px 16px', borderRadius: '8px', fontWeight: '700',
                             fontSize: '0.82rem', cursor: 'pointer', transition: 'all 0.15s ease',
                             border: selectedDivision === d ? '2px solid #f59e0b' : '1px solid #cbd5e1',
-                            background: selectedDivision === d ? 'rgba(124, 58, 237, 0.12)' : '#f8fafc',
-                            color: selectedDivision === d ? '#f59e0b' : '#000000'
+                            background: selectedDivision === d ? '#fffbeb' : '#f8fafc',
+                            color: selectedDivision === d ? '#f59e0b' : '#000000',
+                            boxShadow: selectedDivision === d ? '0 2px 8px rgba(245, 158, 11, 0.2)' : 'none'
                           }}
                         >
                           Div {d}
@@ -6157,11 +6174,11 @@ export default function FacultyDashboard({
                   </div>
                 )}
 
-                {/* Step 3: Subject Selection (Filtered for Selected Semester) */}
+                {/* Step 3: Subject Selection (Filtered for Selected Semester, shown only after Division is selected) */}
                 {selectedSemester && selectedDivision && (
                   <div style={{ textAlign: 'left', marginBottom: '20px', paddingTop: '14px', borderTop: '1px solid #e2e8f0' }}>
                     <label style={{ fontSize: '0.88rem', fontWeight: '800', color: '#000000', display: 'block', marginBottom: '8px' }}>
-                      3️⃣ Select Subject (Sem {selectedSemester}):
+                      3️⃣ Select Subject (Sem {selectedSemester}{selectedDivision !== 'ALL' ? `, Div ${selectedDivision}` : ''}):
                     </label>
                     {availableSubjectsForSem.length > 0 ? (
                       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>

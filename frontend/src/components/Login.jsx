@@ -79,7 +79,7 @@ export default function Login({ onLoginSuccess, onBack }) {
     try {
       localStorage.setItem('attendance_device_id', devId);
       document.cookie = `attendance_device_id=${encodeURIComponent(devId)}; path=/; max-age=315360000; SameSite=Lax`;
-    } catch (e) {}
+    } catch (e) { }
     return devId;
   };
 
@@ -91,9 +91,9 @@ export default function Login({ onLoginSuccess, onBack }) {
       const platform = navigator.platform || '';
       const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
       const cores = navigator.hardwareConcurrency || '';
-      
+
       const str = `${screenDetails}|${userAgent}|${lang}|${platform}|${timeZone}|${cores}`;
-      
+
       let hash = 0;
       for (let i = 0; i < str.length; i++) {
         const char = str.charCodeAt(i);
@@ -412,8 +412,8 @@ export default function Login({ onLoginSuccess, onBack }) {
             )}
           </button>
         </form>
-        <p style={{ marginTop: '65px', textAlign: 'center', fontSize: '0.82rem', color: '#93c5fd', lineHeight: '1.4' }}>
-          EduMark © {new Date().getFullYear()} • This Module is Build, Designed, and Devloped by <span style={{ color: '#fbbf24', fontWeight: '700' }}>Dabhi Prit And Jadav Dashrath</span>
+        <p style={{ marginTop: '65px', textAlign: 'center', fontSize: '0.82rem', color: '#93c5fd', fontWeight: '400', lineHeight: '1.5' }}>
+          EduMark © {new Date().getFullYear()} • This Module is Build, Designed, and Devloped by <span style={{ color: '#fbbf24', fontWeight: '800' }}>Dabhi Prit, Jadav Dashrath and <br />Jiya Rampariya</span>
         </p>
       </div>
     </div>
