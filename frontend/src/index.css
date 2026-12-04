@@ -13,24 +13,31 @@
   --logo-bg: rgba(251, 191, 36, 0.9);
   --border-login: rgba(255, 255, 255, 0.14);
 
-  --primary: #fbbf24; /* Warm Golden Amber */
+  --primary: #fbbf24;
+  /* Warm Golden Amber */
   --primary-glow: rgba(251, 191, 36, 0.45);
   --primary-hover: #f59e0b;
 
-  --secondary: #0284c7; /* Deep Cyan / Blue */
+  --secondary: #0284c7;
+  /* Deep Cyan / Blue */
   --secondary-glow: rgba(2, 132, 199, 0.4);
 
-  --accent: #38bdf8; /* Light Sky Blue */
+  --accent: #38bdf8;
+  /* Light Sky Blue */
   --accent-glow: rgba(56, 189, 248, 0.4);
 
-  --success: #10b981; /* Emerald Green */
+  --success: #10b981;
+  /* Emerald Green */
   --success-glow: rgba(16, 185, 129, 0.3);
-  --danger: #ef4444; /* Crimson Red */
+  --danger: #ef4444;
+  /* Crimson Red */
   --danger-glow: rgba(239, 68, 68, 0.3);
-  --warning: #fbbf24; /* Warm Golden Amber */
+  --warning: #fbbf24;
+  /* Warm Golden Amber */
 
   --text-primary: #ffffff;
-  --text-secondary: #93c5fd; /* Soft Blue Tint */
+  --text-secondary: #93c5fd;
+  /* Soft Blue Tint */
   --text-muted: #60a5fa;
 
   --sidebar-width: 260px;
@@ -586,6 +593,7 @@ select option {
     opacity: 0;
     transform: translateY(-20px) scale(0.95);
   }
+
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
@@ -847,8 +855,8 @@ select option {
 .feature-card-hover {
   cursor: pointer;
   transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1),
-              box-shadow 0.28s ease,
-              filter 0.28s ease;
+    box-shadow 0.28s ease,
+    filter 0.28s ease;
   user-select: none;
 }
 
@@ -970,10 +978,10 @@ select option {
   box-sizing: border-box;
 }
 
-.responsive-grid-2col > *,
-.grid-1-2 > *,
-.grid-3-cols > *,
-.dashboard-grid > * {
+.responsive-grid-2col>*,
+.grid-1-2>*,
+.grid-3-cols>*,
+.dashboard-grid>* {
   min-width: 0 !important;
   max-width: 100% !important;
   box-sizing: border-box !important;
@@ -1020,6 +1028,7 @@ select option {
 }
 
 @media (max-width: 900px) {
+
   .responsive-grid-2col,
   .grid-1-2,
   .grid-3-cols {
@@ -1056,7 +1065,7 @@ select option {
     overflow: hidden !important;
   }
 
-  aside.faculty-sidebar > div:first-child {
+  aside.faculty-sidebar>div:first-child {
     display: none !important;
   }
 
@@ -1423,7 +1432,7 @@ select option {
     box-sizing: border-box !important;
   }
 
-  header > div:not(.landing-logo-container):not(.landing-header-actions) {
+  header:not(.student-top-banner)>div:not(.landing-logo-container):not(.landing-header-actions) {
     width: 100% !important;
     justify-content: space-between !important;
     flex-wrap: wrap !important;
@@ -1734,7 +1743,7 @@ select option {
     gap: 10px !important;
   }
 
-  .dashboard-grid > *:last-child:nth-child(odd) {
+  .dashboard-grid>*:last-child:nth-child(odd) {
     grid-column: 1 / -1 !important;
   }
 }
@@ -1773,7 +1782,8 @@ img[src="/logo.png"] {
     width: 100% !important;
     box-sizing: border-box !important;
   }
-  .semester-folder-grid > div {
+
+  .semester-folder-grid>div {
     min-width: 0 !important;
     padding: 12px 10px !important;
     box-sizing: border-box !important;
@@ -1795,8 +1805,13 @@ img[src="/logo.png"] {
    ========================================================================== */
 
 /* ── 1. Kill tap highlight on all interactive elements ── */
-a, button, input, select, textarea,
-div[onClick], div[style*="cursor: 'pointer'"],
+a,
+button,
+input,
+select,
+textarea,
+div[onClick],
+div[style*="cursor: 'pointer'"],
 div[style*="cursor:pointer"],
 [role="button"] {
   -webkit-tap-highlight-color: transparent !important;
@@ -1807,6 +1822,7 @@ div[style*="cursor:pointer"],
 
 /* ── 2. Safe-area insets (notched phones) ── */
 @supports (padding: max(0px)) {
+
   .faculty-dashboard-root,
   .admin-dashboard-root {
     padding-left: max(0px, env(safe-area-inset-left));
@@ -1820,7 +1836,9 @@ div[style*="cursor:pointer"],
    ================================================================ */
 @media (max-width: 900px) {
 
-  html, body, #root {
+  html,
+  body,
+  #root {
     overflow-x: hidden !important;
     width: 100% !important;
   }
@@ -1890,7 +1908,7 @@ div[style*="cursor:pointer"],
     overflow: hidden !important;
   }
 
-  aside.faculty-sidebar > div:first-child {
+  aside.faculty-sidebar>div:first-child {
     display: none !important;
   }
 
@@ -2012,25 +2030,29 @@ div[style*="cursor:pointer"],
   }
 
   /* Semester folder card padding reduced on mobile */
-  .semester-folder-grid > div {
+  .semester-folder-grid>div {
     padding: 14px 12px !important;
   }
 
   /* Semester folder card text sizes */
-  .semester-folder-grid > div button {
+  .semester-folder-grid>div button {
     font-size: 0.78rem !important;
     padding: 6px 4px !important;
   }
 
   /* Forms full-width */
-  form, .form-container {
+  form,
+  .form-container {
     width: 100% !important;
     max-width: 100% !important;
   }
 
   /* Input fields */
-  .glass-input, select, input[type="text"],
-  input[type="password"], input[type="date"] {
+  .glass-input,
+  select,
+  input[type="text"],
+  input[type="password"],
+  input[type="date"] {
     max-width: 100% !important;
     font-size: 0.9rem !important;
     width: 100% !important;
@@ -2050,7 +2072,7 @@ div[style*="cursor:pointer"],
   }
 
   /* Admin Present Today panel semester folder grid item */
-  .semester-folder-grid > div[style*="borderRadius: '16px'"] {
+  .semester-folder-grid>div[style*="borderRadius: '16px'"] {
     padding: 14px 10px !important;
   }
 
@@ -2121,7 +2143,7 @@ div[style*="cursor:pointer"],
   }
 
   /* Semester folder card Open button */
-  .semester-folder-grid > div {
+  .semester-folder-grid>div {
     gap: 6px !important;
   }
 }
@@ -2145,7 +2167,7 @@ div[style*="cursor:pointer"],
 .pop-modal {
   padding: 30px 40px;
   border-radius: 20px;
-  box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
   text-align: center;
   font-size: 1.8rem;
   font-family: var(--font-display);
@@ -2163,13 +2185,25 @@ div[style*="cursor:pointer"],
 }
 
 @keyframes popIn {
-  0% { transform: scale(0.5); opacity: 0; }
-  100% { transform: scale(1); opacity: 1; }
+  0% {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
 }
 
 @keyframes popFadeIn {
-  0% { opacity: 0; }
-  100% { opacity: 1; }
+  0% {
+    opacity: 0;
+  }
+
+  100% {
+    opacity: 1;
+  }
 }
 
 /* ==========================================================================
@@ -2226,7 +2260,8 @@ div[style*="cursor:pointer"],
   width: 44px;
   height: 44px;
   border-radius: 12px;
-  background: #fbbf24; /* Warm golden amber */
+  background: #fbbf24;
+  /* Warm golden amber */
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2303,8 +2338,8 @@ div[style*="cursor:pointer"],
   cursor: pointer;
   position: relative;
   transition: background 0.15s ease,
-              color 0.15s ease,
-              box-shadow 0.15s ease;
+    color 0.15s ease,
+    box-shadow 0.15s ease;
   width: 100%;
   text-align: left;
   white-space: nowrap;
@@ -2525,8 +2560,8 @@ div[style*="cursor:pointer"],
   flex-shrink: 0;
   overflow: hidden;
   transition: min-height 0.38s cubic-bezier(0.4, 0, 0.2, 1),
-              padding 0.38s cubic-bezier(0.4, 0, 0.2, 1),
-              box-shadow 0.38s ease;
+    padding 0.38s cubic-bezier(0.4, 0, 0.2, 1),
+    box-shadow 0.38s ease;
   will-change: min-height, padding;
 }
 
@@ -2750,9 +2785,15 @@ div[style*="cursor:pointer"],
 }
 
 @keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
 }
+
 .spin-icon {
   animation: spin 0.8s linear infinite;
 }
@@ -3088,7 +3129,7 @@ div[style*="cursor:pointer"],
 
 
 /* Sidebar - dark maintain karo (override karo content-light ka effect) */
-.admin-main-wrapper.content-light + .admin-sidebar,
+.admin-main-wrapper.content-light+.admin-sidebar,
 .admin-sidebar {
   background: linear-gradient(180deg, #003366 0%, #004080 50%, #003366 100%) !important;
   color: #ffffff;
@@ -3369,6 +3410,7 @@ div[style*="cursor:pointer"],
 .student-sticky-sidebar::-webkit-scrollbar {
   width: 4px;
 }
+
 .student-sticky-sidebar::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.15);
   border-radius: 4px;
@@ -3450,6 +3492,7 @@ div[style*="cursor:pointer"],
 
 /* 1. Mobile Sidebar Drawer Overlay (Admin, Faculty & Student Panels) */
 @media (max-width: 992px) {
+
   .admin-sidebar,
   .faculty-sidebar {
     position: fixed !important;
@@ -3616,7 +3659,33 @@ div[style*="cursor:pointer"],
     align-items: flex-start !important;
     gap: 14px !important;
     transition: min-height 0.38s cubic-bezier(0.4, 0, 0.2, 1),
-                padding 0.38s cubic-bezier(0.4, 0, 0.2, 1) !important;
+      padding 0.38s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  }
+
+  html body header.admin-top-header-banner.student-top-banner {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 12px !important;
+    min-height: 76px !important;
+  }
+
+  html body header.admin-top-header-banner.student-top-banner > .admin-banner-content {
+    flex: 1 1 auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+  }
+
+  html body header.admin-top-header-banner.student-top-banner > .student-header-actions {
+    width: auto !important;
+    flex: 0 0 auto !important;
+    justify-content: flex-end !important;
+    margin-left: auto !important;
+  }
+
+  .admin-top-header-banner.student-top-banner .student-header-bell-btn {
+    flex-shrink: 0 !important;
   }
 
   .admin-top-header-banner.dashboard-header-tall {
@@ -3635,8 +3704,11 @@ div[style*="cursor:pointer"],
 
 /* 2. Mobile Screens (Smartphones <= 768px) */
 @media (max-width: 768px) {
+
   /* Containers & Padding */
-  body, html, #root {
+  body,
+  html,
+  #root {
     overflow-x: hidden !important;
   }
 
@@ -3779,6 +3851,7 @@ div[style*="cursor:pointer"],
   .student-mobile-header-download-btns {
     display: flex !important;
   }
+
   .student-report-desktop-download-card {
     display: none !important;
   }
@@ -4066,6 +4139,7 @@ div[style*="cursor:pointer"],
   color: #002855 !important;
   box-shadow: 0 2px 8px rgba(0, 40, 85, 0.10) !important;
 }
+
 .admin-glass-btn-blue:hover {
   background: rgba(0, 40, 85, 0.14) !important;
   border-color: rgba(0, 40, 85, 0.55) !important;
@@ -4079,6 +4153,7 @@ div[style*="cursor:pointer"],
   color: #9333ea !important;
   box-shadow: 0 2px 8px rgba(168, 85, 247, 0.12) !important;
 }
+
 .admin-glass-btn-purple:hover {
   background: rgba(168, 85, 247, 0.18) !important;
   border-color: rgba(168, 85, 247, 0.65) !important;
@@ -4092,6 +4167,7 @@ div[style*="cursor:pointer"],
   color: #059669 !important;
   box-shadow: 0 2px 8px rgba(16, 185, 129, 0.12) !important;
 }
+
 .admin-glass-btn-green:hover {
   background: rgba(16, 185, 129, 0.18) !important;
   border-color: rgba(16, 185, 129, 0.65) !important;
@@ -4105,6 +4181,7 @@ div[style*="cursor:pointer"],
   color: #d97706 !important;
   box-shadow: 0 2px 8px rgba(245, 158, 11, 0.12) !important;
 }
+
 .admin-glass-btn-amber:hover {
   background: rgba(245, 158, 11, 0.18) !important;
   border-color: rgba(245, 158, 11, 0.65) !important;
@@ -4118,6 +4195,7 @@ div[style*="cursor:pointer"],
   color: #e11d48 !important;
   box-shadow: 0 2px 8px rgba(225, 29, 72, 0.12) !important;
 }
+
 .admin-glass-btn-rose:hover {
   background: rgba(225, 29, 72, 0.18) !important;
   border-color: rgba(225, 29, 72, 0.65) !important;
@@ -4125,6 +4203,7 @@ div[style*="cursor:pointer"],
 }
 
 @media (min-width: 901px) {
+
   .mobile-only-delete-btn,
   .mobile-student-bulk-reset-wrapper {
     display: none !important;
@@ -4132,6 +4211,7 @@ div[style*="cursor:pointer"],
 }
 
 @media (max-width: 900px) {
+
   .desktop-student-action-group,
   .desktop-student-action-card {
     display: none !important;
@@ -4230,8 +4310,8 @@ div[style*="cursor:pointer"],
   }
 
   /* Floating Pill Buttons with Right-to-Left Slide-In Animation */
-  .admin-action-btn-group.mobile-actions-open > button,
-  .admin-action-btn-group.mobile-actions-open > .btn {
+  .admin-action-btn-group.mobile-actions-open>button,
+  .admin-action-btn-group.mobile-actions-open>.btn {
     width: auto !important;
     min-width: 170px !important;
     height: 44px !important;
@@ -4250,12 +4330,29 @@ div[style*="cursor:pointer"],
   }
 
   /* Staggered animation delays for each button */
-  .admin-action-btn-group.mobile-actions-open > button:nth-child(1) { animation-delay: 0.04s !important; }
-  .admin-action-btn-group.mobile-actions-open > button:nth-child(2) { animation-delay: 0.10s !important; }
-  .admin-action-btn-group.mobile-actions-open > button:nth-child(3) { animation-delay: 0.16s !important; }
-  .admin-action-btn-group.mobile-actions-open > button:nth-child(4) { animation-delay: 0.22s !important; }
-  .admin-action-btn-group.mobile-actions-open > button:nth-child(5) { animation-delay: 0.28s !important; }
-  .admin-action-btn-group.mobile-actions-open > button:nth-child(6) { animation-delay: 0.34s !important; }
+  .admin-action-btn-group.mobile-actions-open>button:nth-child(1) {
+    animation-delay: 0.04s !important;
+  }
+
+  .admin-action-btn-group.mobile-actions-open>button:nth-child(2) {
+    animation-delay: 0.10s !important;
+  }
+
+  .admin-action-btn-group.mobile-actions-open>button:nth-child(3) {
+    animation-delay: 0.16s !important;
+  }
+
+  .admin-action-btn-group.mobile-actions-open>button:nth-child(4) {
+    animation-delay: 0.22s !important;
+  }
+
+  .admin-action-btn-group.mobile-actions-open>button:nth-child(5) {
+    animation-delay: 0.28s !important;
+  }
+
+  .admin-action-btn-group.mobile-actions-open>button:nth-child(6) {
+    animation-delay: 0.34s !important;
+  }
 }
 
 @keyframes slideButtonFromRight {
@@ -4263,6 +4360,7 @@ div[style*="cursor:pointer"],
     opacity: 0;
     transform: translateX(120px) scale(0.85);
   }
+
   100% {
     opacity: 1;
     transform: translateX(0) scale(1);
@@ -4387,6 +4485,7 @@ div[style*="modalOverlay"],
 }
 
 @media (max-width: 880px) {
+
   .admin-reports-charts-container,
   .admin-reports-summary-cards-container {
     grid-template-columns: 1fr !important;
@@ -4471,6 +4570,7 @@ button.compact-date-btn {
 }
 
 @media (max-width: 768px) {
+
   html body input.compact-date-picker,
   html body input[type="date"].compact-date-picker,
   input.compact-date-picker,
@@ -4495,6 +4595,7 @@ button.compact-date-btn {
    MOBILE EDGE-TO-EDGE CARD STICKING & ROUNDED CORNER RULES (ALL PANELS)
    ========================================================================== */
 @media (max-width: 900px) {
+
   /* Remove outer wrapper side padding so cards touch screen edges */
   html body .admin-main-wrapper,
   .admin-layout .admin-main-wrapper,
@@ -4547,8 +4648,8 @@ button.compact-date-btn {
   }
 
   /* Keep inner metric boxes & content clean and responsive */
-  .admin-main-wrapper .glass-panel > div,
-  .glass-panel > div {
+  .admin-main-wrapper .glass-panel>div,
+  .glass-panel>div {
     max-width: 100% !important;
     box-sizing: border-box !important;
   }
@@ -4588,7 +4689,13 @@ button.compact-date-btn {
   }
 
   /* Firefox hidden scrollbar */
-  html, body, #root, *, .admin-layout, .admin-main-wrapper, .admin-main-content {
+  html,
+  body,
+  #root,
+  *,
+  .admin-layout,
+  .admin-main-wrapper,
+  .admin-main-content {
     scrollbar-width: none !important;
     -ms-overflow-style: none !important;
   }
@@ -5229,9 +5336,18 @@ button.compact-date-btn {
 }
 
 @keyframes scanLaser {
-  0% { top: 2%; opacity: 0.8; }
-  50% { top: 94%; opacity: 1; }
-  100% { top: 2%; opacity: 0.8; }
-}
+  0% {
+    top: 2%;
+    opacity: 0.8;
+  }
 
-
+  50% {
+    top: 94%;
+    opacity: 1;
+  }
+
+  100% {
+    top: 2%;
+    opacity: 0.8;
+  }
+}

@@ -315,6 +315,10 @@ router.post('/login', async (req, res) => {
           course: student.course,
           semester: student.semester,
           mobile: student.mobile,
+          dob: student.dob || student.date_of_birth || null,
+          gender: student.gender || null,
+          address: student.address || student.permanent_address || student.residence_address || null,
+          profile_photo: student.profile_photo || student.photo || student.avatar || null,
           device_id: deviceId || student.device_id,
           role: 'student'
         };
@@ -511,6 +515,10 @@ router.post('/student/login', async (req, res) => {
         course: student.course,
         semester: student.semester,
         mobile: student.mobile,
+        dob: student.dob || student.date_of_birth || null,
+        gender: student.gender || null,
+        address: student.address || student.permanent_address || student.residence_address || null,
+        profile_photo: student.profile_photo || student.photo || student.avatar || null,
         device_id: deviceId || student.device_id,
         role: 'student'
       }
@@ -1057,6 +1065,10 @@ router.get('/me', authenticateJWT, async (req, res) => {
             semester: student.semester,
             division: student.division,
             mobile: student.mobile,
+            dob: student.dob || student.date_of_birth || null,
+            gender: student.gender || null,
+            address: student.address || student.permanent_address || student.residence_address || null,
+            profile_photo: student.profile_photo || student.photo || student.avatar || null,
             device_id: student.device_id,
             role: 'student'
           }

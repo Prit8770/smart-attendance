@@ -104,29 +104,37 @@ router.get('/check-session', authenticateJWT, async (req, res) => {
     };
 
     const normStudentDiv = normalizeDiv(studentDiv);
+    const metaMap = getLocalSessionMetaMap();
 
-    // 1. Check active QR sessions
+    // 1. Check active QR sessions matching student's Semester & Division
     const { data: activeQrSessions } = await supabase.from('qr_sessions')
       .select('*, faculty:created_by_faculty_id(name)')
       .order('id', { ascending: false })
-      .limit(10);
+      .limit(25);
 
     let matchingQrSession = null;
+    let matchingQrMeta = null;
     let qrSecondsLeft = 0;
 
     if (activeQrSessions && activeQrSessions.length > 0) {
       for (const sess of activeQrSessions) {
         const expireTime = new Date(sess.expires_at).getTime();
         if (nowMs < expireTime) {
+          const qrMeta = metaMap[`qr_${sess.id}`] || {};
+          const resolvedDiv = (sess.division !== undefined && sess.division !== null && String(sess.division).trim() !== '')
+            ? sess.division
+            : qrMeta.division;
+
           const sessSem = sess.semester ? parseInt(sess.semester, 10) : null;
-          const sessDiv = sess.division ? String(sess.division).trim().toUpperCase() : null;
+          const sessDiv = resolvedDiv ? String(resolvedDiv).trim().toUpperCase() : null;
           const normSessDiv = normalizeDiv(sessDiv);
 
           const semMatches = (!sessSem || (studentSem && sessSem === studentSem));
-          const divMatches = (!sessDiv || sessDiv === 'ALL' || !normSessDiv || !normStudentDiv || normSessDiv === normStudentDiv);
+          const divMatches = (!sessDiv || sessDiv === 'ALL' || !normSessDiv || (normStudentDiv && normSessDiv === normStudentDiv));
 
           if (semMatches && divMatches) {
             matchingQrSession = sess;
+            matchingQrMeta = qrMeta;
             qrSecondsLeft = Math.max(0, Math.floor((expireTime - nowMs) / 1000));
             break;
           }
@@ -134,80 +142,42 @@ router.get('/check-session', authenticateJWT, async (req, res) => {
       }
     }
 
-    // 2. Check active OTP sessions
-    const { data: activeOtps } = await supabase.from('otp')
-      .select('*')
-      .order('id', { ascending: false })
-      .limit(10);
-
-    let matchingOtpSession = null;
-    let otpSecondsLeft = 0;
-
-    if (activeOtps && activeOtps.length > 0) {
-      for (const otpSess of activeOtps) {
-        const expireTime = new Date(otpSess.expire_time).getTime();
-        if (nowMs < expireTime) {
-          const sessSem = otpSess.semester ? parseInt(otpSess.semester, 10) : null;
-          const sessDiv = otpSess.division ? String(otpSess.division).trim().toUpperCase() : null;
-          const normSessDiv = normalizeDiv(sessDiv);
-
-          const semMatches = (!sessSem || (studentSem && sessSem === studentSem));
-          const divMatches = (!sessDiv || sessDiv === 'ALL' || !normSessDiv || !normStudentDiv || normSessDiv === normStudentDiv);
-
-          if (semMatches && divMatches) {
-            matchingOtpSession = otpSess;
-            otpSecondsLeft = Math.max(0, Math.floor((expireTime - nowMs) / 1000));
-            break;
-          }
-        }
-      }
-    }
-
-    if (matchingQrSession || matchingOtpSession) {
-      const activeSess = matchingQrSession || matchingOtpSession;
-
-      // Check if student has ALREADY submitted attendance for this active session
+    if (matchingQrSession) {
+      // Check if student has ALREADY submitted attendance for this active QR session
       let alreadySubmitted = false;
-      if (matchingQrSession) {
-        const { data: existingAtt } = await supabase.from('attendance')
-          .select('id, status')
-          .eq('student_id', req.user.id)
-          .eq('qr_session_id', matchingQrSession.id)
-          .eq('status', 'Success')
-          .limit(1)
-          .maybeSingle();
+      const { data: existingAtt } = await supabase.from('attendance')
+        .select('id, status')
+        .eq('student_id', req.user.id)
+        .eq('qr_session_id', matchingQrSession.id)
+        .eq('status', 'Success')
+        .limit(1)
+        .maybeSingle();
 
-        if (existingAtt) {
-          alreadySubmitted = true;
-        }
-      } else if (matchingOtpSession) {
-        const { data: existingAtt } = await supabase.from('attendance')
-          .select('id, status')
-          .eq('student_id', req.user.id)
-          .eq('otp_id', matchingOtpSession.id)
-          .eq('status', 'Success')
-          .limit(1)
-          .maybeSingle();
-
-        if (existingAtt) {
-          alreadySubmitted = true;
-        }
+      if (existingAtt) {
+        alreadySubmitted = true;
       }
+
+      const resolvedDiv = (matchingQrSession.division !== undefined && matchingQrSession.division !== null && String(matchingQrSession.division).trim() !== '')
+        ? matchingQrSession.division
+        : (matchingQrMeta?.division || 'ALL');
 
       return res.json({
         unlocked: true,
+        qrUnlocked: true,
         alreadySubmitted,
-        type: matchingQrSession && matchingOtpSession ? 'BOTH' : matchingQrSession ? 'QR' : 'OTP',
-        semester: activeSess.semester || studentSem,
-        division: activeSess.division || 'ALL',
-        facultyName: activeSess.faculty?.name || 'Faculty',
-        secondsLeft: Math.max(qrSecondsLeft, otpSecondsLeft)
+        type: 'QR',
+        semester: matchingQrSession.semester || studentSem,
+        division: resolvedDiv || 'ALL',
+        subject: matchingQrSession.subject || matchingQrMeta?.subject || null,
+        facultyName: matchingQrSession.faculty?.name || 'Faculty',
+        secondsLeft: qrSecondsLeft
       });
     }
 
     return res.json({
       unlocked: false,
-      message: `No active attendance session for Semester ${studentSem || ''}${studentDiv ? ' - Div ' + studentDiv : ''}. Waiting for faculty to start a session.`
+      qrUnlocked: false,
+      message: `No active attendance session for Semester ${studentSem || ''}${studentDiv ? ' - Div ' + studentDiv : ''}. Scan button is locked until faculty starts attendance for your semester & division.`
     });
   } catch (err) {
     console.error('Error checking active session for student:', err);
