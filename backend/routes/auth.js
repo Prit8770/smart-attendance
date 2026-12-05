@@ -24,6 +24,22 @@ const setAdminOverride = (data) => {
 
 const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_college_attendance_key_123!';
 
+/** Resolves full student display name from available profile name columns. */
+const resolveStudentFullName = (student) => {
+  if (!student) return '';
+  const combined = [
+    student.first_name,
+    student.middle_name,
+    student.father_name,
+    student.last_name,
+    student.surname
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
+  return String(student.full_name || combined || student.name || '').trim();
+};
+
 const facultyRolesFilePath = path.join(__dirname, '../data/faculty_roles.json');
 const facultySubjectsFilePath = path.join(__dirname, '../data/faculty_subjects.json');
 
@@ -304,9 +320,11 @@ router.post('/login', async (req, res) => {
           }
         }
 
+        const resolvedStudentName = resolveStudentFullName(student);
         const stuUser = {
           id: student.id,
-          name: student.name,
+          name: resolvedStudentName || student.name,
+          full_name: resolvedStudentName || student.name,
           username: student.username,
           email: student.email,
           enrollment_no: student.enrollment_no,
@@ -485,12 +503,14 @@ router.post('/student/login', async (req, res) => {
       }
     }
 
+    const resolvedStudentName = resolveStudentFullName(student) || student.name;
     const token = jwt.sign(
       {
         id: student.id,
         username: student.username,
         email: student.email,
-        name: student.name,
+        name: resolvedStudentName,
+        full_name: resolvedStudentName,
         enrollment_no: student.enrollment_no,
         course: student.course,
         semester: student.semester,
@@ -506,7 +526,8 @@ router.post('/student/login', async (req, res) => {
       token,
       user: {
         id: student.id,
-        name: student.name,
+        name: resolvedStudentName,
+        full_name: resolvedStudentName,
         username: student.username,
         email: student.email,
         enrollment_no: student.enrollment_no,
@@ -1053,10 +1074,12 @@ router.get('/me', authenticateJWT, async (req, res) => {
     } else if (req.user.role === 'student') {
       const { data: student } = await supabase.from('students').select('*').eq('id', req.user.id).maybeSingle();
       if (student) {
+        const resolvedStudentName = resolveStudentFullName(student);
         return res.json({
           user: {
             id: student.id,
-            name: student.name,
+            name: resolvedStudentName || student.name,
+            full_name: resolvedStudentName || student.name,
             username: student.username,
             email: student.email,
             enrollment_no: student.enrollment_no,

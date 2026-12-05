@@ -5351,3 +5351,60 @@ button.compact-date-btn {
     opacity: 0.8;
   }
 }
+
+/* Student Dashboard Desktop Home View: Fit ID Card Cleanly Without Vertical Scroll */
+@media (min-width: 901px) {
+  .student-main-wrapper.student-home-active {
+    height: 100vh !important;
+    height: 100dvh !important;
+    overflow: hidden !important;
+    padding: 18px 32px 14px 32px !important;
+    gap: 14px !important;
+  }
+
+  .student-main-wrapper.student-home-active .student-top-banner {
+    min-height: 92px;
+    padding: 18px 32px;
+  }
+
+  .student-main-wrapper.student-home-active .student-main-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden !important;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+  }
+}
+
+@media (min-width: 901px) and (max-height: 760px) {
+  .student-main-wrapper.student-home-active {
+    padding: 14px 28px 10px 28px !important;
+    gap: 10px !important;
+  }
+
+  .student-main-wrapper.student-home-active .student-top-banner {
+    min-height: 78px;
+    padding: 14px 26px;
+  }
+
+  .student-main-wrapper.student-home-active .student-id-home-stage {
+    transform: scale(0.88);
+    transform-origin: center center;
+  }
+}
+
+@media (min-width: 901px) and (max-height: 640px) {
+  .student-main-wrapper.student-home-active .student-id-home-stage {
+    transform: scale(0.78);
+    transform-origin: center center;
+  }
+}
+
+.student-id-card-fullname {
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+}

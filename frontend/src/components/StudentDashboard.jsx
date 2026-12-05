@@ -4,10 +4,11 @@ import {
   Smartphone, Sun, Moon, QrCode, ScanQrCode, Home, Camera, ShieldAlert, ZoomIn, ZoomOut, GraduationCap,
   LayoutGrid, BarChart3, Calendar, FileText, Bell, Settings, ShieldCheck, Clock, 
   BookOpen, Menu, X, ChevronLeft, ChevronRight, Send, Check, AlertCircle, Award, Info, Search, Building2,
-  KeyRound, ClipboardList, Download, Paperclip, Lock, Eye, EyeOff
+  KeyRound, ClipboardList, Download, Paperclip, Lock, Unlock, Eye, EyeOff, Share2, Fingerprint
 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import html2canvas from 'html2canvas';
 import * as XLSX from 'xlsx';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import AttendanceNotification from './AttendanceNotification';
@@ -96,13 +97,17 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
   const [hideEnrollment, setHideEnrollment] = useState(true);
   const [idPhotoError, setIdPhotoError] = useState(false);
   const [isCardRevealed, setIsCardRevealed] = useState(false);
-  const [cardSide, setCardSide] = useState('front');
+  const [cardFlipStep, setCardFlipStep] = useState(0);
+  const [idActionLoading, setIdActionLoading] = useState(null);
+  const frontCardExportRef = useRef(null);
+  const backCardExportRef = useRef(null);
+  const cardSide = Math.abs(cardFlipStep % 2) === 1 ? 'back' : 'front';
 
   // Always reset enrollment masking & cover state when student account loads/opens
   useEffect(() => {
     setHideEnrollment(true);
     setIsCardRevealed(false);
-    setCardSide('front');
+    setCardFlipStep(0);
   }, [user?.id, user?.enrollment_no]);
 
   const studentPhotoUrl = user?.profile_photo || user?.photo || user?.avatar || user?.image || '';
@@ -1657,11 +1662,27 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
           : rawEnroll)
       : 'XXXXX XXXXX';
 
-    const rawName = String(user?.name || '').trim();
+    const rawName = String(
+      user?.full_name ||
+      [user?.first_name, user?.middle_name, user?.father_name, user?.last_name, user?.surname].filter(Boolean).join(' ') ||
+      user?.name ||
+      ''
+    ).trim();
     const englishName = rawName.replace(/[^\x20-\x7E]/g, '').trim() || rawName || 'Student';
+    const displayRollNo = user?.roll_no !== undefined && user?.roll_no !== null && String(user.roll_no).trim() !== ''
+      ? String(user.roll_no).trim()
+      : '-';
+    const displaySemester = user?.semester !== undefined && user?.semester !== null && String(user.semester).trim() !== ''
+      ? String(user.semester).trim()
+      : '-';
+    const displayDivision = user?.division !== undefined && user?.division !== null && String(user.division).trim() !== ''
+      ? String(user.division).trim()
+      : '-';
     const displayDob = formatIdCardDob(user?.dob || user?.date_of_birth || user?.dateOfBirth);
     const rawGender = String(user?.gender || user?.sex || '').trim();
     const displayGender = rawGender ? rawGender.toUpperCase() : '-';
+    const rawMobile = user?.mobile || user?.phone || user?.mobile_no || '';
+    const displayMobile = String(rawMobile).trim() || '-';
     const rawAddress = String(user?.address || user?.permanent_address || user?.residence_address || '').trim();
     const englishAddress = rawAddress.replace(/[^\x20-\x7E]/g, '').trim() || '-';
     const hasPhoto = Boolean(studentPhotoUrl && !idPhotoError);
@@ -1683,20 +1704,8 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
       userSelect: 'none'
     };
 
-    const renderCardHeaderAndBg = () => (
+    const renderCardHeaderAndBg = (interactive = true) => (
       <>
-        {/* Subtle Security Micro-Dot Background Overlay */}
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            backgroundImage: 'radial-gradient(rgba(15, 53, 118, 0.055) 1px, transparent 1px)',
-            backgroundSize: '12px 12px',
-            pointerEvents: 'none',
-            zIndex: 0
-          }}
-        />
-
         {/* Faint Watermark Seal in Lower Right */}
         <div
           style={{
@@ -1744,32 +1753,47 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             {hideEnrollment ? maskedEnroll : visibleEnroll}
           </span>
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setHideEnrollment(prev => !prev);
-            }}
-            aria-label={hideEnrollment ? 'Show Enrollment Number' : 'Hide Enrollment Number'}
-            title={hideEnrollment ? 'Show Enrollment Number' : 'Hide Enrollment Number'}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              boxShadow: 'none',
-              outline: 'none',
-              width: '26px',
-              height: '22px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#0f3576',
-              cursor: 'pointer',
-              transition: 'opacity 0.2s ease',
-              padding: 0
-            }}
-          >
-            {hideEnrollment ? <EyeOff size={17} strokeWidth={2.2} /> : <Eye size={17} strokeWidth={2.2} />}
-          </button>
+          {interactive ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setHideEnrollment(prev => !prev);
+              }}
+              aria-label={hideEnrollment ? 'Show Enrollment Number' : 'Hide Enrollment Number'}
+              title={hideEnrollment ? 'Show Enrollment Number' : 'Hide Enrollment Number'}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                boxShadow: 'none',
+                outline: 'none',
+                width: '26px',
+                height: '22px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#0f3576',
+                cursor: 'pointer',
+                transition: 'opacity 0.2s ease',
+                padding: 0
+              }}
+            >
+              {hideEnrollment ? <EyeOff size={17} strokeWidth={2.2} /> : <Eye size={17} strokeWidth={2.2} />}
+            </button>
+          ) : (
+            <div
+              style={{
+                width: '26px',
+                height: '22px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#0f3576'
+              }}
+            >
+              {hideEnrollment ? <EyeOff size={17} strokeWidth={2.2} /> : <Eye size={17} strokeWidth={2.2} />}
+            </div>
+          )}
         </div>
 
         {/* Metallic Blue-Silver-Blue-Silver-Blue-Silver-Blue Ribbon: Approved by LJCCA */}
@@ -1810,20 +1834,20 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
         style={{
           width: '100%',
           display: 'flex',
-          justifyContent: 'space-between',
+          justifyContent: 'flex-end',
           alignItems: 'flex-end',
           marginTop: 'auto',
           paddingTop: '6px'
         }}
       >
-        {/* Bottom-Left: College Crest Logo + LJCCA */}
+        {/* Bottom-Right: College Crest Logo + LJCCA */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
           <img
             src="/ljcca-logo.png"
             alt="LJCCA Logo"
             style={{
-              width: '32px',
-              height: '32px',
+              width: '34px',
+              height: '34px',
               objectFit: 'contain',
               display: 'block'
             }}
@@ -1840,81 +1864,356 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             LJCCA
           </span>
         </div>
+      </div>
+    );
 
-        {/* Bottom-Right: EduMark Website Logo + EduMark */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
+    const renderFrontCardBody = (interactive = true, gradId = 'studentIdBgGrad') => (
+      <>
+        {renderCardHeaderAndBg(interactive)}
+
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 1,
+            flex: 1,
+            padding: '12px 14px 12px 14px',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            textAlign: 'center',
+            minHeight: 0
+          }}
+        >
+          {/* Student Profile Photo / Default User Avatar */}
           <div
             style={{
-              width: '32px',
-              height: '32px',
-              borderRadius: '9px',
-              background: 'linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%)',
+              width: '96px',
+              height: '112px',
+              borderRadius: '10px',
+              border: '2.5px solid #ffffff',
+              boxShadow: '0 6px 18px rgba(0, 51, 102, 0.16)',
+              overflow: 'hidden',
+              background: 'linear-gradient(180deg, #dbeafe 0%, #93c5fd 100%)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              boxShadow: '0 3px 10px rgba(251, 191, 36, 0.35)'
+              flexShrink: 0
             }}
           >
-            <GraduationCap size={19} color="#001b3d" strokeWidth={2.3} />
+            {hasPhoto ? (
+              <img
+                src={studentPhotoUrl}
+                alt={englishName}
+                crossOrigin="anonymous"
+                onError={() => setIdPhotoError(true)}
+                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+              />
+            ) : (
+              <svg
+                viewBox="0 0 120 140"
+                style={{ width: '100%', height: '100%', display: 'block' }}
+                aria-label="Default Student Avatar"
+              >
+                <defs>
+                  <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#dbeafe" />
+                    <stop offset="100%" stopColor="#93c5fd" />
+                  </linearGradient>
+                </defs>
+                <rect width="120" height="140" fill={`url(#${gradId})`} />
+                <circle cx="60" cy="48" r="24" fill="#0f3576" opacity="0.88" />
+                <path
+                  d="M 16,140 C 16,104 34,86 60,86 C 86,86 104,104 104,140 Z"
+                  fill="#0f3576"
+                  opacity="0.88"
+                />
+              </svg>
+            )}
           </div>
-          <span
+
+          {/* Full Student Name (Never Truncated) */}
+          <h2
+            className="student-id-card-fullname"
             style={{
-              fontSize: '0.68rem',
+              margin: '14px 0 0 0',
+              width: '100%',
+              fontFamily: 'var(--font-display)',
+              fontSize: englishName.length > 26 ? '0.88rem' : englishName.length > 18 ? '0.95rem' : '1.02rem',
               fontWeight: '800',
-              letterSpacing: '0.02em',
-              lineHeight: '1.1',
-              color: '#003366'
+              color: '#0f172a',
+              letterSpacing: '0.01em',
+              lineHeight: '1.24',
+              whiteSpace: 'normal',
+              overflowWrap: 'break-word',
+              wordBreak: 'break-word'
             }}
           >
-            Edu<span style={{ color: '#d97706' }}>Mark</span>
-          </span>
+            {englishName}
+          </h2>
+
+          {/* Roll No, Semester & Division */}
+          <div
+            style={{
+              marginTop: '7px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '3px',
+              fontSize: '0.82rem',
+              fontWeight: '600',
+              color: '#1e293b',
+              lineHeight: '1.35'
+            }}
+          >
+            <div>Roll No : {displayRollNo}</div>
+            <div>Semester : {displaySemester}</div>
+            <div>Division : {displayDivision}</div>
+          </div>
+
+          {renderBottomSeal()}
         </div>
-      </div>
+      </>
     );
+
+    const renderBackCardBody = (interactive = true) => (
+      <>
+        {renderCardHeaderAndBg(interactive)}
+
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 1,
+            flex: 1,
+            padding: '18px 18px 14px 18px',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'flex-start',
+            textAlign: 'left',
+            minHeight: 0
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+              fontSize: '0.84rem',
+              color: '#1e293b',
+              lineHeight: '1.45',
+              fontWeight: '600',
+              wordBreak: 'break-word'
+            }}
+          >
+            <div>
+              <strong style={{ fontWeight: '700', color: '#0f172a' }}>Gender : </strong>
+              <span>{displayGender}</span>
+            </div>
+            <div>
+              <strong style={{ fontWeight: '700', color: '#0f172a' }}>DOB : </strong>
+              <span>{displayDob}</span>
+            </div>
+            <div>
+              <strong style={{ fontWeight: '700', color: '#0f172a' }}>Mobile Number : </strong>
+              <span>{displayMobile}</span>
+            </div>
+            <div>
+              <strong style={{ fontWeight: '700', color: '#0f172a' }}>Address : </strong>
+              <span style={{ fontWeight: '500' }}>{englishAddress}</span>
+            </div>
+          </div>
+
+          {renderBottomSeal()}
+        </div>
+      </>
+    );
+
+    const isDeviceLocked = Boolean(user?.device_id && String(user.device_id).trim() !== '');
+
+    const buildStudentIdCardPdf = async () => {
+      if (!frontCardExportRef.current || !backCardExportRef.current) {
+        throw new Error('ID Card preview not ready');
+      }
+      const captureOpts = {
+        scale: 3,
+        backgroundColor: null,
+        useCORS: true,
+        logging: false
+      };
+      const [frontCanvas, backCanvas] = await Promise.all([
+        html2canvas(frontCardExportRef.current, captureOpts),
+        html2canvas(backCardExportRef.current, captureOpts)
+      ]);
+      const frontImg = frontCanvas.toDataURL('image/png');
+      const backImg = backCanvas.toDataURL('image/png');
+
+      // 2-page PDF preserving exact portrait Front and Back ID card pages
+      const pageW = 92;
+      const pageH = 128;
+      const cardW = 74;
+      const cardH = (382 / 266) * cardW;
+      const offsetX = (pageW - cardW) / 2;
+      const offsetY = (pageH - cardH) / 2;
+
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [pageW, pageH] });
+      doc.setFillColor(255, 255, 255);
+      doc.rect(0, 0, pageW, pageH, 'F');
+      doc.addImage(frontImg, 'PNG', offsetX, offsetY, cardW, cardH);
+
+      doc.addPage([pageW, pageH], 'portrait');
+      doc.setFillColor(255, 255, 255);
+      doc.rect(0, 0, pageW, pageH, 'F');
+      doc.addImage(backImg, 'PNG', offsetX, offsetY, cardW, cardH);
+
+      return doc;
+    };
+
+    const handleDownloadIdCardPdf = async () => {
+      if (idActionLoading) return;
+      setIdActionLoading('download');
+      try {
+        const doc = await buildStudentIdCardPdf();
+        const fileName = `Student_ID_Card_${rawEnroll || 'Student'}.pdf`;
+        doc.save(fileName);
+        if (typeof showToast === 'function') showToast('Student ID Card PDF downloaded!', 'success');
+      } catch (err) {
+        console.error('Error generating ID Card PDF:', err);
+        if (typeof showToast === 'function') showToast('Could not generate ID Card PDF. Please try again.', 'error');
+      } finally {
+        setIdActionLoading(null);
+      }
+    };
+
+    const handleShareIdCard = async () => {
+      if (idActionLoading) return;
+      setIdActionLoading('share');
+      try {
+        const fileName = `Student_ID_Card_${rawEnroll || 'Student'}.pdf`;
+        const shareSummary = `Student ID Card - LJCCA\nName: ${englishName}\nEnrollment No: ${visibleEnroll}\nRoll No: ${displayRollNo} | Sem: ${displaySemester} | Div: ${displayDivision}`;
+
+        if (typeof navigator !== 'undefined' && navigator.share) {
+          try {
+            const doc = await buildStudentIdCardPdf();
+            const pdfBlob = doc.output('blob');
+            const pdfFile = new File([pdfBlob], fileName, { type: 'application/pdf' });
+            if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+              await navigator.share({
+                title: `${englishName} - Student ID Card`,
+                text: shareSummary,
+                files: [pdfFile]
+              });
+              return;
+            }
+          } catch (fileShareErr) {
+            if (fileShareErr?.name === 'AbortError') return;
+          }
+
+          await navigator.share({
+            title: `${englishName} - Student ID Card`,
+            text: shareSummary
+          });
+          return;
+        }
+
+        // Desktop fallback when Web Share API is unavailable: copy summary + download PDF for quick sharing
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(shareSummary).catch(() => {});
+        }
+        const doc = await buildStudentIdCardPdf();
+        doc.save(fileName);
+        if (typeof showToast === 'function') {
+          showToast('ID Card PDF downloaded & details copied to share!', 'success');
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+        console.error('Error sharing ID Card:', err);
+        if (typeof showToast === 'function') showToast('Unable to share ID Card right now.', 'error');
+      } finally {
+        setIdActionLoading(null);
+      }
+    };
 
     const handleToggleCardCover = () => {
       if (isCardRevealed) {
         setIsCardRevealed(false);
-        setCardSide('front');
+        setCardFlipStep(0);
       } else {
         setIsCardRevealed(true);
       }
     };
 
-    const handleFlipSide = (e) => {
+    const handleRotateLeft = (e) => {
       e.stopPropagation();
-      setCardSide(prev => (prev === 'front' ? 'back' : 'front'));
+      setCardFlipStep(prev => prev - 1);
+    };
+
+    const handleRotateRight = (e) => {
+      e.stopPropagation();
+      setCardFlipStep(prev => prev + 1);
     };
 
     return (
       <div
+        className="student-id-home-stage"
         style={{
           display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'flex-start',
-          padding: '4px 0 28px 0',
+          flexDirection: 'column',
+          justifyContent: isMobile ? 'flex-start' : 'center',
+          alignItems: 'center',
+          gap: isMobile ? '18px' : '14px',
+          padding: isMobile ? '4px 0 92px 0' : '0',
           width: '100%',
           overflow: 'visible'
         }}
       >
+        {/* Hidden Flat Non-Rotated Clones for Exact Front & Back PDF Export */}
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'fixed',
+            left: '-10000px',
+            top: 0,
+            pointerEvents: 'none',
+            zIndex: -1,
+            display: 'flex',
+            gap: '20px'
+          }}
+        >
+          <div
+            ref={frontCardExportRef}
+            style={{ width: '266px', height: '382px', position: 'relative' }}
+          >
+            <div style={{ ...cardSurfaceStyle, boxShadow: 'none' }}>
+              {renderFrontCardBody(false, 'studentIdBgGradExport')}
+            </div>
+          </div>
+          <div
+            ref={backCardExportRef}
+            style={{ width: '266px', height: '382px', position: 'relative' }}
+          >
+            <div style={{ ...cardSurfaceStyle, boxShadow: 'none' }}>
+              {renderBackCardBody(false)}
+            </div>
+          </div>
+        </div>
+
         <div
           style={{
             position: 'relative',
             width: '100%',
-            maxWidth: '340px',
+            maxWidth: '376px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: '0 26px',
+            padding: '0 36px',
             boxSizing: 'border-box'
           }}
         >
-          {/* Left < Button (Shown when cover is slid down) */}
+          {/* Left < Button (Always rotates card to the left) */}
           <button
             type="button"
-            onClick={handleFlipSide}
-            aria-label="Previous card side"
-            title="Flip Card"
+            onClick={handleRotateLeft}
+            aria-label="Rotate card left"
+            title="Rotate Left"
             style={{
               position: 'absolute',
               left: '2px',
@@ -1941,8 +2240,9 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             <ChevronLeft size={18} strokeWidth={2.4} />
           </button>
 
-          {/* Portrait Card + Sliding Cover Container */}
+          {/* Portrait Card + Realistic 2-Layer Sleeve Cover Container */}
           <div
+            className="student-id-card-box"
             onClick={handleToggleCardCover}
             role="button"
             tabIndex={0}
@@ -1957,21 +2257,45 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
               position: 'relative',
               width: '100%',
               maxWidth: '266px',
-              height: '378px',
+              height: '382px',
               cursor: 'pointer',
               perspective: '1200px',
               WebkitTapHighlightColor: 'transparent'
             }}
           >
-            {/* 3D Flippable Card Inner (Front & Back) */}
+            {/* Realistic Sleeve Back Layer (Taller & Wider Behind Card with Rounded Top Shoulders) */}
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                top: '23px',
+                left: '-6px',
+                right: '-6px',
+                bottom: '-10px',
+                zIndex: 1,
+                borderRadius: '11px 11px 22px 22px',
+                background: 'linear-gradient(180deg, #e7eef8 0%, #dce6f4 52%, #d1deef 100%)',
+                border: '1.2px solid rgba(100, 116, 139, 0.38)',
+                boxShadow: '0 10px 26px rgba(15, 53, 118, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
+                pointerEvents: 'none',
+                transform: isCardRevealed ? 'translateY(430px)' : 'translateY(0px)',
+                opacity: isCardRevealed ? 0 : 1,
+                transition: isCardRevealed
+                  ? 'transform 0.62s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.32s ease 0.22s'
+                  : 'transform 0.58s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease'
+              }}
+            />
+
+            {/* 3D Flippable Card Inner (Front & Back with Continuous Left/Right Rotation) */}
             <div
               style={{
                 position: 'relative',
+                zIndex: 4,
                 width: '100%',
                 height: '100%',
                 transformStyle: 'preserve-3d',
                 transition: 'transform 0.58s cubic-bezier(0.22, 1, 0.36, 1)',
-                transform: isCardRevealed && cardSide === 'back' ? 'rotateY(180deg)' : 'rotateY(0deg)'
+                transform: isCardRevealed ? `rotateY(${cardFlipStep * 180}deg)` : 'rotateY(0deg)'
               }}
             >
               {/* FRONT SIDE */}
@@ -1981,102 +2305,10 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
                   pointerEvents: cardSide === 'front' ? 'auto' : 'none'
                 }}
               >
-                {renderCardHeaderAndBg()}
-
-                <div
-                  style={{
-                    position: 'relative',
-                    zIndex: 1,
-                    flex: 1,
-                    padding: '16px 16px 14px 16px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    textAlign: 'center'
-                  }}
-                >
-                  {/* Student Profile Photo / Default User Avatar */}
-                  <div
-                    style={{
-                      width: '104px',
-                      height: '122px',
-                      borderRadius: '10px',
-                      border: '2.5px solid #ffffff',
-                      boxShadow: '0 6px 18px rgba(0, 51, 102, 0.16)',
-                      overflow: 'hidden',
-                      background: 'linear-gradient(180deg, #dbeafe 0%, #93c5fd 100%)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0
-                    }}
-                  >
-                    {hasPhoto ? (
-                      <img
-                        src={studentPhotoUrl}
-                        alt={englishName}
-                        onError={() => setIdPhotoError(true)}
-                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                      />
-                    ) : (
-                      <svg
-                        viewBox="0 0 120 140"
-                        style={{ width: '100%', height: '100%', display: 'block' }}
-                        aria-label="Default Student Avatar"
-                      >
-                        <defs>
-                          <linearGradient id="studentIdBgGrad" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#dbeafe" />
-                            <stop offset="100%" stopColor="#93c5fd" />
-                          </linearGradient>
-                        </defs>
-                        <rect width="120" height="140" fill="url(#studentIdBgGrad)" />
-                        <circle cx="60" cy="48" r="24" fill="#0f3576" opacity="0.88" />
-                        <path
-                          d="M 16,140 C 16,104 34,86 60,86 C 86,86 104,104 104,140 Z"
-                          fill="#0f3576"
-                          opacity="0.88"
-                        />
-                      </svg>
-                    )}
-                  </div>
-
-                  {/* English Name Only */}
-                  <h2
-                    style={{
-                      margin: '22px 0 0 0',
-                      fontFamily: 'var(--font-display)',
-                      fontSize: '1.02rem',
-                      fontWeight: '800',
-                      color: '#0f172a',
-                      letterSpacing: '0.01em',
-                      lineHeight: '1.28'
-                    }}
-                  >
-                    {englishName}
-                  </h2>
-
-                  {/* DOB & Gender */}
-                  <div
-                    style={{
-                      marginTop: '7px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '3px',
-                      fontSize: '0.84rem',
-                      fontWeight: '600',
-                      color: '#1e293b'
-                    }}
-                  >
-                    <div>DOB : {displayDob}</div>
-                    <div>Gender : {displayGender}</div>
-                  </div>
-
-                  {renderBottomSeal()}
-                </div>
+                {renderFrontCardBody(true, 'studentIdBgGrad')}
               </div>
 
-              {/* BACK SIDE (English Name + English Address Only) */}
+              {/* BACK SIDE (Gender, DOB, Mobile Number, Address) */}
               <div
                 style={{
                   ...cardSurfaceStyle,
@@ -2084,76 +2316,31 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
                   pointerEvents: cardSide === 'back' ? 'auto' : 'none'
                 }}
               >
-                {renderCardHeaderAndBg()}
-
-                <div
-                  style={{
-                    position: 'relative',
-                    zIndex: 1,
-                    flex: 1,
-                    padding: '18px 18px 14px 18px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'flex-start',
-                    textAlign: 'left'
-                  }}
-                >
-                  {/* English Name Only */}
-                  <h2
-                    style={{
-                      margin: 0,
-                      fontFamily: 'var(--font-display)',
-                      fontSize: '1.02rem',
-                      fontWeight: '800',
-                      color: '#0f172a',
-                      letterSpacing: '0.01em',
-                      lineHeight: '1.3'
-                    }}
-                  >
-                    {englishName}
-                  </h2>
-
-                  {/* English Address Section */}
-                  <div
-                    style={{
-                      marginTop: '12px',
-                      fontSize: '0.84rem',
-                      color: '#1e293b',
-                      lineHeight: '1.55',
-                      fontWeight: '500',
-                      wordBreak: 'break-word'
-                    }}
-                  >
-                    <strong style={{ fontWeight: '700', color: '#0f172a' }}>Address: </strong>
-                    <span>{englishAddress}</span>
-                  </div>
-
-                  {renderBottomSeal()}
-                </div>
+                {renderBackCardBody(true)}
               </div>
             </div>
 
-            {/* UIDAI-Style Plain Sleeve Cover (Slides Down Off Card to Bottom on Tap, Slides Up on Re-tap) */}
+            {/* Realistic Front Sleeve Pocket (Wider Than Card, Stepped Shoulder Top Lip, Thumb Notch & External Stitch) */}
             <div
               style={{
                 position: 'absolute',
-                top: '38px',
-                left: '-5px',
-                right: '-5px',
-                bottom: '-5px',
+                top: '50px',
+                left: '-10px',
+                right: '-10px',
+                bottom: '-10px',
                 zIndex: 12,
                 pointerEvents: isCardRevealed ? 'none' : 'auto',
-                transform: isCardRevealed ? 'translateY(420px)' : 'translateY(0px)',
+                transform: isCardRevealed ? 'translateY(430px)' : 'translateY(0px)',
                 opacity: isCardRevealed ? 0 : 1,
                 transition: isCardRevealed
                   ? 'transform 0.62s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.32s ease 0.22s'
                   : 'transform 0.58s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease',
-                filter: 'drop-shadow(0 8px 20px rgba(15, 53, 118, 0.16))'
+                filter: 'drop-shadow(0 8px 18px rgba(15, 53, 118, 0.16))'
               }}
             >
-              {/* Plain Pocket Sleeve SVG with Curved Thumb-Notch & Stitched Dashed Border */}
+              {/* Front Pouch SVG with Smooth Stepped Shoulder Top Border & Thumb-Notch */}
               <svg
-                viewBox="0 0 276 322"
+                viewBox="0 0 286 342"
                 preserveAspectRatio="none"
                 style={{
                   position: 'absolute',
@@ -2166,28 +2353,53 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
                 <defs>
                   <linearGradient id="idCoverBgGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#ffffff" />
-                    <stop offset="55%" stopColor="#f1f6ff" />
-                    <stop offset="100%" stopColor="#e2eeff" />
+                    <stop offset="55%" stopColor="#f2f6ff" />
+                    <stop offset="100%" stopColor="#e4edfc" />
                   </linearGradient>
+                  <clipPath id="idCoverClip">
+                    <path d="M 0,8 Q 0,5 3,5 L 8,5 C 12,5 14,0 18,0 L 116,0 C 125,0 130,16 143,16 C 156,16 161,0 170,0 L 268,0 C 272,0 274,5 278,5 L 283,5 Q 286,5 286,8 L 286,324 Q 286,342 268,342 L 18,342 Q 0,342 0,324 Z" />
+                  </clipPath>
                 </defs>
-                {/* Main Pouch Shape with Top-Center Concave Notch */}
+
+                <g clipPath="url(#idCoverClip)">
+                  {/* Smooth Pouch Cardstock Base */}
+                  <rect width="286" height="342" fill="url(#idCoverBgGrad)" />
+                  {/* Subtle Lower Corner Geometric Rosette Accent */}
+                  <g stroke="rgba(255, 255, 255, 0.72)" strokeWidth="1.2" fill="none">
+                    <circle cx="28" cy="334" r="24" />
+                    <circle cx="28" cy="334" r="15" />
+                    <circle cx="258" cy="334" r="24" />
+                    <circle cx="258" cy="334" r="15" />
+                  </g>
+                  {/* Top Lip Edge Bevel Highlight */}
+                  <path
+                    d="M 1,6.5 L 8,6.5 C 12,6.5 14,1.5 18,1.5 L 116,1.5 C 125,1.5 130,17.5 143,17.5 C 156,17.5 161,1.5 170,1.5 L 268,1.5 C 272,1.5 274,6.5 278,6.5 L 285,6.5"
+                    fill="none"
+                    stroke="rgba(255, 255, 255, 0.9)"
+                    strokeWidth="1.2"
+                  />
+                </g>
+
+                {/* Crisp Pouch Outer Border Matching Red-Marked Top Contour */}
                 <path
-                  d="M 0,10 Q 0,0 10,0 L 98,0 C 107,0 112,16 138,16 C 164,16 169,0 178,0 L 266,0 Q 276,0 276,10 L 276,304 Q 276,322 258,322 L 18,322 Q 0,322 0,304 Z"
-                  fill="url(#idCoverBgGrad)"
-                  stroke="rgba(30, 64, 175, 0.2)"
-                  strokeWidth="1.5"
-                />
-                {/* Subtle Stitched Dashed Pouch Border along Left, Bottom, Right */}
-                <path
-                  d="M 8,6 L 8,303 Q 8,313 18,313 L 258,313 Q 268,313 268,303 L 268,6"
+                  d="M 0.75,8.25 Q 0.75,5.75 3.25,5.75 L 8,5.75 C 12,5.75 14,0.75 18,0.75 L 116,0.75 C 125,0.75 130,16.5 143,16.5 C 156,16.5 161,0.75 170,0.75 L 268,0.75 C 272,0.75 274,5.75 278,5.75 L 282.75,5.75 Q 285.25,5.75 285.25,8.25 L 285.25,324 Q 285.25,341.25 268,341.25 L 18,341.25 Q 0.75,341.25 0.75,324 Z"
                   fill="none"
-                  stroke="rgba(15, 53, 118, 0.22)"
-                  strokeWidth="1.4"
-                  strokeDasharray="6 5"
+                  stroke="rgba(100, 116, 139, 0.36)"
+                  strokeWidth="1.3"
+                />
+
+                {/* Real Stitched Dashed Line Outside the Inner Card Border */}
+                <path
+                  d="M 5.2,9.5 L 5.2,324 Q 5.2,336 18,336 L 268,336 Q 280.8,336 280.8,324 L 280.8,9.5"
+                  fill="none"
+                  stroke="rgba(71, 85, 105, 0.42)"
+                  strokeWidth="1.25"
+                  strokeDasharray="4.5 4"
+                  strokeLinecap="round"
                 />
               </svg>
 
-              {/* Plain Cover Instruction Text (No QR Code) */}
+              {/* Cover Instruction Text + Centered LJCCA Crest + Bottom-Right EduMark Seal */}
               <div
                 style={{
                   position: 'relative',
@@ -2198,7 +2410,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
                   flexDirection: 'column',
                   alignItems: 'center',
                   justifyContent: 'flex-start',
-                  paddingTop: '42px',
+                  paddingTop: '36px',
                   boxSizing: 'border-box'
                 }}
               >
@@ -2210,23 +2422,82 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
                     color: '#334155',
                     textAlign: 'center',
                     lineHeight: '1.45',
-                    padding: '0 20px'
+                    padding: '0 22px'
                   }}
                 >
                   Tap to reveal your Student
                   <br />
                   ID card
                 </p>
+
+                {/* Center Soft LJCCA Watermark Crest */}
+                <img
+                  src="/ljcca-logo.png"
+                  alt=""
+                  aria-hidden="true"
+                  style={{
+                    marginTop: '24px',
+                    width: '146px',
+                    height: '146px',
+                    objectFit: 'contain',
+                    opacity: 0.34,
+                    filter: 'saturate(0.85) brightness(1.06)',
+                    pointerEvents: 'none',
+                    userSelect: 'none'
+                  }}
+                />
+
+                {/* Bottom-Right Soft EduMark Emblem */}
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    right: '20px',
+                    bottom: '18px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: '3px',
+                    opacity: 0.42,
+                    pointerEvents: 'none',
+                    userSelect: 'none'
+                  }}
+                >
+                  <div
+                    style={{
+                      width: '32px',
+                      height: '32px',
+                      borderRadius: '9px',
+                      background: 'linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center'
+                    }}
+                  >
+                    <GraduationCap size={19} color="#001b3d" strokeWidth={2.3} />
+                  </div>
+                  <span
+                    style={{
+                      fontSize: '0.68rem',
+                      fontWeight: '800',
+                      letterSpacing: '0.02em',
+                      lineHeight: '1.1',
+                      color: '#003366'
+                    }}
+                  >
+                    Edu<span style={{ color: '#d97706' }}>Mark</span>
+                  </span>
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Right > Button (Shown when cover is slid down) */}
+          {/* Right > Button (Always rotates card to the right) */}
           <button
             type="button"
-            onClick={handleFlipSide}
-            aria-label="Next card side"
-            title="Flip Card"
+            onClick={handleRotateRight}
+            aria-label="Rotate card right"
+            title="Rotate Right"
             style={{
               position: 'absolute',
               right: '2px',
@@ -2252,6 +2523,188 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
           >
             <ChevronRight size={18} strokeWidth={2.4} />
           </button>
+        </div>
+
+        {/* Bottom Quick Action Bar: Share ID Card, Download ID Card (PDF), Device Lock Status (Read-only) */}
+        <div
+          className="student-id-actions-strip"
+          style={{
+            width: '100%',
+            maxWidth: '300px',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+            gap: '12px',
+            alignItems: 'start',
+            justifyItems: 'center',
+            marginTop: '4px'
+          }}
+        >
+          {/* 1. Share ID Card */}
+          <button
+            type="button"
+            onClick={handleShareIdCard}
+            disabled={idActionLoading !== null}
+            aria-label="Share ID Card"
+            style={{
+              background: 'transparent',
+              border: 'none',
+              padding: '2px 4px',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '6px',
+              cursor: idActionLoading ? 'wait' : 'pointer',
+              opacity: idActionLoading === 'share' ? 0.65 : 1
+            }}
+          >
+            <span
+              style={{
+                width: '46px',
+                height: '46px',
+                borderRadius: '14px',
+                background: 'linear-gradient(180deg, #f8fbff 0%, #eaf2ff 100%)',
+                border: '1px solid rgba(15, 53, 118, 0.14)',
+                boxShadow: '0 4px 12px rgba(15, 53, 118, 0.08)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#0f3576'
+              }}
+            >
+              <Share2 size={20} strokeWidth={2.1} />
+            </span>
+            <span
+              style={{
+                fontSize: '0.74rem',
+                fontWeight: '600',
+                color: '#1e293b',
+                lineHeight: '1.25',
+                textAlign: 'center'
+              }}
+            >
+              Share
+              <br />
+              ID Card
+            </span>
+          </button>
+
+          {/* 2. Download ID Card (Exact Front + Back PDF) */}
+          <button
+            type="button"
+            onClick={handleDownloadIdCardPdf}
+            disabled={idActionLoading !== null}
+            aria-label="Download ID Card PDF"
+            style={{
+              background: 'transparent',
+              border: 'none',
+              padding: '2px 4px',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '6px',
+              cursor: idActionLoading ? 'wait' : 'pointer',
+              opacity: idActionLoading === 'download' ? 0.65 : 1
+            }}
+          >
+            <span
+              style={{
+                width: '46px',
+                height: '46px',
+                borderRadius: '14px',
+                background: 'linear-gradient(180deg, #f8fbff 0%, #eaf2ff 100%)',
+                border: '1px solid rgba(15, 53, 118, 0.14)',
+                boxShadow: '0 4px 12px rgba(15, 53, 118, 0.08)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#0f3576'
+              }}
+            >
+              <Download size={20} strokeWidth={2.1} />
+            </span>
+            <span
+              style={{
+                fontSize: '0.74rem',
+                fontWeight: '600',
+                color: '#1e293b',
+                lineHeight: '1.25',
+                textAlign: 'center'
+              }}
+            >
+              Download
+              <br />
+              ID Card
+            </span>
+          </button>
+
+          {/* 3. Device Lock Status Indicator (Non-interactive / Read-only) */}
+          <div
+            aria-label={isDeviceLocked ? 'Device Locked' : 'Device Unlocked'}
+            style={{
+              padding: '2px 4px',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '6px',
+              cursor: 'default',
+              userSelect: 'none'
+            }}
+          >
+            <span
+              style={{
+                position: 'relative',
+                width: '46px',
+                height: '46px',
+                borderRadius: '50%',
+                background: 'linear-gradient(180deg, #f8fbff 0%, #eaf2ff 100%)',
+                border: '1px solid rgba(15, 53, 118, 0.14)',
+                boxShadow: '0 4px 12px rgba(15, 53, 118, 0.08)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#3b82f6'
+              }}
+            >
+              <Fingerprint size={23} strokeWidth={1.85} opacity={0.78} />
+              <span
+                style={{
+                  position: 'absolute',
+                  right: '4px',
+                  bottom: '4px',
+                  width: '17px',
+                  height: '17px',
+                  borderRadius: '50%',
+                  background: isDeviceLocked ? '#16a34a' : '#dc2626',
+                  border: '1.5px solid #ffffff',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  boxShadow: '0 1px 4px rgba(0, 0, 0, 0.2)'
+                }}
+              >
+                {isDeviceLocked ? (
+                  <Lock size={9} color="#ffffff" strokeWidth={2.6} />
+                ) : (
+                  <Unlock size={9} color="#ffffff" strokeWidth={2.6} />
+                )}
+              </span>
+            </span>
+            <span
+              style={{
+                fontSize: '0.74rem',
+                fontWeight: '600',
+                color: '#1e293b',
+                lineHeight: '1.25',
+                textAlign: 'center'
+              }}
+            >
+              Device
+              <br />
+              <span style={{ color: isDeviceLocked ? '#15803d' : '#dc2626', fontWeight: '700' }}>
+                {isDeviceLocked ? 'Locked' : 'Unlocked'}
+              </span>
+            </span>
+          </div>
         </div>
       </div>
     );
@@ -2775,7 +3228,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
       </aside>
 
       {/* Main Right Workspace Wrapper */}
-      <div className="admin-main-wrapper content-light student-main-wrapper">
+      <div className={`admin-main-wrapper content-light student-main-wrapper ${activeTab === 'home' ? 'student-home-active' : ''}`}>
         {/* Top Header Banner Card */}
         <header
           className="admin-top-header-banner student-top-banner"
