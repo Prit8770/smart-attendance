@@ -1650,7 +1650,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
     return str;
   };
 
-  // Student Digital ID Card with UIDAI-style Sliding Cover & Front/Back Flip
+  // Student Digital Pass with UIDAI-style Sliding Cover & Front/Back Flip
   const renderStudentIdCard = () => {
     const rawEnroll = String(user?.enrollment_no || '').trim();
     const visibleEnroll = rawEnroll
@@ -2033,7 +2033,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
 
     const buildStudentIdCardPdf = async () => {
       if (!frontCardExportRef.current || !backCardExportRef.current) {
-        throw new Error('ID Card preview not ready');
+        throw new Error('Digital Pass preview not ready');
       }
       const captureOpts = {
         scale: 3,
@@ -2048,7 +2048,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
       const frontImg = frontCanvas.toDataURL('image/png');
       const backImg = backCanvas.toDataURL('image/png');
 
-      // 2-page PDF preserving exact portrait Front and Back ID card pages
+      // 2-page PDF preserving exact portrait Front and Back Digital Pass pages
       const pageW = 92;
       const pageH = 128;
       const cardW = 74;
@@ -2074,12 +2074,12 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
       setIdActionLoading('download');
       try {
         const doc = await buildStudentIdCardPdf();
-        const fileName = `Student_ID_Card_${rawEnroll || 'Student'}.pdf`;
+        const fileName = `Digital_Pass_${rawEnroll || 'Student'}.pdf`;
         doc.save(fileName);
-        if (typeof showToast === 'function') showToast('Student ID Card PDF downloaded!', 'success');
+        if (typeof showToast === 'function') showToast('Digital Pass PDF downloaded!', 'success');
       } catch (err) {
-        console.error('Error generating ID Card PDF:', err);
-        if (typeof showToast === 'function') showToast('Could not generate ID Card PDF. Please try again.', 'error');
+        console.error('Error generating Digital Pass PDF:', err);
+        if (typeof showToast === 'function') showToast('Could not generate Digital Pass PDF. Please try again.', 'error');
       } finally {
         setIdActionLoading(null);
       }
@@ -2089,8 +2089,8 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
       if (idActionLoading) return;
       setIdActionLoading('share');
       try {
-        const fileName = `Student_ID_Card_${rawEnroll || 'Student'}.pdf`;
-        const shareSummary = `Student ID Card - LJCCA\nName: ${englishName}\nEnrollment No: ${visibleEnroll}\nRoll No: ${displayRollNo} | Sem: ${displaySemester} | Div: ${displayDivision}`;
+        const fileName = `Digital_Pass_${rawEnroll || 'Student'}.pdf`;
+        const shareSummary = `Student Digital Pass - LJCCA\nName: ${englishName}\nEnrollment No: ${visibleEnroll}\nRoll No: ${displayRollNo} | Sem: ${displaySemester} | Div: ${displayDivision}`;
 
         if (typeof navigator !== 'undefined' && navigator.share) {
           try {
@@ -2099,7 +2099,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             const pdfFile = new File([pdfBlob], fileName, { type: 'application/pdf' });
             if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
               await navigator.share({
-                title: `${englishName} - Student ID Card`,
+                title: `${englishName} - Digital Pass`,
                 text: shareSummary,
                 files: [pdfFile]
               });
@@ -2110,7 +2110,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
           }
 
           await navigator.share({
-            title: `${englishName} - Student ID Card`,
+            title: `${englishName} - Digital Pass`,
             text: shareSummary
           });
           return;
@@ -2123,12 +2123,12 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
         const doc = await buildStudentIdCardPdf();
         doc.save(fileName);
         if (typeof showToast === 'function') {
-          showToast('ID Card PDF downloaded & details copied to share!', 'success');
+          showToast('Digital Pass PDF downloaded & details copied to share!', 'success');
         }
       } catch (err) {
         if (err?.name === 'AbortError') return;
-        console.error('Error sharing ID Card:', err);
-        if (typeof showToast === 'function') showToast('Unable to share ID Card right now.', 'error');
+        console.error('Error sharing Digital Pass:', err);
+        if (typeof showToast === 'function') showToast('Unable to share Digital Pass right now.', 'error');
       } finally {
         setIdActionLoading(null);
       }
@@ -2527,7 +2527,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
           </button>
         </div>
 
-        {/* Bottom Quick Action Bar: Share ID Card, Download ID Card (PDF), Device Lock Status (Read-only) */}
+        {/* Bottom Quick Action Bar: Share Digital Pass, Download Digital Pass (PDF), Device Lock Status (Read-only) */}
         <div
           className="student-id-actions-strip"
           style={{
@@ -2541,12 +2541,12 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             marginTop: '4px'
           }}
         >
-          {/* 1. Share ID Card */}
+          {/* 1. Share Digital Pass */}
           <button
             type="button"
             onClick={handleShareIdCard}
             disabled={idActionLoading !== null}
-            aria-label="Share ID Card"
+            aria-label="Share Digital Pass"
             style={{
               background: 'transparent',
               border: 'none',
@@ -2586,16 +2586,16 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             >
               Share
               <br />
-              ID Card
+              Digital Pass
             </span>
           </button>
 
-          {/* 2. Download ID Card (Exact Front + Back PDF) */}
+          {/* 2. Download Digital Pass (Exact Front + Back PDF) */}
           <button
             type="button"
             onClick={handleDownloadIdCardPdf}
             disabled={idActionLoading !== null}
-            aria-label="Download ID Card PDF"
+            aria-label="Download Digital Pass PDF"
             style={{
               background: 'transparent',
               border: 'none',
@@ -2635,7 +2635,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             >
               Download
               <br />
-              ID Card
+              Digital Pass
             </span>
           </button>
 
@@ -3377,7 +3377,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             );
           })()}
           
-          {/* TAB 0: HOME - Auto-Generated Student Digital ID Card */}
+          {/* TAB 0: HOME - Auto-Generated Student Digital Pass */}
           {activeTab === 'home' && renderStudentIdCard()}
 
           {/* TAB 1: MARK ATTENDANCE */}

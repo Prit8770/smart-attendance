@@ -93,10 +93,10 @@ const LandingPage = ({ onGetStarted }) => {
   ];
 
   return (
-    <div style={s.page}>
+    <div style={s.page} className="landing-page-root">
 
       {/* HERO SECTION */}
-      <section style={s.hero}>
+      <section style={s.hero} className="landing-hero-section">
         <div style={s.heroLayout} className="animate-fade-in-up landing-hero-layout">
 
           {/* Left Hero Text Column */}
@@ -376,7 +376,7 @@ const LandingPage = ({ onGetStarted }) => {
       </section>
 
       {/* FOOTER */}
-      <footer style={s.footer}>
+      <footer style={s.footer} className="landing-footer">
         <div style={s.footerLogo}>
           <div style={s.logoIcon}><GraduationCap size={18} color="#001b3d" /></div>
           <span style={{ ...s.navBrand, fontSize: '1.2rem' }}>Edu<span style={{ color: '#fbbf24' }}>Mark</span></span>
@@ -1060,6 +1060,8 @@ const s = {
     fontWeight: '600',
     color: '#ffffff',
     margin: '26px 0 12px 0',
+    width: '100%',
+    textAlign: 'center',
   },
   footer: {
     background: '#00264d',

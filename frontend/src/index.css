@@ -1256,6 +1256,14 @@ select option {
   }
 
   /* Landing page overrides */
+  .landing-page-root,
+  .landing-hero-section,
+  .landing-steps-section,
+  .landing-team-section,
+  .landing-footer {
+    background: #004080 !important;
+  }
+
   .landing-hero-layout {
     grid-template-columns: 1fr !important;
     gap: 32px !important;
