@@ -867,8 +867,7 @@ select option {
 
 .landing-portrait-img {
   transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
+  image-rendering: -webkit-optimize-contrast;
 }
 
 .landing-portrait-card:hover .landing-portrait-img,

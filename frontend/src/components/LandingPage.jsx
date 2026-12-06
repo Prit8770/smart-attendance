@@ -76,7 +76,7 @@ const LandingPage = ({ onGetStarted }) => {
   const developers = [
     {
       name: 'Jadav Dashrath',
-      image: '/dev-dashrath-v2.jpg',
+      image: '/dev-dashrath-v5.jpg',
       linkedin: 'https://www.linkedin.com/in/dashrath-jadav-393673424?utm_source=share_via&utm_content=profile&utm_medium=member_android',
     },
     {
@@ -1039,10 +1039,11 @@ const s = {
   },
   devPortraitFrame: {
     width: 'min(285px, 84vw)',
-    aspectRatio: '1 / 1',
+    aspectRatio: '285 / 335',
     borderRadius: '20px',
     overflow: 'hidden',
-    background: '#ffffff',
+    background: 'transparent',
+    backgroundClip: 'padding-box',
     border: '2px solid transparent',
     boxShadow: '0 18px 40px rgba(0, 0, 0, 0.4)',
   },
