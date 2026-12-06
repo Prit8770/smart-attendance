@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,400;1,500;1,600&display=swap');
 
 :root {
   --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
@@ -851,6 +851,66 @@ select option {
   text-shadow: 0 0 20px rgba(251, 191, 36, 0.8);
 }
 
+.landing-portrait-card,
+.landing-dev-portrait-card {
+  cursor: pointer;
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.landing-portrait-card:hover,
+.landing-dev-portrait-card:hover {
+  border-color: #fbbf24 !important;
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.4),
+    0 0 42px rgba(251, 191, 36, 0.65),
+    0 24px 50px rgba(0, 0, 0, 0.55) !important;
+}
+
+.landing-portrait-img {
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.landing-portrait-card:hover .landing-portrait-img,
+.landing-dev-portrait-card:hover .landing-portrait-img {
+  transform: scale(1.03);
+}
+
+.landing-team-btn-primary {
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.25s ease,
+    filter 0.25s ease;
+}
+
+.landing-team-btn-primary:hover {
+  transform: translateY(-2px) scale(1.04);
+  box-shadow: 0 10px 26px rgba(251, 191, 36, 0.55),
+    0 0 18px rgba(251, 191, 36, 0.35) !important;
+  filter: brightness(1.06);
+}
+
+.landing-team-btn-primary:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.landing-team-btn-ghost {
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.25s ease,
+    border-color 0.25s ease,
+    box-shadow 0.25s ease;
+}
+
+.landing-team-btn-ghost:hover {
+  transform: translateY(-2px);
+  background: rgba(255, 255, 255, 0.16) !important;
+  border-color: rgba(251, 191, 36, 0.6) !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);
+}
+
+.landing-team-btn-ghost:active {
+  transform: translateY(0) scale(0.98);
+}
+
 /* Feature Card Hover & Click Effects */
 .feature-card-hover {
   cursor: pointer;
@@ -1303,6 +1363,35 @@ select option {
     width: 100% !important;
     max-width: 320px !important;
     justify-content: center !important;
+  }
+
+  .landing-team-section {
+    padding: 40px 16px 64px 16px !important;
+  }
+
+  .landing-mentor-grid {
+    grid-template-columns: 1fr !important;
+    gap: 28px !important;
+    text-align: center !important;
+    justify-items: center !important;
+  }
+
+  .landing-mentor-left {
+    align-items: center !important;
+    text-align: center !important;
+  }
+
+  .landing-mentor-bio-col {
+    align-items: center !important;
+    text-align: center !important;
+  }
+
+  .landing-mentor-actions {
+    justify-content: center !important;
+  }
+
+  .landing-team-cards {
+    gap: 28px !important;
   }
 
 

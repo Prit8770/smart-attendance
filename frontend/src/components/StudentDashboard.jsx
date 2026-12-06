@@ -1957,6 +1957,8 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
               marginTop: '7px',
               display: 'flex',
               flexDirection: 'column',
+              alignItems: 'flex-start',
+              textAlign: 'left',
               gap: '3px',
               fontSize: '0.82rem',
               fontWeight: '600',
@@ -2252,7 +2254,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
                 handleToggleCardCover();
               }
             }}
-            aria-label={isCardRevealed ? 'Tap to cover Student ID card' : 'Tap to reveal Student ID card'}
+            aria-label={isCardRevealed ? 'Tap to cover Student Digital Pass' : 'Tap to reveal Student Digital Pass'}
             style={{
               position: 'relative',
               width: '100%',
@@ -2427,7 +2429,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
                 >
                   Tap to reveal your Student
                   <br />
-                  ID card
+                  Digital Pass
                 </p>
 
                 {/* Center Soft LJCCA Watermark Crest */}

@@ -1,8 +1,15 @@
 import React, { useEffect } from 'react';
 import {
   ShieldCheck, MapPin, TrendingUp, GraduationCap,
-  CheckCircle, Users, Zap, ChevronRight, Smartphone
+  CheckCircle, Users, Zap, ChevronRight, Smartphone,
+  Code, Globe
 } from 'lucide-react';
+
+const LinkedInBadgeIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z" />
+  </svg>
+);
 
 const LandingPage = ({ onGetStarted }) => {
   useEffect(() => {
@@ -66,13 +73,32 @@ const LandingPage = ({ onGetStarted }) => {
     },
   ];
 
+  const developers = [
+    {
+      name: 'Jadav Dashrath',
+      image: '/dev-dashrath-v2.jpg',
+      linkedin: 'https://www.linkedin.com/in/dashrath-jadav-393673424?utm_source=share_via&utm_content=profile&utm_medium=member_android',
+    },
+    {
+      name: 'Dabhi Prit',
+      image: '/dev-prit-v2.jpg',
+      linkedin: 'https://www.linkedin.com/in/prit-dabhi-435978372?utm_source=share_via&utm_content=profile&utm_medium=member_android',
+    },
+    {
+      name: 'Jiya Rampariya',
+      image: '/dev-jiya-v2.jpg',
+      objectPosition: 'center 6%',
+      linkedin: 'https://www.linkedin.com/in/jiya-rampariya-702b573b6?utm_source=share_via&utm_content=profile&utm_medium=member_android',
+    },
+  ];
+
   return (
     <div style={s.page}>
 
       {/* HERO SECTION */}
       <section style={s.hero}>
         <div style={s.heroLayout} className="animate-fade-in-up landing-hero-layout">
-          
+
           {/* Left Hero Text Column */}
           <div style={s.heroTextCol}>
             <div style={s.badge}>
@@ -199,12 +225,12 @@ const LandingPage = ({ onGetStarted }) => {
         <div style={s.featuresGrid} className="landing-features-grid">
           {features.map((f, i) => {
             const isAmber = f.variant === 'amber';
-            const isDark  = f.variant === 'dark';
-            const cardBg  = isAmber ? '#f59e0b' : isDark ? '#1e2a3a' : '#003580';
-            const iconBg  = isAmber ? '#001b3d' : '#f59e0b';
+            const isDark = f.variant === 'dark';
+            const cardBg = isAmber ? '#f59e0b' : isDark ? '#1e2a3a' : '#003580';
+            const iconBg = isAmber ? '#001b3d' : '#f59e0b';
             const iconCol = isAmber ? '#f59e0b' : '#001b3d';
             const titleCol = isAmber ? '#001b3d' : '#ffffff';
-            const descCol  = isAmber ? 'rgba(0,27,61,0.85)' : 'rgba(255,255,255,0.85)';
+            const descCol = isAmber ? 'rgba(0,27,61,0.85)' : 'rgba(255,255,255,0.85)';
             return (
               <div key={i} style={{ ...s.featureCard, background: cardBg }} className={`feature-card-hover variant-${f.variant} landing-feature-card`}>
                 <div style={{ ...s.featureIconBox, background: iconBg }}>
@@ -252,6 +278,103 @@ const LandingPage = ({ onGetStarted }) => {
         </div>
       </section>
 
+      {/* ACADEMIC VISIONARY & TEAM SECTION */}
+      <section id="leadership-team" style={s.teamSection} className="landing-team-section">
+        <div style={s.topYellowDivider} />
+        <div style={s.mentorGrid} className="landing-mentor-grid">
+          <div style={s.mentorLeftCol} className="landing-mentor-left">
+            <div style={s.visionBadge}>
+              <GraduationCap size={14} color="#fbbf24" />
+              <span>ACADEMIC VISIONARY</span>
+            </div>
+            <div style={s.visionHeadline}>
+              <span style={s.mentorBoldLine}>The</span>
+              <span style={s.mentorBoldLine}>mind</span>
+              <span style={s.mentorSerifLine}>behind the</span>
+              <span style={s.mentorSerifLine}>vision.</span>
+            </div>
+          </div>
+
+          <div style={s.mentorPortraitFrame} className="landing-portrait-card">
+            <div style={s.mentorPortraitInner}>
+              <img src="/mentor-parth-joshi.jpg" alt="Prof. Parth Joshi" style={s.portraitImg} className="landing-portrait-img" />
+            </div>
+          </div>
+
+          <div style={s.mentorBioCol} className="landing-mentor-bio-col">
+            <div style={s.mentorEyebrow}>LEADERSHIP &amp; MENTORSHIP</div>
+            <div style={s.mentorName}>Prof. Parth Joshi</div>
+            <div style={s.mentorRole}>PROJECT MENTOR &amp; GUIDE</div>
+            <p style={s.mentorBio}>
+              Guiding the vision and academic excellence of EduMark, fostering student innovation, and driving institutional digital transformation with scalable modern architecture.
+            </p>
+            <div style={s.mentorActions} className="landing-mentor-actions">
+              <a
+                href="https://www.linkedin.com/in/parthjoshi26?utm_source=share_via&utm_content=profile&utm_medium=member_android"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ ...s.teamBtnPrimary, textDecoration: 'none' }}
+                className="landing-team-btn-primary"
+              >
+                <span>LinkedIn</span>
+                <LinkedInBadgeIcon />
+              </a>
+              <button type="button" style={s.teamBtnGhost} className="landing-team-btn-ghost">
+                <span>Portfolio</span>
+                <Globe size={15} color="#fbbf24" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div style={s.teamDivider} />
+
+        <div style={s.teamHeader}>
+          <div style={s.visionBadge}>
+            <Code size={13} color="#fbbf24" />
+            <span>ENGINEERING &amp; INNOVATION</span>
+          </div>
+          <div style={s.teamHeadline}>
+            <div style={s.visionBoldLine}>The minds</div>
+            <div style={s.visionSerifLine}>behind the code.</div>
+          </div>
+          <p style={s.teamSub}>Architecting, designing, and engineering the EduMark platform.</p>
+        </div>
+
+        <div style={s.teamCardsRow} className="landing-team-cards">
+          {developers.map((dev) => (
+            <div key={dev.name} style={s.devCard}>
+              <div style={s.devPortraitFrame} className="landing-dev-portrait-card">
+                <img
+                  src={dev.image}
+                  alt={dev.name}
+                  style={{ ...s.devPortraitImg, objectPosition: dev.objectPosition || 'center top' }}
+                  className="landing-portrait-img"
+                />
+              </div>
+              <div style={s.devName}>{dev.name}</div>
+              {dev.linkedin ? (
+                <a
+                  href={dev.linkedin}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ ...s.teamBtnPrimary, textDecoration: 'none' }}
+                  className="landing-team-btn-primary"
+                >
+                  <span>LinkedIn</span>
+                  <LinkedInBadgeIcon />
+                </a>
+              ) : (
+                <button type="button" style={s.teamBtnPrimary} className="landing-team-btn-primary">
+                  <span>LinkedIn</span>
+                  <LinkedInBadgeIcon />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
       {/* FOOTER */}
       <footer style={s.footer}>
         <div style={s.footerLogo}>
@@ -259,7 +382,7 @@ const LandingPage = ({ onGetStarted }) => {
           <span style={{ ...s.navBrand, fontSize: '1.2rem' }}>Edu<span style={{ color: '#fbbf24' }}>Mark</span></span>
         </div>
         <p style={s.footerText}>&#169; {new Date().getFullYear()} EduMark Smart Attendance System.</p>
-        <p style={s.footerCredit}>This Module is Build, Designed, and Devloped by <span style={{ color: '#fbbf24', fontWeight: '700' }}>Dabhi Prit, Jadav Dashrath and Jiya Rampariya</span></p>
+        <p style={s.footerCredit}>This Module is Build, Designed, and Devloped by <span style={{ color: '#fbbf24', fontWeight: '700' }}>Dabhi Prit, Jadav Dashrath</span> and <span style={{ color: '#fbbf24', fontWeight: '700' }}>Jiya Rampariya</span></p>
       </footer>
     </div>
   );
@@ -698,6 +821,244 @@ const s = {
     color: 'rgba(147, 197, 253, 0.9)',
     margin: '0 0 12px',
     maxWidth: '560px',
+  },
+  teamSection: {
+    background: 'linear-gradient(180deg, #003366 0%, #003c75 50%, #002e5e 100%)',
+    padding: '30px 4% 90px 4%',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    width: '100%',
+  },
+  mentorGrid: {
+    width: '100%',
+    maxWidth: '1280px',
+    display: 'grid',
+    gridTemplateColumns: 'minmax(220px, 1fr) auto minmax(300px, 1.1fr)',
+    gap: '56px',
+    alignItems: 'center',
+  },
+  mentorLeftCol: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    textAlign: 'left',
+  },
+  visionBadge: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '8px',
+    padding: '8px 18px',
+    borderRadius: '999px',
+    background: 'rgba(0, 27, 61, 0.65)',
+    border: '1px solid rgba(147, 197, 253, 0.28)',
+    color: '#fbbf24',
+    fontSize: '0.82rem',
+    fontWeight: '700',
+    letterSpacing: '0.9px',
+    textTransform: 'uppercase',
+    marginBottom: '22px',
+  },
+  visionHeadline: {
+    display: 'flex',
+    flexDirection: 'column',
+    lineHeight: '1.06',
+  },
+  mentorBoldLine: {
+    fontFamily: "'Outfit', sans-serif",
+    fontSize: 'clamp(2.85rem, 5vw, 4.1rem)',
+    fontWeight: '800',
+    color: '#ffffff',
+    letterSpacing: '-1px',
+    lineHeight: '1.05',
+  },
+  mentorSerifLine: {
+    fontFamily: "'Playfair Display', Georgia, 'Times New Roman', serif",
+    fontStyle: 'italic',
+    fontWeight: '500',
+    fontSize: 'clamp(2.9rem, 5.1vw, 4.2rem)',
+    color: '#fbbf24',
+    lineHeight: '1.08',
+  },
+  visionBoldLine: {
+    fontFamily: "'Outfit', sans-serif",
+    fontSize: 'clamp(2.1rem, 3.6vw, 2.75rem)',
+    fontWeight: '800',
+    color: '#ffffff',
+    letterSpacing: '-0.8px',
+    lineHeight: '1.12',
+  },
+  visionSerifLine: {
+    fontFamily: "'Playfair Display', Georgia, 'Times New Roman', serif",
+    fontStyle: 'italic',
+    fontWeight: '500',
+    fontSize: 'clamp(2.15rem, 3.7vw, 2.8rem)',
+    color: '#fbbf24',
+    lineHeight: '1.14',
+  },
+  mentorPortraitFrame: {
+    width: 'min(304px, 86vw)',
+    aspectRatio: '304 / 382',
+    borderRadius: '20px',
+    padding: '10px',
+    border: '2px solid rgba(251, 191, 36, 0.65)',
+    boxShadow: '0 0 32px rgba(251, 191, 36, 0.25), 0 20px 45px rgba(0, 0, 0, 0.45)',
+    background: '#22242a',
+    flexShrink: 0,
+  },
+  mentorPortraitInner: {
+    width: '100%',
+    height: '100%',
+    borderRadius: '12px',
+    overflow: 'hidden',
+  },
+  portraitImg: {
+    width: '100%',
+    height: '100%',
+    objectFit: 'cover',
+    objectPosition: 'center top',
+    display: 'block',
+  },
+  mentorBioCol: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    textAlign: 'left',
+  },
+  mentorEyebrow: {
+    fontSize: '0.75rem',
+    fontWeight: '700',
+    letterSpacing: '1.8px',
+    color: '#fbbf24',
+    textTransform: 'uppercase',
+    marginBottom: '8px',
+  },
+  mentorName: {
+    fontFamily: "'Playfair Display', Georgia, 'Times New Roman', serif",
+    fontSize: 'clamp(2rem, 3.2vw, 2.65rem)',
+    fontWeight: '700',
+    color: '#ffffff',
+    lineHeight: '1.15',
+    marginBottom: '6px',
+  },
+  mentorRole: {
+    fontSize: '0.75rem',
+    fontWeight: '700',
+    letterSpacing: '1.6px',
+    color: 'rgba(147, 197, 253, 0.85)',
+    textTransform: 'uppercase',
+    marginBottom: '20px',
+  },
+  mentorBio: {
+    fontSize: '0.96rem',
+    lineHeight: '1.68',
+    color: 'rgba(226, 232, 240, 0.85)',
+    margin: '0 0 26px 0',
+    maxWidth: '430px',
+  },
+  mentorActions: {
+    display: 'flex',
+    gap: '14px',
+    flexWrap: 'wrap',
+  },
+  teamBtnPrimary: {
+    background: 'linear-gradient(135deg, #fbbf24, #f59e0b)',
+    border: 'none',
+    color: '#001b3d',
+    fontWeight: '700',
+    fontSize: '0.88rem',
+    padding: '12px 24px',
+    borderRadius: '12px',
+    cursor: 'pointer',
+    boxShadow: '0 6px 18px rgba(251, 191, 36, 0.25)',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '8px',
+  },
+  teamBtnGhost: {
+    background: 'rgba(255, 255, 255, 0.08)',
+    border: '1px solid rgba(147, 197, 253, 0.35)',
+    color: '#ffffff',
+    fontWeight: '600',
+    fontSize: '0.88rem',
+    padding: '12px 24px',
+    borderRadius: '12px',
+    cursor: 'pointer',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '8px',
+  },
+  topYellowDivider: {
+    width: '100%',
+    maxWidth: '1280px',
+    height: '1px',
+    transform: 'scaleY(0.4)',
+    transformOrigin: 'center',
+    background: 'linear-gradient(90deg, rgba(251, 191, 36, 0.08) 0%, rgba(251, 191, 36, 0.9) 20%, rgba(251, 191, 36, 0.95) 50%, rgba(251, 191, 36, 0.9) 80%, rgba(251, 191, 36, 0.08) 100%)',
+    margin: '0 auto 44px auto',
+  },
+  teamDivider: {
+    width: '100%',
+    maxWidth: '1280px',
+    height: '1px',
+    background: 'linear-gradient(90deg, rgba(147,197,253,0.03) 0%, rgba(147,197,253,0.25) 50%, rgba(147,197,253,0.03) 100%)',
+    margin: '64px auto',
+  },
+  teamHeader: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    textAlign: 'center',
+  },
+  teamHeadline: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    lineHeight: '1.14',
+  },
+  teamSub: {
+    fontSize: '0.9rem',
+    color: 'rgba(147, 197, 253, 0.8)',
+    margin: '14px 0 0 0',
+    lineHeight: '1.5',
+  },
+  teamCardsRow: {
+    display: 'flex',
+    justifyContent: 'center',
+    gap: '40px',
+    flexWrap: 'wrap',
+    marginTop: '44px',
+    width: '100%',
+    maxWidth: '1100px',
+  },
+  devCard: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    textAlign: 'left',
+  },
+  devPortraitFrame: {
+    width: 'min(285px, 84vw)',
+    aspectRatio: '1 / 1',
+    borderRadius: '20px',
+    overflow: 'hidden',
+    background: '#ffffff',
+    border: '2px solid transparent',
+    boxShadow: '0 18px 40px rgba(0, 0, 0, 0.4)',
+  },
+  devPortraitImg: {
+    width: '100%',
+    height: '100%',
+    objectFit: 'cover',
+    objectPosition: 'center top',
+    display: 'block',
+  },
+  devName: {
+    fontFamily: "'Playfair Display', Georgia, 'Times New Roman', serif",
+    fontSize: '1.25rem',
+    fontWeight: '600',
+    color: '#ffffff',
+    margin: '26px 0 12px 0',
   },
   footer: {
     background: '#00264d',
