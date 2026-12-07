@@ -3,7 +3,7 @@ import {
   Users, KeyRound, QrCode, MapPin, BarChart3, Download, Upload, TrendingUp, Plus, Search,
   Trash2, Edit, Check, CheckCircle, XCircle, Clock, Shield, ShieldAlert, LogOut, RefreshCw, Unlock,
   Sun, Moon, GraduationCap, User, Settings, Folder, FolderOpen, Calendar, Menu, RotateCcw, X,
-  LayoutGrid, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, FileText, ClipboardList, AlertTriangle, UserPlus, BookOpen, FileSpreadsheet, Send, MessageSquare, ArrowLeft, Printer, Layers, SlidersHorizontal, Filter, Copy, Paperclip, Building2
+  LayoutGrid, ChevronDown, ChevronUp, FileText, ClipboardList, AlertTriangle, UserPlus, BookOpen, FileSpreadsheet, Send, MessageSquare, ArrowLeft, Printer, Layers, SlidersHorizontal, Filter, Copy, Paperclip, Building2
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -7940,8 +7940,77 @@ export default function AdminDashboard({
     showToast(`Successfully exported ${listToExport.length} faculty records to ${fileName}!`, 'success');
   };
 
+  /** Renders the mobile bottom-right floating action toggle or bulk-delete button for admin list tabs. */
+  const renderMobileFloatingActionButton = ({ selectedCount, onBulkDelete, isOpen, onToggle, entityLabel }) => {
+    if (selectedCount > 0) {
+      return (
+        <button
+          type="button"
+          className={`student-floating-mobile-actions-toggle floating-delete-btn ${!showFloatingMobileMenu ? 'hamburger-off-pos' : ''}`}
+          onClick={onBulkDelete}
+          title={`Delete Selected (${selectedCount})`}
+          style={{
+            bottom: showFloatingMobileMenu ? '92px' : '24px',
+            background: 'linear-gradient(135deg, #ef4444, #b91c1c)',
+            borderColor: '#ffffff',
+            boxShadow: '0 8px 24px rgba(239, 68, 68, 0.55), 0 4px 14px rgba(0, 0, 0, 0.25)',
+            position: 'relative'
+          }}
+        >
+          <Trash2 size={24} strokeWidth={2.5} color="#ffffff" />
+          <span
+            style={{
+              position: 'absolute',
+              top: '-5px',
+              right: '-5px',
+              background: '#ffffff',
+              color: '#ef4444',
+              fontSize: '0.75rem',
+              fontWeight: '800',
+              borderRadius: '10px',
+              padding: '2px 6px',
+              boxShadow: '0 2px 6px rgba(0,0,0,0.2)',
+              minWidth: '20px',
+              textAlign: 'center',
+              lineHeight: '1.2'
+            }}
+          >
+            {selectedCount}
+          </span>
+        </button>
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        className={`student-floating-mobile-actions-toggle ${!showFloatingMobileMenu ? 'hamburger-off-pos' : ''}`}
+        onClick={onToggle}
+        title={isOpen ? `Close ${entityLabel} Actions` : `Open ${entityLabel} Actions`}
+        style={{
+          bottom: showFloatingMobileMenu ? '92px' : '24px'
+        }}
+      >
+        {isOpen ? (
+          <X size={24} color="#ffffff" />
+        ) : (
+          <SlidersHorizontal size={22} color="#ffffff" />
+        )}
+      </button>
+    );
+  };
+
+  const isAnyMobileActionMenuOpen =
+    !isAnyAdminModalOpen &&
+    !mobileSidebarOpen &&
+    ((activeTab === 'students' && showStudentMobileActions) ||
+      (activeTab === 'faculty' && showFacultyMobileActions) ||
+      (activeTab === 'subjects' && showSubjectMobileActions) ||
+      (activeTab === 'semesters' && showSemesterMobileActions) ||
+      (activeTab === 'departments' && showDepartmentMobileActions));
+
   return (
-    <div className={`admin-dashboard-root ${theme === 'light' ? 'admin-theme-light' : ''}`}>
+    <div className={`admin-dashboard-root ${theme === 'light' ? 'admin-theme-light' : ''} ${isAnyMobileActionMenuOpen ? 'mobile-actions-blur-active' : ''}`}>
       {/* Floating Return to Dashboard Arrow Button (Rendered on mobile for any tab other than dashboard, students, faculty, subjects) */}
       {activeTab !== 'dashboard' && !['students', 'faculty', 'subjects', 'semesters', 'departments'].includes(activeTab) && !isAnyAdminModalOpen && (
         <button
@@ -7973,60 +8042,13 @@ export default function AdminDashboard({
       )}
 
       {/* Mobile Floating Bottom-Right Student Actions Toggle Button (Replaced by Delete button when items are selected) */}
-      {activeTab === 'students' && !isAnyAdminModalOpen && !mobileSidebarOpen && (
-        selectedStudentIds.length > 0 ? (
-          <button
-            type="button"
-            className={`student-floating-mobile-actions-toggle floating-delete-btn ${!showFloatingMobileMenu ? 'hamburger-off-pos' : ''}`}
-            onClick={() => handleBulkDeleteStudents(selectedStudentIds)}
-            title={`Delete Selected (${selectedStudentIds.length})`}
-            style={{
-              bottom: showFloatingMobileMenu ? '92px' : '24px',
-              background: 'linear-gradient(135deg, #ef4444, #b91c1c)',
-              borderColor: '#ffffff',
-              boxShadow: '0 8px 24px rgba(239, 68, 68, 0.55), 0 4px 14px rgba(0, 0, 0, 0.25)',
-              position: 'relative'
-            }}
-          >
-            <Trash2 size={24} strokeWidth={2.5} color="#ffffff" />
-            <span
-              style={{
-                position: 'absolute',
-                top: '-5px',
-                right: '-5px',
-                background: '#ffffff',
-                color: '#ef4444',
-                fontSize: '0.75rem',
-                fontWeight: '800',
-                borderRadius: '10px',
-                padding: '2px 6px',
-                boxShadow: '0 2px 6px rgba(0,0,0,0.2)',
-                minWidth: '20px',
-                textAlign: 'center',
-                lineHeight: '1.2'
-              }}
-            >
-              {selectedStudentIds.length}
-            </span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            className={`student-floating-mobile-actions-toggle ${!showFloatingMobileMenu ? 'hamburger-off-pos' : ''}`}
-            onClick={() => setShowStudentMobileActions(!showStudentMobileActions)}
-            title={showStudentMobileActions ? "Close Student Actions" : "Open Student Actions"}
-            style={{
-              bottom: showFloatingMobileMenu ? '92px' : '24px'
-            }}
-          >
-            {showStudentMobileActions ? (
-              <ChevronRight size={26} strokeWidth={2.5} />
-            ) : (
-              <ChevronLeft size={26} strokeWidth={2.5} />
-            )}
-          </button>
-        )
-      )}
+      {activeTab === 'students' && !isAnyAdminModalOpen && !mobileSidebarOpen && renderMobileFloatingActionButton({
+        selectedCount: selectedStudentIds.length,
+        onBulkDelete: () => handleBulkDeleteStudents(selectedStudentIds),
+        isOpen: showStudentMobileActions,
+        onToggle: () => setShowStudentMobileActions(!showStudentMobileActions),
+        entityLabel: 'Student'
+      })}
 
       {/* Mobile Backdrop Overlay for Student Actions */}
       {activeTab === 'students' && !isAnyAdminModalOpen && !mobileSidebarOpen && showStudentMobileActions && (
@@ -8090,60 +8112,13 @@ export default function AdminDashboard({
       )}
 
       {/* Mobile Floating Bottom-Right Faculty Actions Toggle Button */}
-      {activeTab === 'faculty' && !isAnyAdminModalOpen && !mobileSidebarOpen && (
-        selectedFacultyIds.length > 0 ? (
-          <button
-            type="button"
-            className={`student-floating-mobile-actions-toggle floating-delete-btn ${!showFloatingMobileMenu ? 'hamburger-off-pos' : ''}`}
-            onClick={() => handleBulkDeleteFaculty(selectedFacultyIds)}
-            title={`Delete Selected (${selectedFacultyIds.length})`}
-            style={{
-              bottom: showFloatingMobileMenu ? '92px' : '24px',
-              background: 'linear-gradient(135deg, #ef4444, #b91c1c)',
-              borderColor: '#ffffff',
-              boxShadow: '0 8px 24px rgba(239, 68, 68, 0.55), 0 4px 14px rgba(0, 0, 0, 0.25)',
-              position: 'relative'
-            }}
-          >
-            <Trash2 size={24} strokeWidth={2.5} color="#ffffff" />
-            <span
-              style={{
-                position: 'absolute',
-                top: '-5px',
-                right: '-5px',
-                background: '#ffffff',
-                color: '#ef4444',
-                fontSize: '0.75rem',
-                fontWeight: '800',
-                borderRadius: '10px',
-                padding: '2px 6px',
-                boxShadow: '0 2px 6px rgba(0,0,0,0.2)',
-                minWidth: '20px',
-                textAlign: 'center',
-                lineHeight: '1.2'
-              }}
-            >
-              {selectedFacultyIds.length}
-            </span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            className={`student-floating-mobile-actions-toggle ${!showFloatingMobileMenu ? 'hamburger-off-pos' : ''}`}
-            onClick={() => setShowFacultyMobileActions(!showFacultyMobileActions)}
-            title={showFacultyMobileActions ? "Close Faculty Actions" : "Open Faculty Actions"}
-            style={{
-              bottom: showFloatingMobileMenu ? '92px' : '24px'
-            }}
-          >
-            {showFacultyMobileActions ? (
-              <ChevronRight size={26} strokeWidth={2.5} />
-            ) : (
-              <ChevronLeft size={26} strokeWidth={2.5} />
-            )}
-          </button>
-        )
-      )}
+      {activeTab === 'faculty' && !isAnyAdminModalOpen && !mobileSidebarOpen && renderMobileFloatingActionButton({
+        selectedCount: selectedFacultyIds.length,
+        onBulkDelete: () => handleBulkDeleteFaculty(selectedFacultyIds),
+        isOpen: showFacultyMobileActions,
+        onToggle: () => setShowFacultyMobileActions(!showFacultyMobileActions),
+        entityLabel: 'Faculty'
+      })}
 
       {/* Mobile Backdrop Overlay for Faculty Actions */}
       {activeTab === 'faculty' && !isAnyAdminModalOpen && !mobileSidebarOpen && showFacultyMobileActions && (
@@ -8198,60 +8173,13 @@ export default function AdminDashboard({
       )}
 
       {/* Mobile Floating Bottom-Right Subject Actions Toggle Button */}
-      {activeTab === 'subjects' && !isAnyAdminModalOpen && !mobileSidebarOpen && (
-        selectedSubjectIds.length > 0 ? (
-          <button
-            type="button"
-            className={`student-floating-mobile-actions-toggle floating-delete-btn ${!showFloatingMobileMenu ? 'hamburger-off-pos' : ''}`}
-            onClick={() => handleBulkDeleteSubjects(selectedSubjectIds)}
-            title={`Delete Selected (${selectedSubjectIds.length})`}
-            style={{
-              bottom: showFloatingMobileMenu ? '92px' : '24px',
-              background: 'linear-gradient(135deg, #ef4444, #b91c1c)',
-              borderColor: '#ffffff',
-              boxShadow: '0 8px 24px rgba(239, 68, 68, 0.55), 0 4px 14px rgba(0, 0, 0, 0.25)',
-              position: 'relative'
-            }}
-          >
-            <Trash2 size={24} strokeWidth={2.5} color="#ffffff" />
-            <span
-              style={{
-                position: 'absolute',
-                top: '-5px',
-                right: '-5px',
-                background: '#ffffff',
-                color: '#ef4444',
-                fontSize: '0.75rem',
-                fontWeight: '800',
-                borderRadius: '10px',
-                padding: '2px 6px',
-                boxShadow: '0 2px 6px rgba(0,0,0,0.2)',
-                minWidth: '20px',
-                textAlign: 'center',
-                lineHeight: '1.2'
-              }}
-            >
-              {selectedSubjectIds.length}
-            </span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            className={`student-floating-mobile-actions-toggle ${!showFloatingMobileMenu ? 'hamburger-off-pos' : ''}`}
-            onClick={() => setShowSubjectMobileActions(!showSubjectMobileActions)}
-            title={showSubjectMobileActions ? "Close Subject Actions" : "Open Subject Actions"}
-            style={{
-              bottom: showFloatingMobileMenu ? '92px' : '24px'
-            }}
-          >
-            {showSubjectMobileActions ? (
-              <ChevronRight size={26} strokeWidth={2.5} />
-            ) : (
-              <ChevronLeft size={26} strokeWidth={2.5} />
-            )}
-          </button>
-        )
-      )}
+      {activeTab === 'subjects' && !isAnyAdminModalOpen && !mobileSidebarOpen && renderMobileFloatingActionButton({
+        selectedCount: selectedSubjectIds.length,
+        onBulkDelete: () => handleBulkDeleteSubjects(selectedSubjectIds),
+        isOpen: showSubjectMobileActions,
+        onToggle: () => setShowSubjectMobileActions(!showSubjectMobileActions),
+        entityLabel: 'Subject'
+      })}
 
       {/* Mobile Backdrop Overlay for Subject Actions */}
       {activeTab === 'subjects' && !isAnyAdminModalOpen && !mobileSidebarOpen && showSubjectMobileActions && (
@@ -8305,23 +8233,13 @@ export default function AdminDashboard({
         </div>
       )}
       {/* Mobile Floating Bottom-Right Semester Actions Toggle Button */}
-      {activeTab === 'semesters' && !isAnyAdminModalOpen && !mobileSidebarOpen && (
-        <button
-          type="button"
-          className={`student-floating-mobile-actions-toggle ${!showFloatingMobileMenu ? 'hamburger-off-pos' : ''}`}
-          onClick={() => setShowSemesterMobileActions(!showSemesterMobileActions)}
-          title={showSemesterMobileActions ? "Close Semester Actions" : "Open Semester Actions"}
-          style={{
-            bottom: showFloatingMobileMenu ? '92px' : '24px'
-          }}
-        >
-          {showSemesterMobileActions ? (
-            <ChevronRight size={26} strokeWidth={2.5} />
-          ) : (
-            <ChevronLeft size={26} strokeWidth={2.5} />
-          )}
-        </button>
-      )}
+      {activeTab === 'semesters' && !isAnyAdminModalOpen && !mobileSidebarOpen && renderMobileFloatingActionButton({
+        selectedCount: selectedSemesterIds.length,
+        onBulkDelete: () => handleBulkDeleteSemesters(selectedSemesterIds),
+        isOpen: showSemesterMobileActions,
+        onToggle: () => setShowSemesterMobileActions(!showSemesterMobileActions),
+        entityLabel: 'Semester'
+      })}
 
       {/* Mobile Backdrop Overlay for Semester Actions */}
       {activeTab === 'semesters' && !isAnyAdminModalOpen && !mobileSidebarOpen && showSemesterMobileActions && (
@@ -8376,23 +8294,13 @@ export default function AdminDashboard({
       )}
 
       {/* Mobile Floating Bottom-Right Department Actions Toggle Button */}
-      {activeTab === 'departments' && !isAnyAdminModalOpen && !mobileSidebarOpen && (
-        <button
-          type="button"
-          className={`student-floating-mobile-actions-toggle ${!showFloatingMobileMenu ? 'hamburger-off-pos' : ''}`}
-          onClick={() => setShowDepartmentMobileActions(!showDepartmentMobileActions)}
-          title={showDepartmentMobileActions ? "Close Department Actions" : "Open Department Actions"}
-          style={{
-            bottom: showFloatingMobileMenu ? '92px' : '24px'
-          }}
-        >
-          {showDepartmentMobileActions ? (
-            <X size={24} color="#ffffff" />
-          ) : (
-            <SlidersHorizontal size={22} color="#ffffff" />
-          )}
-        </button>
-      )}
+      {activeTab === 'departments' && !isAnyAdminModalOpen && !mobileSidebarOpen && renderMobileFloatingActionButton({
+        selectedCount: selectedDepartmentIds.length,
+        onBulkDelete: () => handleBulkDeleteDepartments(selectedDepartmentIds),
+        isOpen: showDepartmentMobileActions,
+        onToggle: () => setShowDepartmentMobileActions(!showDepartmentMobileActions),
+        entityLabel: 'Department'
+      })}
 
       {/* Mobile Backdrop Overlay for Department Actions */}
       {activeTab === 'departments' && !isAnyAdminModalOpen && !mobileSidebarOpen && showDepartmentMobileActions && (

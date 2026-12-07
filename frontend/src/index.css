@@ -4359,18 +4359,29 @@ div[style*="cursor:pointer"],
     transform: scale(0.92) !important;
   }
 
-  /* Full-Screen Light Subtle Blurred Backdrop Overlay */
+  /* Full-Screen Subtle Blurred Backdrop Overlay + Guaranteed Content Blur on Mobile Browsers */
+  .admin-dashboard-root.mobile-actions-blur-active .admin-main-wrapper,
+  .admin-dashboard-root.mobile-actions-blur-active .admin-floating-mobile-toggle {
+    filter: blur(6px) !important;
+    -webkit-filter: blur(6px) !important;
+    pointer-events: none !important;
+    transition: filter 0.2s ease !important;
+  }
+
   .student-mobile-actions-backdrop {
     position: fixed !important;
+    inset: 0 !important;
     top: 0 !important;
     left: 0 !important;
     right: 0 !important;
     bottom: 0 !important;
+    width: 100vw !important;
     width: 100dvw !important;
+    height: 100vh !important;
     height: 100dvh !important;
-    background: rgba(255, 255, 255, 0.25) !important;
-    backdrop-filter: blur(3px) !important;
-    -webkit-backdrop-filter: blur(3px) !important;
+    background: rgba(241, 245, 249, 0.45) !important;
+    backdrop-filter: blur(8px) !important;
+    -webkit-backdrop-filter: blur(8px) !important;
     z-index: 999999 !important;
     animation: fadeIn 0.2s ease-out !important;
   }
@@ -4423,6 +4434,27 @@ div[style*="cursor:pointer"],
     box-sizing: border-box !important;
     box-shadow: 0 10px 25px rgba(0, 0, 0, 0.18), 0 4px 10px rgba(0, 0, 0, 0.08) !important;
     animation: slideButtonFromRight 0.6s cubic-bezier(0.16, 1, 0.3, 1) both !important;
+  }
+
+  /* Solid Pastel Pill Surfaces on Mobile so Underlying Text Never Bleeds Through */
+  .admin-action-btn-group.mobile-actions-open > .admin-glass-btn-blue {
+    background: linear-gradient(135deg, #f1f5f9 0%, #e6eef8 100%) !important;
+  }
+
+  .admin-action-btn-group.mobile-actions-open > .admin-glass-btn-purple {
+    background: linear-gradient(135deg, #faf5ff 0%, #f3e8ff 100%) !important;
+  }
+
+  .admin-action-btn-group.mobile-actions-open > .admin-glass-btn-green {
+    background: linear-gradient(135deg, #ecfdf5 0%, #dcfce7 100%) !important;
+  }
+
+  .admin-action-btn-group.mobile-actions-open > .admin-glass-btn-amber {
+    background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%) !important;
+  }
+
+  .admin-action-btn-group.mobile-actions-open > .admin-glass-btn-rose {
+    background: linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%) !important;
   }
 
   /* Staggered animation delays for each button */
