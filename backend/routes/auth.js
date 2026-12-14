@@ -40,6 +40,37 @@ const resolveStudentFullName = (student) => {
   return String(student.full_name || combined || student.name || '').trim();
 };
 
+/** Maps a student's course/department value to its configured short_name when available. */
+const resolveStudentDepartmentShortName = (courseVal) => {
+  const cleanCourse = String(courseVal || '').trim();
+  if (!cleanCourse) return '';
+  try {
+    const deptsPath = path.join(__dirname, '../data/departments.json');
+    const shortMapPath = path.join(__dirname, '../data/department_short_names.json');
+    const shortMap = fs.existsSync(shortMapPath) ? JSON.parse(fs.readFileSync(shortMapPath, 'utf8')) : {};
+    if (fs.existsSync(deptsPath)) {
+      const list = JSON.parse(fs.readFileSync(deptsPath, 'utf8'));
+      if (Array.isArray(list)) {
+        const match = list.find(d =>
+          String(d.name || '').trim().toLowerCase() === cleanCourse.toLowerCase() ||
+          String(d.code || '').trim().toLowerCase() === cleanCourse.toLowerCase()
+        );
+        if (match) {
+          const sn = String(
+            match.short_name ||
+            match.shortName ||
+            shortMap[`id:${String(match.id)}`] ||
+            (match.code ? shortMap[`code:${String(match.code).trim().toUpperCase()}`] : '') ||
+            ''
+          ).trim();
+          if (sn) return sn;
+        }
+      }
+    }
+  } catch (e) {}
+  return cleanCourse;
+};
+
 const facultyRolesFilePath = path.join(__dirname, '../data/faculty_roles.json');
 const facultySubjectsFilePath = path.join(__dirname, '../data/faculty_subjects.json');
 
@@ -331,6 +362,7 @@ router.post('/login', async (req, res) => {
           roll_no: student.roll_no,
           division: student.division,
           course: student.course,
+          department_short_name: resolveStudentDepartmentShortName(student.course),
           semester: student.semester,
           mobile: student.mobile,
           dob: student.dob || student.date_of_birth || null,
@@ -513,6 +545,7 @@ router.post('/student/login', async (req, res) => {
         full_name: resolvedStudentName,
         enrollment_no: student.enrollment_no,
         course: student.course,
+        department_short_name: resolveStudentDepartmentShortName(student.course),
         semester: student.semester,
         division: student.division,
         roll_no: student.roll_no,
@@ -534,6 +567,7 @@ router.post('/student/login', async (req, res) => {
         roll_no: student.roll_no,
         division: student.division,
         course: student.course,
+        department_short_name: resolveStudentDepartmentShortName(student.course),
         semester: student.semester,
         mobile: student.mobile,
         dob: student.dob || student.date_of_birth || null,
@@ -1085,6 +1119,7 @@ router.get('/me', authenticateJWT, async (req, res) => {
             enrollment_no: student.enrollment_no,
             roll_no: student.roll_no,
             course: student.course,
+            department_short_name: resolveStudentDepartmentShortName(student.course),
             semester: student.semester,
             division: student.division,
             mobile: student.mobile,

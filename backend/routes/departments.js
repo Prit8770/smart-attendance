@@ -7,6 +7,7 @@ const { authenticateJWT } = require('./auth');
 const { notifyChange } = require('../syncEmitter');
 
 const departmentsFilePath = path.join(__dirname, '../data/departments.json');
+const departmentShortNamesFilePath = path.join(__dirname, '../data/department_short_names.json');
 const dataDir = path.join(__dirname, '../data');
 
 if (!fs.existsSync(dataDir)) {
@@ -19,6 +20,7 @@ const DEFAULT_DEPARTMENTS = [
     id: 'dept_1',
     code: 'BCA',
     name: 'Bachelor of Computer Applications',
+    short_name: 'BCA',
     duration: 3,
     createdAt: new Date().toISOString()
   },
@@ -26,6 +28,7 @@ const DEFAULT_DEPARTMENTS = [
     id: 'dept_2',
     code: 'B.Tech CSE',
     name: 'Computer Science & Engineering',
+    short_name: 'CSE',
     duration: 4,
     createdAt: new Date().toISOString()
   },
@@ -33,6 +36,7 @@ const DEFAULT_DEPARTMENTS = [
     id: 'dept_3',
     code: 'BBA',
     name: 'Bachelor of Business Administration',
+    short_name: 'BBA',
     duration: 3,
     createdAt: new Date().toISOString()
   },
@@ -40,6 +44,7 @@ const DEFAULT_DEPARTMENTS = [
     id: 'dept_4',
     code: 'IT',
     name: 'Information Technology',
+    short_name: 'IT',
     duration: 3,
     createdAt: new Date().toISOString()
   }
@@ -55,14 +60,78 @@ function isMissingDepartmentsTableError(error) {
   );
 }
 
-function normalizeDepartments(list) {
+function isMissingShortNameColumnError(error) {
+  if (!error) return false;
+  const msg = String(error.message || '');
+  return (
+    error.code === 'PGRST204' ||
+    error.code === '42703' ||
+    /short_name/i.test(msg)
+  );
+}
+
+function getLocalShortNameMap() {
+  try {
+    if (fs.existsSync(departmentShortNamesFilePath)) {
+      const parsed = JSON.parse(fs.readFileSync(departmentShortNamesFilePath, 'utf8'));
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch (e) {}
+  return {};
+}
+
+function saveLocalShortNameMap(map) {
+  try {
+    fs.writeFileSync(departmentShortNamesFilePath, JSON.stringify(map || {}, null, 2), 'utf8');
+  } catch (e) {}
+}
+
+async function fetchShortNameMap() {
+  const localMap = getLocalShortNameMap();
+  try {
+    const { data, error } = await supabase
+      .from('settings')
+      .select('value')
+      .eq('key', 'college_department_short_names')
+      .maybeSingle();
+
+    if (!error && data && data.value) {
+      const remoteMap = JSON.parse(data.value);
+      if (remoteMap && typeof remoteMap === 'object') {
+        const merged = { ...localMap, ...remoteMap };
+        saveLocalShortNameMap(merged);
+        return merged;
+      }
+    }
+  } catch (e) {}
+  return localMap;
+}
+
+async function persistShortNameMap(map) {
+  saveLocalShortNameMap(map);
+  try {
+    await supabase
+      .from('settings')
+      .upsert({ key: 'college_department_short_names', value: JSON.stringify(map || {}) }, { onConflict: 'key' });
+  } catch (e) {}
+}
+
+function normalizeDepartments(list, shortNameMap = {}) {
   return (list || []).map(d => {
     const updatedAt = d.updatedAt || d.updated_at;
+    const cleanCode = String(d.code || '').trim();
+    const rawShort =
+      d.short_name ||
+      d.shortName ||
+      shortNameMap[`id:${String(d.id)}`] ||
+      (cleanCode ? shortNameMap[`code:${cleanCode.toUpperCase()}`] : '') ||
+      '';
     return {
       id: d.id,
-      code: String(d.code || '').trim(),
+      code: cleanCode,
       name: String(d.name || '').trim(),
-      duration: d.duration ? Number(d.duration) : (String(d.code || '').toUpperCase().includes('TECH') ? 4 : 3),
+      short_name: String(rawShort).trim(),
+      duration: d.duration ? Number(d.duration) : (cleanCode.toUpperCase().includes('TECH') ? 4 : 3),
       createdAt: d.createdAt || d.created_at || new Date().toISOString(),
       ...(updatedAt ? { updatedAt } : {})
     };
@@ -108,7 +177,7 @@ async function syncSettingsBackup(departments) {
 async function fetchDbDepartments() {
   const { data, error } = await supabase
     .from('departments')
-    .select('id, code, name, duration, created_at, updated_at')
+    .select('*')
     .order('id', { ascending: true });
 
   if (error) {
@@ -118,14 +187,36 @@ async function fetchDbDepartments() {
     throw error;
   }
 
-  const normalized = normalizeDepartments(data || []);
+  const shortNameMap = await fetchShortNameMap();
+  const normalized = normalizeDepartments(data || [], shortNameMap);
   saveLocalDepartments(normalized);
-  return { tableExists: true, departments: normalized };
+
+  // If the short_name column now exists in Supabase, backfill any mapped short names stored earlier
+  const rowsToBackfill = (data || []).filter((row) => {
+    if (!Object.prototype.hasOwnProperty.call(row, 'short_name') || String(row.short_name || '').trim()) {
+      return false;
+    }
+    const codeKey = row.code ? `code:${String(row.code).trim().toUpperCase()}` : '';
+    const mapped = shortNameMap[`id:${String(row.id)}`] || (codeKey ? shortNameMap[codeKey] : '');
+    return Boolean(String(mapped || '').trim());
+  });
+  if (rowsToBackfill.length > 0) {
+    Promise.all(
+      rowsToBackfill.map((row) => {
+        const codeKey = row.code ? `code:${String(row.code).trim().toUpperCase()}` : '';
+        const mapped = String(shortNameMap[`id:${String(row.id)}`] || (codeKey ? shortNameMap[codeKey] : '') || '').trim();
+        return supabase.from('departments').update({ short_name: mapped }).eq('id', row.id);
+      })
+    ).catch(() => {});
+  }
+
+  return { tableExists: true, departments: normalized, shortNameMap };
 }
 
 function validateDepartmentInput(body = {}) {
   const cleanCode = String(body.code || '').trim().toUpperCase();
   const cleanName = String(body.name || '').trim();
+  const cleanShortName = String(body.short_name || body.shortName || '').trim();
   const cleanDuration = Number(body.duration);
 
   if (!cleanCode) {
@@ -145,7 +236,7 @@ function validateDepartmentInput(body = {}) {
     return { error: 'Duration (Years) is required and must be a whole number between 1 and 10' };
   }
 
-  return { cleanCode, cleanName, cleanDuration };
+  return { cleanCode, cleanName, cleanShortName, cleanDuration };
 }
 
 function findDuplicateDepartment(list, cleanCode, cleanName, excludeId = null) {
@@ -218,7 +309,7 @@ router.post('/', authenticateJWT, requireAdmin, async (req, res) => {
   if (validated.error) {
     return res.status(400).json({ error: validated.error });
   }
-  const { cleanCode, cleanName, cleanDuration } = validated;
+  const { cleanCode, cleanName, cleanShortName, cleanDuration } = validated;
 
   try {
     const dbResult = await fetchDbDepartments();
@@ -228,12 +319,21 @@ router.post('/', authenticateJWT, requireAdmin, async (req, res) => {
         return res.status(400).json({ error: dupError });
       }
 
-      const { data: inserted, error: insertError } = await supabase
+      let insertRes = await supabase
         .from('departments')
-        .insert([{ code: cleanCode, name: cleanName, duration: cleanDuration }])
-        .select('id, code, name, duration, created_at, updated_at')
+        .insert([{ code: cleanCode, name: cleanName, short_name: cleanShortName, duration: cleanDuration }])
+        .select('*')
         .single();
 
+      if (insertRes.error && isMissingShortNameColumnError(insertRes.error)) {
+        insertRes = await supabase
+          .from('departments')
+          .insert([{ code: cleanCode, name: cleanName, duration: cleanDuration }])
+          .select('*')
+          .single();
+      }
+
+      const { data: inserted, error: insertError } = insertRes;
       if (insertError) {
         if (insertError.code === '23505') {
           return res.status(400).json({ error: `Department '${cleanCode}' or '${cleanName}' already exists!` });
@@ -241,7 +341,14 @@ router.post('/', authenticateJWT, requireAdmin, async (req, res) => {
         return res.status(400).json({ error: insertError.message });
       }
 
-      const [newDept] = normalizeDepartments([inserted]);
+      const nextMap = { ...(dbResult.shortNameMap || {}) };
+      if (cleanShortName) {
+        nextMap[`id:${String(inserted.id)}`] = cleanShortName;
+        nextMap[`code:${cleanCode}`] = cleanShortName;
+      }
+      await persistShortNameMap(nextMap);
+
+      const [newDept] = normalizeDepartments([{ ...inserted, short_name: cleanShortName || inserted.short_name }], nextMap);
       saveLocalDepartments([...dbResult.departments, newDept]);
       notifyChange('DEPARTMENTS_CHANGED', { action: 'add', department: newDept });
       return res.status(201).json({ message: 'Department added successfully', department: newDept });
@@ -258,6 +365,7 @@ router.post('/', authenticateJWT, requireAdmin, async (req, res) => {
       id: `dept_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`,
       code: cleanCode,
       name: cleanName,
+      short_name: cleanShortName,
       duration: cleanDuration,
       createdAt: new Date().toISOString()
     };
@@ -281,7 +389,7 @@ router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
   if (validated.error) {
     return res.status(400).json({ error: validated.error });
   }
-  const { cleanCode, cleanName, cleanDuration } = validated;
+  const { cleanCode, cleanName, cleanShortName, cleanDuration } = validated;
 
   try {
     const dbResult = await fetchDbDepartments();
@@ -296,13 +404,23 @@ router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
         return res.status(400).json({ error: dupError });
       }
 
-      const { data: updated, error: updateError } = await supabase
+      let updateRes = await supabase
         .from('departments')
-        .update({ code: cleanCode, name: cleanName, duration: cleanDuration })
+        .update({ code: cleanCode, name: cleanName, short_name: cleanShortName, duration: cleanDuration })
         .eq('id', targetRow.id)
-        .select('id, code, name, duration, created_at, updated_at')
+        .select('*')
         .single();
 
+      if (updateRes.error && isMissingShortNameColumnError(updateRes.error)) {
+        updateRes = await supabase
+          .from('departments')
+          .update({ code: cleanCode, name: cleanName, duration: cleanDuration })
+          .eq('id', targetRow.id)
+          .select('*')
+          .single();
+      }
+
+      const { data: updated, error: updateError } = updateRes;
       if (updateError) {
         if (updateError.code === '23505') {
           return res.status(400).json({ error: `Another department with code '${cleanCode}' or name '${cleanName}' already exists!` });
@@ -310,7 +428,17 @@ router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
         return res.status(400).json({ error: updateError.message });
       }
 
-      const [updatedDept] = normalizeDepartments([updated]);
+      const nextMap = { ...(dbResult.shortNameMap || {}) };
+      if (targetRow.code) delete nextMap[`code:${String(targetRow.code).trim().toUpperCase()}`];
+      if (cleanShortName) {
+        nextMap[`id:${String(targetRow.id)}`] = cleanShortName;
+        nextMap[`code:${cleanCode}`] = cleanShortName;
+      } else {
+        delete nextMap[`id:${String(targetRow.id)}`];
+      }
+      await persistShortNameMap(nextMap);
+
+      const [updatedDept] = normalizeDepartments([{ ...updated, short_name: cleanShortName }], nextMap);
       saveLocalDepartments(dbResult.departments.map(d => (String(d.id) === String(targetRow.id) ? updatedDept : d)));
       notifyChange('DEPARTMENTS_CHANGED', { action: 'update', department: updatedDept });
       return res.json({ message: 'Department updated successfully', department: updatedDept });
@@ -333,6 +461,7 @@ router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
       id: list[index].id,
       code: cleanCode,
       name: cleanName,
+      short_name: cleanShortName,
       duration: cleanDuration,
       createdAt: list[index].createdAt,
       updatedAt: new Date().toISOString()
@@ -371,6 +500,11 @@ router.delete('/:id', authenticateJWT, requireAdmin, async (req, res) => {
         return res.status(400).json({ error: deleteError.message });
       }
 
+      const nextMap = { ...(dbResult.shortNameMap || {}) };
+      delete nextMap[`id:${String(targetRow.id)}`];
+      if (targetRow.code) delete nextMap[`code:${String(targetRow.code).trim().toUpperCase()}`];
+      await persistShortNameMap(nextMap);
+
       saveLocalDepartments(dbResult.departments.filter(d => String(d.id) !== String(targetRow.id)));
       notifyChange('DEPARTMENTS_CHANGED', { action: 'delete', id });
       return res.json({ message: 'Department deleted successfully' });
@@ -408,9 +542,8 @@ router.post('/bulk-delete', authenticateJWT, requireAdmin, async (req, res) => {
   try {
     const dbResult = await fetchDbDepartments();
     if (dbResult.tableExists) {
-      const matchingIds = dbResult.departments
-        .filter(d => idSet.has(String(d.id)))
-        .map(d => d.id);
+      const deletedRows = dbResult.departments.filter(d => idSet.has(String(d.id)));
+      const matchingIds = deletedRows.map(d => d.id);
 
       if (matchingIds.length > 0) {
         const { error: deleteError } = await supabase
@@ -421,6 +554,13 @@ router.post('/bulk-delete', authenticateJWT, requireAdmin, async (req, res) => {
         if (deleteError) {
           return res.status(400).json({ error: deleteError.message });
         }
+
+        const nextMap = { ...(dbResult.shortNameMap || {}) };
+        deletedRows.forEach(d => {
+          delete nextMap[`id:${String(d.id)}`];
+          if (d.code) delete nextMap[`code:${String(d.code).trim().toUpperCase()}`];
+        });
+        await persistShortNameMap(nextMap);
       }
 
       saveLocalDepartments(dbResult.departments.filter(d => !idSet.has(String(d.id))));

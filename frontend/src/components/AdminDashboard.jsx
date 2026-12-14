@@ -187,6 +187,8 @@ export default function AdminDashboard({
     course: '',
     semester: '',
     mobile: '',
+    gender: '',
+    dob: '',
     password: ''
   });
   const [showStudentModal, setShowStudentModal] = useState(false);
@@ -259,10 +261,10 @@ export default function AdminDashboard({
       }
     } catch (e) {}
     return [
-      { id: 'dept_1', code: 'BCA', name: 'Bachelor of Computer Applications', duration: 3 },
-      { id: 'dept_2', code: 'B.Tech CSE', name: 'Computer Science & Engineering', duration: 4 },
-      { id: 'dept_3', code: 'BBA', name: 'Bachelor of Business Administration', duration: 3 },
-      { id: 'dept_4', code: 'IT', name: 'Information Technology', duration: 3 }
+      { id: 'dept_1', code: 'BCA', name: 'Bachelor of Computer Applications', short_name: 'BCA', duration: 3 },
+      { id: 'dept_2', code: 'B.Tech CSE', name: 'Computer Science & Engineering', short_name: 'CSE', duration: 4 },
+      { id: 'dept_3', code: 'BBA', name: 'Bachelor of Business Administration', short_name: 'BBA', duration: 3 },
+      { id: 'dept_4', code: 'IT', name: 'Information Technology', short_name: 'IT', duration: 3 }
     ];
   });
   const [showAddDepartmentModal, setShowAddDepartmentModal] = useState(false);
@@ -271,6 +273,7 @@ export default function AdminDashboard({
   const [departmentFormData, setDepartmentFormData] = useState({
     code: '',
     name: '',
+    short_name: '',
     duration: ''
   });
   const [departmentSearchQuery, setDepartmentSearchQuery] = useState('');
@@ -280,16 +283,36 @@ export default function AdminDashboard({
 
   const allDepartmentsList = useMemo(() => {
     return (customDepartments || []).slice().sort((a, b) => {
+      const codeA = String(a.code || '').trim();
+      const codeB = String(b.code || '').trim();
+      if (!codeA && codeB) return 1;
+      if (codeA && !codeB) return -1;
+
+      const numA = /^\d+$/.test(codeA) ? Number(codeA) : NaN;
+      const numB = /^\d+$/.test(codeB) ? Number(codeB) : NaN;
+
+      if (!Number.isNaN(numA) && !Number.isNaN(numB) && numA !== numB) {
+        return numA - numB;
+      }
+      if (!Number.isNaN(numA) && Number.isNaN(numB)) return -1;
+      if (Number.isNaN(numA) && !Number.isNaN(numB)) return 1;
+
+      const codeCmp = codeA.localeCompare(codeB, undefined, { numeric: true, sensitivity: 'base' });
+      if (codeCmp !== 0) return codeCmp;
       return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
     });
   }, [customDepartments]);
 
   const departmentSelectOptions = useMemo(() => {
-    return allDepartmentsList.map(d => ({
-      id: d.name,
-      code: d.code,
-      label: d.code ? `${d.name} (${d.code})` : d.name
-    }));
+    return allDepartmentsList.map(d => {
+      const sn = String(d.short_name || d.shortName || '').trim();
+      return {
+        id: d.name,
+        code: d.code,
+        shortName: sn,
+        label: sn || String(d.name || '').trim()
+      };
+    });
   }, [allDepartmentsList]);
 
   // Semester CRUD / Management State
@@ -481,6 +504,7 @@ export default function AdminDashboard({
     setDepartmentFormData({
       code: '',
       name: '',
+      short_name: '',
       duration: ''
     });
     setShowAddDepartmentModal(true);
@@ -492,6 +516,7 @@ export default function AdminDashboard({
     setDepartmentFormData({
       code: dept.code || '',
       name: dept.name || '',
+      short_name: dept.short_name || dept.shortName || '',
       duration: dept.duration !== undefined && dept.duration !== null ? String(dept.duration) : ''
     });
     setShowAddDepartmentModal(true);
@@ -501,6 +526,7 @@ export default function AdminDashboard({
     if (e) e.preventDefault();
     const cleanCode = (departmentFormData.code || '').trim().toUpperCase();
     const cleanName = (departmentFormData.name || '').trim();
+    const cleanShortName = (departmentFormData.short_name || '').trim();
     const cleanDuration = Number(departmentFormData.duration);
 
     if (!cleanCode) {
@@ -533,6 +559,7 @@ export default function AdminDashboard({
     const payload = {
       code: cleanCode,
       name: cleanName,
+      short_name: cleanShortName,
       duration: cleanDuration
     };
 
@@ -640,7 +667,7 @@ export default function AdminDashboard({
   };
 
   const handleDownloadDepartmentSampleTemplate = () => {
-    const headers = [['Department Code', 'Department Name', 'Duration (Years)']];
+    const headers = [['Department Code', 'Department Name', 'Department Short Name', 'Duration (Years)']];
     const worksheet = XLSX.utils.aoa_to_sheet(headers);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Department Sample');
@@ -657,6 +684,7 @@ export default function AdminDashboard({
       'Sr. No': idx + 1,
       'Department Code': d.code || '',
       'Department Name': d.name || '',
+      'Department Short Name': d.short_name || d.shortName || '',
       'Duration (Years)': d.duration ? `${d.duration} Years` : '-'
     }));
     const worksheet = XLSX.utils.json_to_sheet(exportData);
@@ -690,7 +718,8 @@ export default function AdminDashboard({
         const newDepts = [...customDepartments];
         for (const row of data) {
           const c = String(row['Department Code'] || row['Code'] || row['code'] || '').trim().toUpperCase();
-          const n = String(row['Department Name'] || row['Name'] || row['name'] || '').trim();
+          const n = String(row['Department Name'] || row['Department Full Name'] || row['Name'] || row['name'] || '').trim();
+          const sn = String(row['Department Short Name'] || row['Short Name'] || row['short_name'] || row['shortName'] || '').trim();
           const rawDur = row['Duration (Years)'] || row['Duration'] || row['duration'] || '3';
           const dur = parseInt(String(rawDur).replace(/\D/g, ''), 10) || 3;
           if (!c || !n) continue;
@@ -699,6 +728,7 @@ export default function AdminDashboard({
             id: `dept_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`,
             code: c,
             name: n,
+            short_name: sn,
             duration: dur,
             createdAt: new Date().toISOString()
           };
@@ -765,7 +795,7 @@ export default function AdminDashboard({
             for (const sheetName of workbook.SheetNames) {
               const worksheet = workbook.Sheets[sheetName];
               if (!worksheet) continue;
-              const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '', raw: false });
+              const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '', raw: false, dateNF: 'yyyy-mm-dd' });
               const validRows = rawRows.filter(r =>
                 Array.isArray(r) && r.some(cell => cell !== null && cell !== undefined && String(cell).trim() !== '')
               );
@@ -5062,6 +5092,8 @@ export default function AdminDashboard({
       semester: String(stu.semester || '').trim(),
       division: stu.division ? String(stu.division).trim().toUpperCase() : '',
       roll_no: stu.roll_no ? String(stu.roll_no).trim() : '',
+      gender: normalizeStudentGender(stu.gender || ''),
+      dob: normalizeStudentDob(stu.dob || ''),
       mobile: String(stu.mobile || '').trim(),
       email: stu.email ? String(stu.email).trim().toLowerCase() : '',
       username: String(stu.enrollment_no || '').trim().toLowerCase(),
@@ -5157,6 +5189,48 @@ export default function AdminDashboard({
       return { isValid: false, message: 'Password must contain at least 1 special character (e.g. @, #, $, !).' };
     }
     return { isValid: true };
+  };
+
+  // Normalize Gender string from Excel/CSV or stored values
+  const normalizeStudentGender = (val) => {
+    const clean = String(val || '').trim();
+    if (!clean) return '';
+    const lower = clean.toLowerCase();
+    if (lower === 'm' || lower === 'male' || lower === 'boy') return 'Male';
+    if (lower === 'f' || lower === 'female' || lower === 'girl') return 'Female';
+    if (lower === 'o' || lower === 'other' || lower === 'others' || lower === 'non-binary' || lower === 'transgender') return 'Other';
+    return clean;
+  };
+
+  // Normalize Date of Birth into YYYY-MM-DD for <input type="date"> and backend
+  const normalizeStudentDob = (val) => {
+    const clean = String(val || '').trim();
+    if (!clean) return '';
+    const isoMatch = clean.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/);
+    if (isoMatch) {
+      const [, y, m, d] = isoMatch;
+      return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+    }
+    const dmyMatch = clean.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/);
+    if (dmyMatch) {
+      let [, p1, p2, y] = dmyMatch;
+      if (y.length === 2) {
+        const yy = Number(y);
+        y = String(yy > 30 ? 1900 + yy : 2000 + yy);
+      }
+      const n1 = Number(p1);
+      const n2 = Number(p2);
+      let day = n1;
+      let month = n2;
+      if (n2 > 12 && n1 <= 12) {
+        month = n1;
+        day = n2;
+      }
+      if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+        return `${y}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      }
+    }
+    return clean;
   };
 
   // Helper to extract clean digit strings without scientific notation precision loss
@@ -5289,7 +5363,21 @@ export default function AdminDashboard({
     else if (cleanH.includes('email') || cleanH.includes('gmail') || cleanH.includes('mail')) {
       stuObj.email = strVal;
     }
-    // 9. Password (Optional)
+    // 9. Gender
+    else if (cleanH === 'gender' || cleanH === 'sex' || cleanH.includes('gender')) {
+      stuObj.gender = normalizeStudentGender(strVal);
+    }
+    // 10. Date of Birth (DOB)
+    else if (
+      cleanH === 'dob' ||
+      cleanH.includes('dateofbirth') ||
+      cleanH.includes('birthdate') ||
+      cleanH.includes('birthday') ||
+      cleanH === 'birth'
+    ) {
+      stuObj.dob = normalizeStudentDob(strVal);
+    }
+    // 11. Password (Optional)
     else if (cleanH.includes('password') || cleanH.includes('pass')) {
       stuObj.password = strVal;
     }
@@ -5349,7 +5437,7 @@ export default function AdminDashboard({
             for (const sheetName of workbook.SheetNames) {
               const worksheet = workbook.Sheets[sheetName];
               if (!worksheet) continue;
-              const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '', raw: false });
+              const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '', raw: false, dateNF: 'yyyy-mm-dd' });
               const validRows = rawRows.filter(r =>
                 Array.isArray(r) && r.some(cell => cell !== null && cell !== undefined && String(cell).trim() !== '')
               );
@@ -5447,6 +5535,8 @@ export default function AdminDashboard({
             stuObj.course = stuObj.course || 'B.E.';
             stuObj.semester = matchedSem ? String(matchedSem.semNumber || matchedSem.id) : String(rawSem).replace(/\D/g, '') || '1';
             stuObj.mobile = cleanDigitString(stuObj.mobile || '') || '0000000000';
+            if (stuObj.gender) stuObj.gender = normalizeStudentGender(stuObj.gender);
+            if (stuObj.dob) stuObj.dob = normalizeStudentDob(stuObj.dob);
             studentsList.push(stuObj);
           }
         }
@@ -6267,6 +6357,8 @@ export default function AdminDashboard({
       course: '',
       semester: '',
       mobile: '',
+      gender: '',
+      dob: '',
       password: ''
     });
     setCreatedStudentCredentials(null);
@@ -6289,6 +6381,8 @@ export default function AdminDashboard({
       course: student.course,
       semester: student.semester,
       mobile: student.mobile,
+      gender: normalizeStudentGender(student.gender || ''),
+      dob: normalizeStudentDob(student.dob || ''),
       device_id: student.device_id || '',
       password: '',
       resetPassword: false
@@ -7262,6 +7356,8 @@ export default function AdminDashboard({
       'Roll No': s.roll_no || '-',
       'Enrollment No': s.enrollment_no || '-',
       'Full Name': s.name || '-',
+      'Gender': s.gender || '-',
+      'Date of Birth': s.dob || '-',
       'Course': s.course || '-',
       'Semester': s.semester ? `Sem ${s.semester}` : '-',
       'Division': s.division || '-',
@@ -7457,7 +7553,7 @@ export default function AdminDashboard({
 
   // Download Student Excel Sample Template (Headers only)
   const handleDownloadStudentSampleTemplate = () => {
-    const headers = [['Enrollment No', 'Full Name', 'Roll No', 'Division', 'Course', 'Semester', 'Mobile No', 'Email ID']];
+    const headers = [['Enrollment No', 'Full Name', 'Email ID', 'Mobile No', 'Course', 'Semester', 'Division', 'Roll No', 'Gender', 'Date of Birth']];
     const worksheet = XLSX.utils.aoa_to_sheet(headers);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Student Sample');
@@ -7497,7 +7593,7 @@ export default function AdminDashboard({
             for (const sheetName of workbook.SheetNames) {
               const worksheet = workbook.Sheets[sheetName];
               if (!worksheet) continue;
-              const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '', raw: false });
+              const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '', raw: false, dateNF: 'yyyy-mm-dd' });
               const validRows = rawRows.filter(r =>
                 Array.isArray(r) && r.some(cell => cell !== null && cell !== undefined && String(cell).trim() !== '')
               );
@@ -7808,7 +7904,7 @@ export default function AdminDashboard({
             for (const sheetName of workbook.SheetNames) {
               const worksheet = workbook.Sheets[sheetName];
               if (!worksheet) continue;
-              const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '', raw: false });
+              const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '', raw: false, dateNF: 'yyyy-mm-dd' });
               const validRows = rawRows.filter(r =>
                 Array.isArray(r) && r.some(cell => cell !== null && cell !== undefined && String(cell).trim() !== '')
               );
@@ -10892,6 +10988,21 @@ export default function AdminDashboard({
 
                     <div>
                       <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#334155', marginBottom: '6px' }}>
+                        Department Short Name
+                      </label>
+                      <input
+                        type="text"
+                        className="glass-input"
+                        placeholder="e.g. BCA, CSE, BBA, IT"
+                        value={departmentFormData.short_name || ''}
+                        onChange={(e) => setDepartmentFormData({ ...departmentFormData, short_name: e.target.value })}
+                        tabIndex={3}
+                        style={{ width: '100%', boxSizing: 'border-box' }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', color: '#334155', marginBottom: '6px' }}>
                         Duration (Years) <span style={{ color: '#ef4444' }}>*</span>
                       </label>
                       <input
@@ -10907,7 +11018,7 @@ export default function AdminDashboard({
                           setDepartmentFormData({ ...departmentFormData, duration: val });
                         }}
                         required
-                        tabIndex={3}
+                        tabIndex={4}
                         style={{ width: '100%', boxSizing: 'border-box' }}
                       />
                     </div>
@@ -10923,7 +11034,7 @@ export default function AdminDashboard({
                     }}>
                       <button
                         type="button"
-                        tabIndex={4}
+                        tabIndex={5}
                         onClick={() => setShowAddDepartmentModal(false)}
                         style={{
                           flex: 1,
@@ -11085,11 +11196,14 @@ export default function AdminDashboard({
                         required
                       >
                         <option value="">-- Select Department --</option>
-                        {allDepartmentsList.map((d) => (
-                          <option key={d.id} value={d.name}>
-                            {d.name} ({d.code})
-                          </option>
-                        ))}
+                        {allDepartmentsList.map((d) => {
+                          const displayShort = String(d.short_name || d.shortName || d.name || '').trim();
+                          return (
+                            <option key={d.id} value={d.name}>
+                              {displayShort}
+                            </option>
+                          );
+                        })}
                         {semesterFormData.department && !allDepartmentsList.some(d => d.name === semesterFormData.department || d.code === semesterFormData.department) && (
                           <option value={semesterFormData.department}>{semesterFormData.department}</option>
                         )}
@@ -11702,7 +11816,7 @@ export default function AdminDashboard({
                     <input
                       type="text"
                       className="glass-input"
-                      placeholder="Search department by Code, Name, or Duration..."
+                      placeholder="Search department by Code, Name, Short Name, or Duration..."
                       value={departmentSearchQuery}
                       onChange={(e) => setDepartmentSearchQuery(e.target.value)}
                       style={{ paddingLeft: '40px', paddingRight: departmentSearchQuery ? '36px' : '14px', width: '100%' }}
@@ -11760,6 +11874,7 @@ export default function AdminDashboard({
                           const q = departmentSearchQuery.toLowerCase();
                           return (
                             (dept.name || '').toLowerCase().includes(q) ||
+                            (dept.short_name || dept.shortName || '').toLowerCase().includes(q) ||
                             (dept.code || '').toLowerCase().includes(q) ||
                             String(dept.duration || '').toLowerCase().includes(q)
                           );
@@ -11780,6 +11895,7 @@ export default function AdminDashboard({
                                 </th>
                                 <th style={{ whiteSpace: 'nowrap' }}>Department Code</th>
                                 <th style={{ whiteSpace: 'nowrap' }}>Department Name</th>
+                                <th style={{ whiteSpace: 'nowrap' }}>Short Name</th>
                                 <th style={{ whiteSpace: 'nowrap' }}>Duration (Years)</th>
                                 <th style={{ textAlign: 'center', width: '110px', whiteSpace: 'nowrap' }}>Actions</th>
                               </tr>
@@ -11797,21 +11913,14 @@ export default function AdminDashboard({
                                         style={{ cursor: 'pointer', width: '16px', height: '16px' }}
                                       />
                                     </td>
-                                    <td style={{ whiteSpace: 'nowrap', fontWeight: '700', color: '#f59e0b', fontSize: '0.92rem' }}>
-                                      <span style={{
-                                        padding: '3px 10px',
-                                        borderRadius: '8px',
-                                        fontSize: '0.82rem',
-                                        fontWeight: '700',
-                                        background: 'rgba(245, 158, 11, 0.12)',
-                                        color: '#d97706',
-                                        display: 'inline-block'
-                                      }}>
-                                        {dept.code}
-                                      </span>
+                                    <td style={{ whiteSpace: 'nowrap', fontWeight: '700', color: '#000000', fontSize: '0.92rem' }}>
+                                      {dept.code}
                                     </td>
                                     <td style={{ fontWeight: '700', color: 'var(--text-primary)', fontSize: '0.92rem', whiteSpace: 'nowrap' }}>
                                       {dept.name}
+                                    </td>
+                                    <td style={{ fontWeight: '600', color: 'var(--text-secondary)', fontSize: '0.88rem', whiteSpace: 'nowrap' }}>
+                                      {dept.short_name || dept.shortName || '-'}
                                     </td>
                                     <td style={{ whiteSpace: 'nowrap', fontWeight: '600', color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
                                       <span style={{
@@ -16358,54 +16467,6 @@ export default function AdminDashboard({
                     </div>
 
                     <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Department / Course *</label>
-                      <SearchableDepartmentSelect
-                        value={studentForm.course || ''}
-                        onChange={(val) => setStudentForm({ ...studentForm, course: val })}
-                        placeholder="Select Department"
-                        options={departmentSelectOptions}
-                        isDark={false}
-                        tabIndex={4}
-                      />
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Semester *</label>
-                      <SearchableSemesterSelect
-                        value={studentForm.semester}
-                        onChange={(val) => setStudentForm({ ...studentForm, semester: val })}
-                        placeholder="Select Semester"
-                        options={allSemestersList.map(s => ({ id: String(s.semNumber || s.id), label: s.name || `Semester ${s.semNumber || s.id}` }))}
-                        isDark={false}
-                        tabIndex={5}
-                      />
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Division / Section (Optional)</label>
-                      <input
-                        type="text"
-                        className="glass-input"
-                        placeholder="e.g. A, B, Div-1 (Leave blank if no division)"
-                        value={studentForm.division || ''}
-                        onChange={(e) => setStudentForm({ ...studentForm, division: e.target.value })}
-                        tabIndex={6}
-                      />
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Roll Number (Optional)</label>
-                      <input
-                        type="text"
-                        className="glass-input"
-                        placeholder="e.g. 101"
-                        value={studentForm.roll_no || ''}
-                        onChange={(e) => setStudentForm({ ...studentForm, roll_no: e.target.value })}
-                        tabIndex={7}
-                      />
-                    </div>
-
-                    <div style={styles.formGroup}>
                       <label style={styles.formLabel}>Mobile Number *</label>
                       <input
                         type="text"
@@ -16420,19 +16481,13 @@ export default function AdminDashboard({
                           const cleanVal = val.replace(/\D/g, '').slice(0, 10);
                           setStudentForm({ ...studentForm, mobile: cleanVal });
                         }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            handleStudentSubmit(e);
-                          }
-                        }}
                         onBlur={() => {
                           setMobileTouched(true);
                         }}
                         required
                         pattern="^\d{10}$"
                         title="Please enter valid 10-digit mobile number"
-                        tabIndex={8}
+                        tabIndex={4}
                         style={mobileTouched && !/^\d{10}$/.test(studentForm.mobile || '') ? { borderColor: '#ff4d4f', boxShadow: '0 0 0 2px rgba(255, 77, 79, 0.2)' } : {}}
                       />
                       {mobileTouched && !/^\d{10}$/.test(studentForm.mobile || '') && (
@@ -16440,6 +16495,85 @@ export default function AdminDashboard({
                           ⚠️ Mobile number is required (Must be 10 digits)
                         </div>
                       )}
+                    </div>
+
+                    <div style={styles.formGroup}>
+                      <label style={styles.formLabel}>Department / Course *</label>
+                      <SearchableDepartmentSelect
+                        value={studentForm.course || ''}
+                        onChange={(val) => setStudentForm({ ...studentForm, course: val })}
+                        placeholder="Select Department"
+                        options={departmentSelectOptions}
+                        isDark={false}
+                        tabIndex={5}
+                      />
+                    </div>
+
+                    <div style={styles.formGroup}>
+                      <label style={styles.formLabel}>Semester *</label>
+                      <SearchableSemesterSelect
+                        value={studentForm.semester}
+                        onChange={(val) => setStudentForm({ ...studentForm, semester: val })}
+                        placeholder="Select Semester"
+                        options={allSemestersList.map(s => ({ id: String(s.semNumber || s.id), label: s.name || `Semester ${s.semNumber || s.id}` }))}
+                        isDark={false}
+                        tabIndex={6}
+                      />
+                    </div>
+
+                    <div style={styles.formGroup}>
+                      <label style={styles.formLabel}>Division / Section (Optional)</label>
+                      <input
+                        type="text"
+                        className="glass-input"
+                        placeholder="e.g. A, B, Div-1 (Leave blank if no division)"
+                        value={studentForm.division || ''}
+                        onChange={(e) => setStudentForm({ ...studentForm, division: e.target.value })}
+                        tabIndex={7}
+                      />
+                    </div>
+
+                    <div style={styles.formGroup}>
+                      <label style={styles.formLabel}>Roll Number (Optional)</label>
+                      <input
+                        type="text"
+                        className="glass-input"
+                        placeholder="e.g. 101"
+                        value={studentForm.roll_no || ''}
+                        onChange={(e) => setStudentForm({ ...studentForm, roll_no: e.target.value })}
+                        tabIndex={8}
+                      />
+                    </div>
+
+                    <div style={styles.formGroup}>
+                      <label style={styles.formLabel}>Gender</label>
+                      <select
+                        className="glass-input"
+                        value={studentForm.gender || ''}
+                        onChange={(e) => setStudentForm({ ...studentForm, gender: e.target.value })}
+                        tabIndex={9}
+                        style={{ width: '100%', padding: '10px 12px', boxSizing: 'border-box' }}
+                      >
+                        <option value="">-- Select Gender --</option>
+                        <option value="Male">Male</option>
+                        <option value="Female">Female</option>
+                        <option value="Other">Other</option>
+                        {studentForm.gender && !['Male', 'Female', 'Other'].includes(studentForm.gender) && (
+                          <option value={studentForm.gender}>{studentForm.gender}</option>
+                        )}
+                      </select>
+                    </div>
+
+                    <div style={styles.formGroup}>
+                      <label style={styles.formLabel}>Date of Birth</label>
+                      <input
+                        type="date"
+                        className="glass-input"
+                        value={studentForm.dob || ''}
+                        onChange={(e) => setStudentForm({ ...studentForm, dob: e.target.value })}
+                        max={new Date().toISOString().split('T')[0]}
+                        tabIndex={10}
+                      />
                     </div>
 
 
@@ -16497,7 +16631,7 @@ export default function AdminDashboard({
                           id="resetPass"
                           checked={studentForm.resetPassword || false}
                           onChange={(e) => setStudentForm({ ...studentForm, resetPassword: e.target.checked })}
-                          tabIndex={10}
+                          tabIndex={11}
                           style={{ width: '16px', height: '16px', cursor: 'pointer' }}
                         />
                         <label htmlFor="resetPass" style={{ fontSize: '0.85rem', cursor: 'pointer', color: 'var(--text-secondary)' }}>
@@ -16511,7 +16645,7 @@ export default function AdminDashboard({
                       <button
                         type="button"
                         onClick={() => setShowStudentModal(false)}
-                        tabIndex={11}
+                        tabIndex={12}
                         style={{
                           flex: 1,
                           height: '42px',
@@ -16546,7 +16680,7 @@ export default function AdminDashboard({
                       <button
                         ref={addStudentSaveBtnRef}
                         type="submit"
-                        tabIndex={12}
+                        tabIndex={13}
                         onKeyDown={(e) => {
                           if (e.key === 'Tab' && !e.shiftKey) {
                             e.preventDefault();

@@ -7,6 +7,7 @@ const findDepartmentByValue = (options, val) => {
   return (
     options.find(d => String(d.id || '').trim().toLowerCase() === cleanVal) ||
     options.find(d => String(d.code || '').trim().toLowerCase() === cleanVal) ||
+    options.find(d => String(d.shortName || '').trim().toLowerCase() === cleanVal) ||
     options.find(d => String(d.label || '').trim().toLowerCase() === cleanVal) ||
     null
   );
@@ -16,6 +17,7 @@ const matchDepartmentOption = (opt, cleanSearch) => {
   return (
     String(opt.label || '').toLowerCase().includes(cleanSearch) ||
     String(opt.code || '').toLowerCase().includes(cleanSearch) ||
+    String(opt.shortName || '').toLowerCase().includes(cleanSearch) ||
     String(opt.id || '').toLowerCase().includes(cleanSearch)
   );
 };
@@ -25,6 +27,7 @@ const findExactDepartmentMatch = (options, trimmed) => {
   return (
     options.find(d => String(d.id || '').trim().toLowerCase() === clean) ||
     options.find(d => String(d.code || '').trim().toLowerCase() === clean) ||
+    options.find(d => String(d.shortName || '').trim().toLowerCase() === clean) ||
     options.find(d => String(d.label || '').trim().toLowerCase() === clean) ||
     null
   );
@@ -48,11 +51,15 @@ const SearchableDepartmentSelect = ({
       const customList = saved ? JSON.parse(saved) : [];
       if (Array.isArray(customList) && customList.length > 0) {
         return customList
-          .map(d => ({
-            id: d.name,
-            code: d.code,
-            label: d.code ? `${d.name} (${d.code})` : d.name
-          }))
+          .map(d => {
+            const sn = String(d.short_name || d.shortName || '').trim();
+            return {
+              id: d.name,
+              code: d.code,
+              shortName: sn,
+              label: sn || String(d.name || '').trim()
+            };
+          })
           .sort((a, b) => String(a.id || '').localeCompare(String(b.id || ''), undefined, { sensitivity: 'base' }));
       }
     } catch {}

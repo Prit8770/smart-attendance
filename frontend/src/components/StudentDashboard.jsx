@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { 
-  LogOut, User, MapPin, Navigation, History, CheckCircle2, XCircle, RefreshCw, 
+import {
+  LogOut, User, MapPin, Navigation, History, CheckCircle2, XCircle, RefreshCw,
   Smartphone, Sun, Moon, QrCode, ScanQrCode, Home, Camera, ShieldAlert, ZoomIn, ZoomOut, GraduationCap,
-  LayoutGrid, BarChart3, Calendar, FileText, Bell, Settings, ShieldCheck, Clock, 
+  LayoutGrid, BarChart3, Calendar, FileText, Bell, Settings, ShieldCheck, Clock,
   BookOpen, Menu, X, ChevronLeft, ChevronRight, Send, Check, AlertCircle, Award, Info, Search, Building2,
   KeyRound, ClipboardList, Download, Paperclip, Lock, Unlock, Eye, EyeOff, Share2, Fingerprint
 } from 'lucide-react';
@@ -16,9 +16,26 @@ import ToastContainer from './ToastContainer';
 import Swal from 'sweetalert2';
 
 export default function StudentDashboard({ user, token, onLogout, theme, toggleTheme }) {
+  const [departmentsCatalog, setDepartmentsCatalog] = useState([]);
+
   // Automatically enforce Dark Theme for Student Panel
   useEffect(() => {
     document.body.classList.remove('light-theme');
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/departments')
+      .then(res => (res.ok ? res.json() : []))
+      .then(data => {
+        if (!cancelled && Array.isArray(data)) {
+          setDepartmentsCatalog(data);
+        }
+      })
+      .catch(() => { });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const triggerStudentLockout = (reason = 'tab_switch') => {
@@ -52,9 +69,9 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             ...(token ? { Authorization: `Bearer ${token}` } : {})
           },
           body: payload
-        }).catch(() => {});
+        }).catch(() => { });
       }
-    } catch (e) {}
+    } catch (e) { }
 
     if (onLogout) onLogout();
   };
@@ -245,7 +262,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             setUnreadNoticeCount(typeof data.unreadCount === 'number' ? data.unreadCount : 0);
             try {
               localStorage.setItem('attendance_system_notices', JSON.stringify(data.notices));
-            } catch (e) {}
+            } catch (e) { }
             setNoticesLoading(false);
             return;
           }
@@ -336,7 +353,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             loadStudentNotices();
           }
         };
-      } catch (e) {}
+      } catch (e) { }
     }
 
     // 2. Server-Sent Events (SSE) across browsers/devices
@@ -353,9 +370,9 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             if (data && data.type === 'DATA_CHANGED') {
               window.dispatchEvent(new CustomEvent('app_data_changed'));
             }
-          } catch (err) {}
+          } catch (err) { }
         };
-      } catch (e) {}
+      } catch (e) { }
     }
 
     window.addEventListener('storage', loadStudentNotices);
@@ -450,9 +467,9 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
     const a =
       Math.sin(deltaPhi / 2) * Math.sin(deltaPhi / 2) +
       Math.cos(phi1) *
-        Math.cos(phi2) *
-        Math.sin(deltaLambda / 2) *
-        Math.sin(deltaLambda / 2);
+      Math.cos(phi2) *
+      Math.sin(deltaLambda / 2) *
+      Math.sin(deltaLambda / 2);
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 
     return R * c;
@@ -589,7 +606,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             refreshAll();
           }
         };
-      } catch (e) {}
+      } catch (e) { }
     }
 
     return () => {
@@ -700,7 +717,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         const dist = Math.hypot(dx, dy);
         const scale = dist / initialPinchDistanceRef.current;
-        
+
         let newZoom = initialZoomRef.current * scale;
         newZoom = Math.min(Math.max(newZoom, minZoom), maxZoom);
         applyZoom(newZoom);
@@ -842,16 +859,16 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
           const bc = new BroadcastChannel('attendance_system_sync');
           bc.postMessage({ type: 'DATA_CHANGED', scope: 'attendance' });
           bc.close();
-        } catch(e) {}
+        } catch (e) { }
       }
       window.dispatchEvent(new Event('app_data_changed'));
 
       setSessionStatus(prev => ({ ...prev, alreadySubmitted: true }));
-      try { if (typeof fetchSessionStatus === 'function') fetchSessionStatus(); } catch(e) {}
-      try { fetchHistory(); } catch(e) {}
-      try { fetchStudentTrend(); } catch(e) {}
-      try { fetchSubjectBreakdown(); } catch(e) {}
-      try { fetchWeeklyAnalysis(); } catch(e) {}
+      try { if (typeof fetchSessionStatus === 'function') fetchSessionStatus(); } catch (e) { }
+      try { fetchHistory(); } catch (e) { }
+      try { fetchStudentTrend(); } catch (e) { }
+      try { fetchSubjectBreakdown(); } catch (e) { }
+      try { fetchWeeklyAnalysis(); } catch (e) { }
     } catch (err) {
       setMessage({ text: err.message, type: 'danger' });
       setPopMessage({
@@ -909,7 +926,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
           try {
             const capabilities = track.getCapabilities ? track.getCapabilities() : {};
             if (capabilities.focusMode && Array.isArray(capabilities.focusMode) && capabilities.focusMode.includes('continuous')) {
-              track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+              track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => { });
             }
             if (capabilities.zoom) {
               setZoomSupported(true);
@@ -922,7 +939,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
               setMaxZoom(3.0);
               applyZoom(1.0);
             }
-          } catch(e) {
+          } catch (e) {
             console.warn("Could not inspect track capabilities:", e);
           }
         }
@@ -960,7 +977,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
           if (html5QrCodeRef.current && html5QrCodeRef.current.isScanning) {
             try {
               await html5QrCodeRef.current.stop();
-            } catch (e) {}
+            } catch (e) { }
           }
           html5QrCodeRef.current = null;
           setScannerOpen(false);
@@ -986,7 +1003,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
           targetCameraId,
           scanConfig,
           handleScanSuccess,
-          () => {}
+          () => { }
         );
         setupZoomTrack();
         return;
@@ -1002,7 +1019,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
           { facingMode: { exact: "environment" } },
           scanConfig,
           handleScanSuccess,
-          () => {}
+          () => { }
         );
         setupZoomTrack();
         return;
@@ -1012,7 +1029,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             { facingMode: "environment" },
             scanConfig,
             handleScanSuccess,
-            () => {}
+            () => { }
           );
           setupZoomTrack();
           return;
@@ -1028,7 +1045,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
         { facingMode: "user" },
         scanConfig,
         handleScanSuccess,
-        () => {}
+        () => { }
       );
       setupZoomTrack();
     } catch (err) {
@@ -1037,7 +1054,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
         {},
         scanConfig,
         handleScanSuccess,
-        () => {}
+        () => { }
       );
       setupZoomTrack();
     }
@@ -1101,7 +1118,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
           if (freshDevices && freshDevices.length > 0) {
             setCameras(freshDevices);
           }
-        } catch(e) {}
+        } catch (e) { }
       } catch (err) {
         console.error("Camera access error:", err);
         setScannerError('Camera access failed. Please ensure camera permissions are allowed and select a working camera.');
@@ -1287,23 +1304,23 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
       days
     } = weeklyAnalysis;
 
-    const pctBg = percentage >= 75 
-      ? 'rgba(34, 197, 94, 0.08)' 
-      : percentage >= 50 
-      ? 'rgba(245, 158, 11, 0.08)' 
-      : 'rgba(239, 68, 68, 0.08)';
+    const pctBg = percentage >= 75
+      ? 'rgba(34, 197, 94, 0.08)'
+      : percentage >= 50
+        ? 'rgba(245, 158, 11, 0.08)'
+        : 'rgba(239, 68, 68, 0.08)';
 
-    const pctBorder = percentage >= 75 
-      ? '1px solid rgba(34, 197, 94, 0.25)' 
-      : percentage >= 50 
-      ? '1px solid rgba(245, 158, 11, 0.25)' 
-      : '1px solid rgba(239, 68, 68, 0.25)';
+    const pctBorder = percentage >= 75
+      ? '1px solid rgba(34, 197, 94, 0.25)'
+      : percentage >= 50
+        ? '1px solid rgba(245, 158, 11, 0.25)'
+        : '1px solid rgba(239, 68, 68, 0.25)';
 
-    const pctTextColor = percentage >= 75 
-      ? '#4ade80' 
-      : percentage >= 50 
-      ? '#fbbf24' 
-      : '#f87171';
+    const pctTextColor = percentage >= 75
+      ? '#4ade80'
+      : percentage >= 50
+        ? '#fbbf24'
+        : '#f87171';
 
     return (
       <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -1612,7 +1629,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
                     rx={Math.min(4, barWidth / 2)}
                     fill={isEligible ? "url(#barGradGood)" : "url(#barGradLow)"}
                   >
-                    <title>{`${p.label || `Lecture ${idx+1}`}: ${p.percentage}%`}</title>
+                    <title>{`${p.label || `Lecture ${idx + 1}`}: ${p.percentage}%`}</title>
                   </rect>
 
                   {/* Top percentage text for last item or max/highlighted bars */}
@@ -1658,8 +1675,8 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
       : '-';
     const maskedEnroll = rawEnroll
       ? (rawEnroll.length > 5
-          ? `${rawEnroll.slice(0, 5)} ${rawEnroll.slice(5).replace(/./g, 'X')}`
-          : rawEnroll)
+        ? `${rawEnroll.slice(0, 5)} ${rawEnroll.slice(5).replace(/./g, 'X')}`
+        : rawEnroll)
       : 'XXXXX XXXXX';
 
     const rawName = String(
@@ -1678,6 +1695,19 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
     const displayDivision = user?.division !== undefined && user?.division !== null && String(user.division).trim() !== ''
       ? String(user.division).trim()
       : '-';
+    const rawDeptCourse = String(user?.department_short_name || user?.department || user?.course || '').trim();
+    const normalizedCourseKey = String(user?.course || user?.department || rawDeptCourse).trim().toLowerCase();
+    const matchedDeptRow = departmentsCatalog.find(d => {
+      const dName = String(d?.name || '').trim().toLowerCase();
+      const dCode = String(d?.code || '').trim().toLowerCase();
+      const dShort = String(d?.short_name || d?.shortName || '').trim().toLowerCase();
+      return (
+        normalizedCourseKey &&
+        (dName === normalizedCourseKey || dCode === normalizedCourseKey || dShort === normalizedCourseKey)
+      );
+    });
+    const resolvedCatalogShortName = String(matchedDeptRow?.short_name || matchedDeptRow?.shortName || '').trim();
+    const displayDepartment = resolvedCatalogShortName || rawDeptCourse || '-';
     const displayDob = formatIdCardDob(user?.dob || user?.date_of_birth || user?.dateOfBirth);
     const rawGender = String(user?.gender || user?.sex || '').trim();
     const displayGender = rawGender ? rawGender.toUpperCase() : '-';
@@ -1887,8 +1917,8 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
           {/* Student Profile Photo / Default User Avatar */}
           <div
             style={{
-              width: '96px',
-              height: '112px',
+              width: '88px',
+              height: '104px',
               borderRadius: '10px',
               border: '2.5px solid #ffffff',
               boxShadow: '0 6px 18px rgba(0, 51, 102, 0.16)',
@@ -1935,7 +1965,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
           <h2
             className="student-id-card-fullname"
             style={{
-              margin: '14px 0 0 0',
+              margin: '10px 0 0 0',
               width: '100%',
               fontFamily: 'var(--font-display)',
               fontSize: englishName.length > 26 ? '0.88rem' : englishName.length > 18 ? '0.95rem' : '1.02rem',
@@ -1951,24 +1981,41 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             {englishName}
           </h2>
 
-          {/* Roll No, Semester & Division */}
+          {/* Roll No, Semester, Division & Department (Left-Aligned, matching back card text style) */}
           <div
             style={{
-              marginTop: '7px',
+              marginTop: '8px',
+              width: '100%',
+              padding: '0 8px',
+              boxSizing: 'border-box',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'flex-start',
               textAlign: 'left',
-              gap: '3px',
+              gap: '3.5px',
               fontSize: '0.82rem',
               fontWeight: '600',
               color: '#1e293b',
-              lineHeight: '1.35'
+              lineHeight: '1.35',
+              wordBreak: 'break-word'
             }}
           >
-            <div>Roll No : {displayRollNo}</div>
-            <div>Semester : {displaySemester}</div>
-            <div>Division : {displayDivision}</div>
+            <div>
+              <strong style={{ fontWeight: '700', color: '#0f172a' }}>Roll No : </strong>
+              <span>{displayRollNo}</span>
+            </div>
+            <div>
+              <strong style={{ fontWeight: '700', color: '#0f172a' }}>Semester : </strong>
+              <span>{displaySemester}</span>
+            </div>
+            <div>
+              <strong style={{ fontWeight: '700', color: '#0f172a' }}>Division : </strong>
+              <span>{displayDivision}</span>
+            </div>
+            <div>
+              <strong style={{ fontWeight: '700', color: '#0f172a' }}>Department : </strong>
+              <span>{displayDepartment}</span>
+            </div>
           </div>
 
           {renderBottomSeal()}
@@ -2035,16 +2082,40 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
       if (!frontCardExportRef.current || !backCardExportRef.current) {
         throw new Error('Digital Pass preview not ready');
       }
-      const captureOpts = {
+      if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) {
+        await document.fonts.ready.catch(() => { });
+      }
+      const makeCaptureOpts = () => ({
         scale: 3,
+        width: 266,
+        height: 382,
+        windowWidth: 1280,
+        windowHeight: 800,
+        scrollX: 0,
+        scrollY: 0,
         backgroundColor: null,
         useCORS: true,
-        logging: false
-      };
-      const [frontCanvas, backCanvas] = await Promise.all([
-        html2canvas(frontCardExportRef.current, captureOpts),
-        html2canvas(backCardExportRef.current, captureOpts)
-      ]);
+        logging: false,
+        onclone: (clonedDoc) => {
+          const staging = clonedDoc.querySelector('.student-id-pdf-export-staging');
+          if (staging) {
+            staging.style.position = 'fixed';
+            staging.style.left = '0px';
+            staging.style.top = '0px';
+            staging.style.width = '552px';
+            staging.style.minWidth = '552px';
+            staging.style.maxWidth = 'none';
+            staging.style.height = '382px';
+            staging.style.maxHeight = 'none';
+            staging.style.padding = '0px';
+            staging.style.margin = '0px';
+            staging.style.overflow = 'visible';
+            staging.style.zIndex = '999999';
+          }
+        }
+      });
+      const frontCanvas = await html2canvas(frontCardExportRef.current, makeCaptureOpts());
+      const backCanvas = await html2canvas(backCardExportRef.current, makeCaptureOpts());
       const frontImg = frontCanvas.toDataURL('image/png');
       const backImg = backCanvas.toDataURL('image/png');
 
@@ -2090,7 +2161,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
       setIdActionLoading('share');
       try {
         const fileName = `Digital_Pass_${rawEnroll || 'Student'}.pdf`;
-        const shareSummary = `Student Digital Pass - LJCCA\nName: ${englishName}\nEnrollment No: ${visibleEnroll}\nRoll No: ${displayRollNo} | Sem: ${displaySemester} | Div: ${displayDivision}`;
+        const shareSummary = `Student Digital Pass - LJCCA\nName: ${englishName}\nEnrollment No: ${visibleEnroll}\nRoll No: ${displayRollNo} | Sem: ${displaySemester} | Div: ${displayDivision} | Dept: ${displayDepartment}`;
 
         if (typeof navigator !== 'undefined' && navigator.share) {
           try {
@@ -2118,7 +2189,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
 
         // Desktop fallback when Web Share API is unavailable: copy summary + download PDF for quick sharing
         if (navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(shareSummary).catch(() => {});
+          await navigator.clipboard.writeText(shareSummary).catch(() => { });
         }
         const doc = await buildStudentIdCardPdf();
         doc.save(fileName);
@@ -2169,11 +2240,15 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
       >
         {/* Hidden Flat Non-Rotated Clones for Exact Front & Back PDF Export */}
         <div
+          className="student-id-pdf-export-staging"
           aria-hidden="true"
           style={{
             position: 'fixed',
             left: '-10000px',
             top: 0,
+            width: '552px',
+            minWidth: '552px',
+            height: '382px',
             pointerEvents: 'none',
             zIndex: -1,
             display: 'flex',
@@ -2182,7 +2257,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
         >
           <div
             ref={frontCardExportRef}
-            style={{ width: '266px', height: '382px', position: 'relative' }}
+            style={{ width: '266px', minWidth: '266px', height: '382px', position: 'relative', flexShrink: 0 }}
           >
             <div style={{ ...cardSurfaceStyle, boxShadow: 'none' }}>
               {renderFrontCardBody(false, 'studentIdBgGradExport')}
@@ -2190,7 +2265,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
           </div>
           <div
             ref={backCardExportRef}
-            style={{ width: '266px', height: '382px', position: 'relative' }}
+            style={{ width: '266px', minWidth: '266px', height: '382px', position: 'relative', flexShrink: 0 }}
           >
             <div style={{ ...cardSurfaceStyle, boxShadow: 'none' }}>
               {renderBackCardBody(false)}
@@ -2719,7 +2794,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
         <QrCode size={20} color="#fbbf24" />
         Submit Live QR Attendance
       </h2>
-      
+
       <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
         {message.text && (
           <div style={{
@@ -2798,7 +2873,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
 
           {scannerOpen ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center', width: '100%' }}>
-              <div 
+              <div
                 ref={scannerContainerRef}
                 style={{ width: '100%', maxWidth: '320px', display: 'flex', flexDirection: 'column', gap: '8px' }}
               >
@@ -2841,17 +2916,17 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
                 )}
 
                 <div style={{ position: 'relative', width: '100%', aspectRatio: '1/1' }}>
-                  <div 
-                    id="qr-reader-container" 
-                    style={{ 
-                      width: '100%', 
+                  <div
+                    id="qr-reader-container"
+                    style={{
+                      width: '100%',
                       height: '100%',
-                      borderRadius: '16px', 
-                      overflow: 'hidden', 
-                      border: '2px solid rgba(168, 85, 247, 0.4)', 
+                      borderRadius: '16px',
+                      overflow: 'hidden',
+                      border: '2px solid rgba(168, 85, 247, 0.4)',
                       background: '#000',
                       position: 'relative'
-                    }} 
+                    }}
                   />
                   {/* Visual Laser Reticle Overlay */}
                   <div style={{
@@ -2883,7 +2958,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
                     </div>
                   </div>
                 </div>
-                
+
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', background: 'rgba(255, 255, 255, 0.05)', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.1)' }}>
                   <button type="button" onClick={handleZoomOut} disabled={zoomLevel <= minZoom} style={{ background: 'transparent', border: 'none', color: zoomLevel <= minZoom ? 'var(--text-muted)' : 'var(--primary)', cursor: zoomLevel <= minZoom ? 'not-allowed' : 'pointer', padding: '4px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <ZoomOut size={24} />
@@ -2913,33 +2988,33 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
               className="btn btn-primary"
               onClick={startScanner}
               disabled={submitLoading || sessionStatus.loading || !sessionStatus.unlocked}
-              style={{ 
-                width: '100%', 
-                display: 'flex', 
-                alignItems: 'center', 
-                justifyContent: 'center', 
-                gap: '8px', 
+              style={{
+                width: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
                 padding: '14px',
                 cursor: submitLoading ? 'wait' : (!sessionStatus.unlocked || sessionStatus.loading) ? 'not-allowed' : 'pointer',
                 background: !sessionStatus.unlocked
                   ? 'rgba(148, 163, 184, 0.22)'
-                  : sessionStatus.alreadySubmitted 
-                    ? 'rgba(34, 197, 94, 0.15)' 
+                  : sessionStatus.alreadySubmitted
+                    ? 'rgba(34, 197, 94, 0.15)'
                     : 'linear-gradient(135deg, var(--primary) 0%, var(--primary-hover, #4f46e5) 100%)',
                 border: !sessionStatus.unlocked
                   ? '1.5px solid rgba(148, 163, 184, 0.45)'
-                  : sessionStatus.alreadySubmitted 
-                    ? '1.5px solid rgba(34, 197, 94, 0.45)' 
+                  : sessionStatus.alreadySubmitted
+                    ? '1.5px solid rgba(34, 197, 94, 0.45)'
                     : 'none',
                 color: !sessionStatus.unlocked
                   ? '#64748b'
-                  : sessionStatus.alreadySubmitted 
-                    ? '#34d399' 
+                  : sessionStatus.alreadySubmitted
+                    ? '#34d399'
                     : '#ffffff',
                 fontWeight: '700',
                 fontSize: '0.95rem',
                 boxShadow: (!sessionStatus.unlocked || sessionStatus.alreadySubmitted)
-                  ? 'none' 
+                  ? 'none'
                   : '0 4px 14px rgba(245, 158, 11, 0.25)',
                 opacity: !sessionStatus.unlocked ? 0.85 : 1,
                 transition: 'all 0.2s ease'
@@ -3108,7 +3183,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
     <div className="admin-layout student-dashboard-layout">
       {/* Mobile Overlay */}
       {mobileMenuOpen && (
-        <div 
+        <div
           className="admin-sidebar-overlay"
           onClick={() => setMobileMenuOpen(false)}
           style={{
@@ -3139,7 +3214,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
 
         {/* Sidebar Navigation Links */}
         <nav className="admin-sidebar-nav">
-          <button 
+          <button
             className={`admin-nav-item ${activeTab === 'home' ? 'active' : ''}`}
             onClick={() => { setActiveTab('home'); setMobileMenuOpen(false); }}
           >
@@ -3147,7 +3222,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             <span>Home</span>
           </button>
 
-          <button 
+          <button
             className={`admin-nav-item ${activeTab === 'mark-attendance' ? 'active' : ''}`}
             onClick={() => { setActiveTab('mark-attendance'); setMobileMenuOpen(false); }}
           >
@@ -3160,7 +3235,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             )}
           </button>
 
-          <button 
+          <button
             className={`admin-nav-item ${activeTab === 'report' ? 'active' : ''}`}
             onClick={() => { setActiveTab('report'); setMobileMenuOpen(false); }}
           >
@@ -3168,7 +3243,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             <span>Report</span>
           </button>
 
-          <button 
+          <button
             className={`admin-nav-item ${activeTab === 'leave' ? 'active' : ''}`}
             onClick={() => { setActiveTab('leave'); setMobileMenuOpen(false); }}
           >
@@ -3176,7 +3251,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             <span>Leave Request</span>
           </button>
 
-          <button 
+          <button
             className={`admin-nav-item ${activeTab === 'notices' ? 'active' : ''}`}
             onClick={() => { setActiveTab('notices'); setMobileMenuOpen(false); }}
             style={{ position: 'relative' }}
@@ -3200,7 +3275,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             </span>
           </button>
 
-          <button 
+          <button
             className={`admin-nav-item ${activeTab === 'profile' ? 'active' : ''}`}
             onClick={() => { setActiveTab('profile'); setMobileMenuOpen(false); }}
           >
@@ -3243,7 +3318,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
         >
           <div className="admin-banner-content">
             <div className="admin-header-title-row">
-              <button 
+              <button
                 className="admin-mobile-toggle-btn"
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
                 title="Toggle Menu"
@@ -3252,13 +3327,13 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
               </button>
               <h1 className="admin-banner-title">
                 {activeTab === 'home' ? 'Home' :
-                 activeTab === 'mark-attendance' ? 'Mark Attendance' :
-                 activeTab === 'analytics' ? 'Attendance Analytics & Logs' :
-                 activeTab === 'report' ? 'Attendance Report' :
-                 activeTab === 'leave' ? 'Leave Applications' :
-                 activeTab === 'notices' ? 'Notice Board & Announcements' :
-                 activeTab === 'profile' ? 'My Student Profile' :
-                 activeTab === 'settings' ? 'Account & Security Settings' : 'Student Portal'}
+                  activeTab === 'mark-attendance' ? 'Mark Attendance' :
+                    activeTab === 'analytics' ? 'Attendance Analytics & Logs' :
+                      activeTab === 'report' ? 'Attendance Report' :
+                        activeTab === 'leave' ? 'Leave Applications' :
+                          activeTab === 'notices' ? 'Notice Board & Announcements' :
+                            activeTab === 'profile' ? 'My Student Profile' :
+                              activeTab === 'settings' ? 'Account & Security Settings' : 'Student Portal'}
               </h1>
             </div>
             <p className="admin-banner-subtitle">
@@ -3376,7 +3451,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
               </div>
             );
           })()}
-          
+
           {/* TAB 0: HOME - Auto-Generated Student Digital Pass */}
           {activeTab === 'home' && renderStudentIdCard()}
 
@@ -3403,7 +3478,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                     <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                       <Search size={14} style={{ position: 'absolute', left: '10px', color: '#475569' }} />
-                      <input 
+                      <input
                         type="text"
                         placeholder="Search date or OTP..."
                         value={historySearch}
@@ -3615,14 +3690,14 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
                     <select
                       value={leaveType}
                       onChange={(e) => setLeaveType(e.target.value)}
-                      style={{ 
-                        width: '100%', 
-                        maxWidth: '100%', 
-                        boxSizing: 'border-box', 
-                        padding: '10px 12px', 
-                        borderRadius: '8px', 
-                        border: '1px solid rgba(255,255,255,0.1)', 
-                        background: 'rgba(255,255,255,0.05)', 
+                      style={{
+                        width: '100%',
+                        maxWidth: '100%',
+                        boxSizing: 'border-box',
+                        padding: '10px 12px',
+                        borderRadius: '8px',
+                        border: '1px solid rgba(255,255,255,0.1)',
+                        background: 'rgba(255,255,255,0.05)',
                         color: '#fff',
                         fontSize: '0.88rem'
                       }}
@@ -4062,10 +4137,10 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <span style={{ color: '#1e293b', fontWeight: '600' }}>Student Email</span>
                         <strong style={{ color: '#0f172a', background: '#ffffff', padding: '4px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontWeight: '700' }}>
-                          {(user.email && user.email.includes('@')) 
-                            ? user.email 
-                            : (user.username && user.username.includes('@')) 
-                              ? user.username 
+                          {(user.email && user.email.includes('@'))
+                            ? user.email
+                            : (user.username && user.username.includes('@'))
+                              ? user.username
                               : `${(user.enrollment_no || 'student').toLowerCase()}@student.edu`}
                         </strong>
                       </div>
@@ -4148,16 +4223,16 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
         {/* SVG Curved Scoop Notch Background matching reference image 2 */}
         <svg className="student-dock-svg-bg" viewBox="0 0 375 70" preserveAspectRatio="none">
           {/* Main White Dock Body with Smooth Rounded Corners & Shoulders */}
-          <path 
-            d="M 0,26 C 0,16 8,10 20,10 L 130,10 C 142,10 149,14 155,22 C 161,30 172,45 187.5,45 C 203,45 214,30 220,22 C 226,14 233,10 245,10 L 355,10 C 367,10 375,16 375,26 L 375,70 L 0,70 Z" 
-            fill="#ffffff" 
+          <path
+            d="M 0,26 C 0,16 8,10 20,10 L 130,10 C 142,10 149,14 155,22 C 161,30 172,45 187.5,45 C 203,45 214,30 220,22 C 226,14 233,10 245,10 L 355,10 C 367,10 375,16 375,26 L 375,70 L 0,70 Z"
+            fill="#ffffff"
           />
           {/* Top Border Line with Rounded Curvature */}
-          <path 
-            d="M 0,26 C 0,16 8,10 20,10 L 130,10 C 142,10 149,14 155,22 C 161,30 172,45 187.5,45 C 203,45 214,30 220,22 C 226,14 233,10 245,10 L 355,10 C 367,10 375,16 375,26" 
-            fill="none" 
-            stroke="#e2e8f0" 
-            strokeWidth="1.2" 
+          <path
+            d="M 0,26 C 0,16 8,10 20,10 L 130,10 C 142,10 149,14 155,22 C 161,30 172,45 187.5,45 C 203,45 214,30 220,22 C 226,14 233,10 245,10 L 355,10 C 367,10 375,16 375,26"
+            fill="none"
+            stroke="#e2e8f0"
+            strokeWidth="1.2"
           />
         </svg>
 

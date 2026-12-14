@@ -7,6 +7,125 @@ const { supabase } = require('../db');
 const { authenticateJWT } = require('./auth');
 const { notifyChange } = require('../syncEmitter');
 
+const dataDir = path.join(__dirname, '../data');
+const studentExtraFieldsFilePath = path.join(dataDir, 'student_extra_fields.json');
+
+if (!fs.existsSync(dataDir)) {
+  fs.mkdirSync(dataDir, { recursive: true });
+}
+
+function normalizeStudentGender(val) {
+  const clean = String(val || '').trim();
+  if (!clean) return '';
+  const lower = clean.toLowerCase();
+  if (lower === 'm' || lower === 'male' || lower === 'boy') return 'Male';
+  if (lower === 'f' || lower === 'female' || lower === 'girl') return 'Female';
+  if (lower === 'o' || lower === 'other' || lower === 'others' || lower === 'non-binary' || lower === 'transgender') return 'Other';
+  return clean;
+}
+
+function normalizeStudentDob(val) {
+  const clean = String(val || '').trim();
+  if (!clean) return '';
+
+  // Already YYYY-MM-DD (or ISO timestamp starting with YYYY-MM-DD)
+  const isoMatch = clean.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/);
+  if (isoMatch) {
+    const [, y, m, d] = isoMatch;
+    return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+  }
+
+  // DD-MM-YYYY / DD/MM/YYYY / DD.MM.YYYY / M/D/YY
+  const dmyMatch = clean.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/);
+  if (dmyMatch) {
+    let [, p1, p2, y] = dmyMatch;
+    if (y.length === 2) {
+      const yy = Number(y);
+      y = String(yy > 30 ? 1900 + yy : 2000 + yy);
+    }
+    const n1 = Number(p1);
+    const n2 = Number(p2);
+    let day = n1;
+    let month = n2;
+    if (n2 > 12 && n1 <= 12) {
+      month = n1;
+      day = n2;
+    }
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${y}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
+
+  return clean;
+}
+
+function isMissingStudentExtraColumnError(error) {
+  if (!error) return false;
+  const msg = String(error.message || '');
+  return (
+    (error.code === 'PGRST204' || error.code === '42703') &&
+    (/\bgender\b/i.test(msg) || /\bdob\b/i.test(msg) || /\bemail\b/i.test(msg))
+  );
+}
+
+function getLocalStudentExtraMap() {
+  try {
+    if (fs.existsSync(studentExtraFieldsFilePath)) {
+      const parsed = JSON.parse(fs.readFileSync(studentExtraFieldsFilePath, 'utf8'));
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch (e) {}
+  return {};
+}
+
+function saveLocalStudentExtraMap(map) {
+  try {
+    fs.writeFileSync(studentExtraFieldsFilePath, JSON.stringify(map || {}, null, 2), 'utf8');
+  } catch (e) {}
+}
+
+async function fetchStudentExtraMap() {
+  const localMap = getLocalStudentExtraMap();
+  try {
+    const { data, error } = await supabase
+      .from('settings')
+      .select('value')
+      .eq('key', 'student_extra_profile_fields')
+      .maybeSingle();
+
+    if (!error && data && data.value) {
+      const remoteMap = JSON.parse(data.value);
+      if (remoteMap && typeof remoteMap === 'object') {
+        const merged = { ...localMap, ...remoteMap };
+        saveLocalStudentExtraMap(merged);
+        return merged;
+      }
+    }
+  } catch (e) {}
+  return localMap;
+}
+
+async function persistStudentExtraMap(map) {
+  saveLocalStudentExtraMap(map);
+  try {
+    await supabase
+      .from('settings')
+      .upsert({ key: 'student_extra_profile_fields', value: JSON.stringify(map || {}) }, { onConflict: 'key' });
+  } catch (e) {}
+}
+
+function attachExtraFieldsToStudent(student, extraMap = {}) {
+  if (!student) return student;
+  const enrollKey = student.enrollment_no ? String(student.enrollment_no).trim() : '';
+  const idKey = student.id !== undefined && student.id !== null ? `id:${String(student.id)}` : '';
+  const extra = (enrollKey && extraMap[enrollKey]) || (idKey && extraMap[idKey]) || {};
+  return {
+    ...student,
+    gender: normalizeStudentGender(student.gender || extra.gender || ''),
+    dob: normalizeStudentDob(student.dob || extra.dob || '')
+  };
+}
+
 /**
  * Permanently purge all traces of student(s) from database and local storage:
  * - attendance table (by student_id and enrollment_no)
@@ -149,6 +268,27 @@ async function purgeStudentRecords(studentIdList) {
     throw stuErr;
   }
 
+  if (enrollments.length > 0 || targetIds.length > 0) {
+    try {
+      const extraMap = await fetchStudentExtraMap();
+      let mapChanged = false;
+      enrollments.forEach(enr => {
+        if (extraMap[enr]) {
+          delete extraMap[enr];
+          mapChanged = true;
+        }
+      });
+      targetIds.forEach(id => {
+        const key = `id:${String(id)}`;
+        if (extraMap[key]) {
+          delete extraMap[key];
+          mapChanged = true;
+        }
+      });
+      if (mapChanged) await persistStudentExtraMap(extraMap);
+    } catch (e) {}
+  }
+
   // 7. Realtime broadcast sync
   try {
     notifyChange('DATA_CHANGED', { entity: 'students', action: 'delete' });
@@ -207,11 +347,21 @@ router.get('/', authenticateJWT, async (req, res) => {
     let from = 0;
     const step = 1000;
     let hasMore = true;
+    let hasNativeExtraCols = true;
 
     while (hasMore) {
-      const { data: chunk, error } = await supabase.from('students')
-        .select('id, enrollment_no, roll_no, division, name, email, course, semester, mobile, username, plain_password, device_id, locked_until')
+      let { data: chunk, error } = await supabase.from('students')
+        .select('id, enrollment_no, roll_no, division, gender, dob, name, email, course, semester, mobile, username, plain_password, device_id, locked_until')
         .range(from, from + step - 1);
+
+      if (error && isMissingStudentExtraColumnError(error)) {
+        hasNativeExtraCols = false;
+        const retry = await supabase.from('students')
+          .select('id, enrollment_no, roll_no, division, name, email, course, semester, mobile, username, plain_password, device_id, locked_until')
+          .range(from, from + step - 1);
+        chunk = retry.data;
+        error = retry.error;
+      }
 
       if (error) throw error;
 
@@ -224,7 +374,42 @@ router.get('/', authenticateJWT, async (req, res) => {
       }
     }
 
-    const safeStudents = (allStudents || []).map(({ password, ...rest }) => rest);
+    const extraMap = await fetchStudentExtraMap();
+    if (hasNativeExtraCols && allStudents.length > 0) {
+      const rowsToBackfill = [];
+      for (const row of allStudents) {
+        const enrollKey = row.enrollment_no ? String(row.enrollment_no).trim() : '';
+        const idKey = row.id !== undefined && row.id !== null ? `id:${String(row.id)}` : '';
+        const mapped = (enrollKey && extraMap[enrollKey]) || (idKey && extraMap[idKey]) || null;
+        if (!mapped) continue;
+
+        const patch = {};
+        if (
+          Object.prototype.hasOwnProperty.call(row, 'gender') &&
+          !String(row.gender || '').trim() &&
+          String(mapped.gender || '').trim()
+        ) {
+          patch.gender = normalizeStudentGender(mapped.gender);
+        }
+        if (
+          Object.prototype.hasOwnProperty.call(row, 'dob') &&
+          !String(row.dob || '').trim() &&
+          String(mapped.dob || '').trim()
+        ) {
+          patch.dob = normalizeStudentDob(mapped.dob);
+        }
+        if (Object.keys(patch).length > 0) {
+          rowsToBackfill.push({ id: row.id, patch });
+        }
+      }
+      if (rowsToBackfill.length > 0) {
+        Promise.all(
+          rowsToBackfill.map(({ id, patch }) => supabase.from('students').update(patch).eq('id', id))
+        ).catch(() => {});
+      }
+    }
+
+    const safeStudents = (allStudents || []).map(({ password, ...rest }) => attachExtraFieldsToStudent(rest, extraMap));
     safeStudents.sort((a, b) => {
       const semA = parseInt(a.semester, 10) || 0;
       const semB = parseInt(b.semester, 10) || 0;
@@ -250,7 +435,7 @@ router.get('/', authenticateJWT, async (req, res) => {
 
 // POST add new student
 router.post('/', authenticateJWT, requireAdmin, async (req, res) => {
-  const { enrollment_no, roll_no, division, name, email, course, semester, mobile, password: customPassword } = req.body;
+  const { enrollment_no, roll_no, division, gender, dob, name, email, course, semester, mobile, password: customPassword } = req.body;
 
   if (!enrollment_no || !name || !email || !course || !semester || !mobile) {
     return res.status(400).json({ error: 'Enrollment Number, Student Name, Email ID, Course, Semester, and Mobile are required' });
@@ -274,6 +459,8 @@ router.post('/', authenticateJWT, requireAdmin, async (req, res) => {
   const cleanSem = String(semester).trim();
   const cleanDiv = division ? String(division).trim().toUpperCase() : '';
   const cleanRoll = roll_no ? String(roll_no).trim() : '';
+  const cleanGender = normalizeStudentGender(gender);
+  const cleanDob = normalizeStudentDob(dob);
 
   if (customPassword && customPassword.trim() !== '') {
     const passCheck = validateStrongPassword(customPassword);
@@ -356,6 +543,8 @@ router.post('/', authenticateJWT, requireAdmin, async (req, res) => {
     };
     if (cleanRoll) newStudentObj.roll_no = cleanRoll;
     if (cleanDiv) newStudentObj.division = cleanDiv;
+    if (cleanGender) newStudentObj.gender = cleanGender;
+    if (cleanDob) newStudentObj.dob = cleanDob;
 
     // Pre-insert cleanup for cleanEnroll to guarantee fresh zero-data student start
     if (cleanEnroll) {
@@ -367,22 +556,45 @@ router.post('/', authenticateJWT, requireAdmin, async (req, res) => {
 
     let { data: result, error } = await supabase.from('students').insert([newStudentObj]).select().single();
 
-    if (error && (error.message?.includes('email') || error.code === '42703')) {
-      console.warn('Supabase students table missing email column, retrying insert without email:', error.message);
-      delete newStudentObj.email;
-      const retry = await supabase.from('students').insert([newStudentObj]).select().single();
-      result = retry.data;
-      error = retry.error;
+    if (error && isMissingStudentExtraColumnError(error)) {
+      console.warn('Supabase students table missing optional column, retrying insert:', error.message);
+      const retryObj = { ...newStudentObj };
+      if (/email/i.test(String(error.message || ''))) delete retryObj.email;
+      delete retryObj.gender;
+      delete retryObj.dob;
+      const retry = await supabase.from('students').insert([retryObj]).select().single();
+      if (retry.error && (retry.error.message?.includes('email') || retry.error.code === '42703')) {
+        delete retryObj.email;
+        const retry2 = await supabase.from('students').insert([retryObj]).select().single();
+        result = retry2.data;
+        error = retry2.error;
+      } else {
+        result = retry.data;
+        error = retry.error;
+      }
     }
 
     if (error) throw error;
+
+    if (cleanGender || cleanDob) {
+      const extraMap = await fetchStudentExtraMap();
+      const extraEntry = { gender: cleanGender, dob: cleanDob };
+      extraMap[cleanEnroll] = extraEntry;
+      if (result?.id !== undefined && result?.id !== null) {
+        extraMap[`id:${String(result.id)}`] = extraEntry;
+      }
+      await persistStudentExtraMap(extraMap);
+    }
 
     const returnedStudent = {
       id: result.id,
       enrollment_no: cleanEnroll,
       roll_no: result.roll_no || (cleanRoll || null),
       division: result.division || (cleanDiv || null),
+      gender: result.gender || cleanGender || '',
+      dob: result.dob || cleanDob || '',
       name: String(name).trim(),
+      email: cleanEmail,
       course: String(course).trim(),
       semester: cleanSem,
       mobile: cleanMobile,
@@ -409,7 +621,7 @@ router.post('/', authenticateJWT, requireAdmin, async (req, res) => {
 // PUT edit student
 router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
   const { id } = req.params;
-  const { roll_no, division, name, email, course, semester, mobile, resetPassword, password } = req.body;
+  const { roll_no, division, gender, dob, name, email, course, semester, mobile, resetPassword, password } = req.body;
 
   if (!name || !course || !semester || !mobile) {
     return res.status(400).json({ error: 'Name, Course, Semester, and Mobile are required' });
@@ -428,6 +640,8 @@ router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
   const cleanSem = String(semester).trim();
   const cleanDiv = division ? String(division).trim().toUpperCase() : '';
   const cleanRoll = roll_no ? String(roll_no).trim() : '';
+  const cleanGender = gender !== undefined ? normalizeStudentGender(gender) : undefined;
+  const cleanDob = dob !== undefined ? normalizeStudentDob(dob) : undefined;
 
   try {
     const { data: student } = await supabase.from('students').select('*').eq('id', id).maybeSingle();
@@ -499,6 +713,12 @@ router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
     if (student.hasOwnProperty('division') || cleanDiv !== '') {
       updateObj.division = cleanDiv !== '' ? cleanDiv : null;
     }
+    if (cleanGender !== undefined && (student.hasOwnProperty('gender') || cleanGender !== '')) {
+      updateObj.gender = cleanGender !== '' ? cleanGender : null;
+    }
+    if (cleanDob !== undefined && (student.hasOwnProperty('dob') || cleanDob !== '')) {
+      updateObj.dob = cleanDob !== '' ? cleanDob : null;
+    }
     let newPassword = null;
 
     if (password && password.trim() !== '') {
@@ -517,14 +737,39 @@ router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
 
     let { error } = await supabase.from('students').update(updateObj).eq('id', id);
 
-    if (error && (error.message?.includes('email') || error.code === '42703')) {
-      console.warn('Supabase students table missing email column, retrying update without email:', error.message);
-      delete updateObj.email;
-      const retry = await supabase.from('students').update(updateObj).eq('id', id);
-      error = retry.error;
+    if (error && isMissingStudentExtraColumnError(error)) {
+      console.warn('Supabase students table missing optional column, retrying update:', error.message);
+      const retryObj = { ...updateObj };
+      if (/email/i.test(String(error.message || ''))) delete retryObj.email;
+      delete retryObj.gender;
+      delete retryObj.dob;
+      const retry = await supabase.from('students').update(retryObj).eq('id', id);
+      if (retry.error && (retry.error.message?.includes('email') || retry.error.code === '42703')) {
+        delete retryObj.email;
+        const retry2 = await supabase.from('students').update(retryObj).eq('id', id);
+        error = retry2.error;
+      } else {
+        error = retry.error;
+      }
     }
 
     if (error) throw error;
+
+    const extraMap = await fetchStudentExtraMap();
+    const existingExtra = extraMap[student.enrollment_no] || extraMap[`id:${String(student.id)}`] || {};
+    const finalGender = cleanGender !== undefined ? cleanGender : normalizeStudentGender(student.gender || existingExtra.gender || '');
+    const finalDob = cleanDob !== undefined ? cleanDob : normalizeStudentDob(student.dob || existingExtra.dob || '');
+    if (cleanGender !== undefined || cleanDob !== undefined) {
+      if (finalGender || finalDob) {
+        const entry = { gender: finalGender, dob: finalDob };
+        if (student.enrollment_no) extraMap[student.enrollment_no] = entry;
+        extraMap[`id:${String(student.id)}`] = entry;
+      } else {
+        if (student.enrollment_no) delete extraMap[student.enrollment_no];
+        delete extraMap[`id:${String(student.id)}`];
+      }
+      await persistStudentExtraMap(extraMap);
+    }
 
     res.json({
       message: 'Student updated successfully',
@@ -533,6 +778,8 @@ router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
         enrollment_no: student.enrollment_no,
         roll_no: updateObj.roll_no !== undefined ? updateObj.roll_no : student.roll_no,
         division: updateObj.division !== undefined ? updateObj.division : student.division,
+        gender: finalGender,
+        dob: finalDob,
         name: updateObj.name,
         email: updateObj.email !== undefined ? updateObj.email : student.email,
         course: updateObj.course,
@@ -741,6 +988,8 @@ router.post('/import', authenticateJWT, requireAdmin, async (req, res) => {
 
       const cleanDiv = rawDiv ? String(rawDiv).trim().toUpperCase() : '';
       const cleanRoll = rawRoll ? String(rawRoll).trim() : '';
+      const cleanGender = normalizeStudentGender(student.gender);
+      const cleanDob = normalizeStudentDob(student.dob);
 
       // Check 1: In-file duplicate Enrollment No
       if (fileEnrollMap.has(cleanEnroll)) {
@@ -831,6 +1080,8 @@ router.post('/import', authenticateJWT, requireAdmin, async (req, res) => {
       if (cleanEmail) importObj.email = cleanEmail;
       if (cleanRoll) importObj.roll_no = cleanRoll;
       if (cleanDiv) importObj.division = cleanDiv;
+      if (cleanGender) importObj.gender = cleanGender;
+      if (cleanDob) importObj.dob = cleanDob;
 
       validRows.push(importObj);
     }
@@ -844,17 +1095,32 @@ router.post('/import', authenticateJWT, requireAdmin, async (req, res) => {
       });
     }
 
-    // High performance chunked insertion
+    // High performance chunked insertion (ensure uniform keys per chunk if optional columns differ)
     const chunkSize = 500;
     let successCount = 0;
     for (let c = 0; c < validRows.length; c += chunkSize) {
       const chunk = validRows.slice(c, c + chunkSize);
-      let { error: insertErr } = await supabase.from('students').insert(chunk);
+      const allKeys = Array.from(new Set(chunk.flatMap(r => Object.keys(r))));
+      const normalizedChunk = chunk.map(row => {
+        const uniform = {};
+        allKeys.forEach(k => {
+          uniform[k] = row[k] !== undefined ? row[k] : null;
+        });
+        return uniform;
+      });
 
-      if (insertErr && (insertErr.message?.includes('email') || insertErr.code === '42703')) {
-        const sanitizedChunk = chunk.map(({ email, ...rest }) => rest);
+      let { error: insertErr } = await supabase.from('students').insert(normalizedChunk);
+
+      if (insertErr && isMissingStudentExtraColumnError(insertErr)) {
+        const sanitizedChunk = normalizedChunk.map(({ gender, dob, ...rest }) => rest);
         const retry = await supabase.from('students').insert(sanitizedChunk);
-        insertErr = retry.error;
+        if (retry.error && (retry.error.message?.includes('email') || retry.error.code === '42703')) {
+          const sanitizedChunk2 = sanitizedChunk.map(({ email, ...rest }) => rest);
+          const retry2 = await supabase.from('students').insert(sanitizedChunk2);
+          insertErr = retry2.error;
+        } else {
+          insertErr = retry.error;
+        }
       }
 
       if (insertErr) {
@@ -862,6 +1128,19 @@ router.post('/import', authenticateJWT, requireAdmin, async (req, res) => {
         throw insertErr;
       }
       successCount += chunk.length;
+    }
+
+    // Persist any gender / dob values to fallback store after DB insert succeeds
+    const rowsWithExtra = validRows.filter(r => r.gender || r.dob);
+    if (rowsWithExtra.length > 0) {
+      const extraMap = await fetchStudentExtraMap();
+      rowsWithExtra.forEach(r => {
+        extraMap[r.enrollment_no] = {
+          gender: r.gender || '',
+          dob: r.dob || ''
+        };
+      });
+      await persistStudentExtraMap(extraMap);
     }
 
     res.json({
