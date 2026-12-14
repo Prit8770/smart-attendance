@@ -1415,7 +1415,7 @@ select option {
     font-size: 1.15rem !important;
   }
 
-  h2 {
+  h2:not(.student-id-card-fullname) {
     font-size: 1.05rem !important;
   }
 

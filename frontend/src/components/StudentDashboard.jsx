@@ -1731,7 +1731,8 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
       WebkitBackfaceVisibility: 'hidden',
       display: 'flex',
       flexDirection: 'column',
-      userSelect: 'none'
+      userSelect: 'none',
+      fontFamily: "'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif"
     };
 
     const renderCardHeaderAndBg = (interactive = true) => (
@@ -1771,7 +1772,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
         >
           <span
             style={{
-              fontFamily: 'monospace, var(--font-display)',
+              fontFamily: "ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
               fontSize: '0.96rem',
               fontWeight: '800',
               letterSpacing: '0.07em',
@@ -1967,7 +1968,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             style={{
               margin: '10px 0 0 0',
               width: '100%',
-              fontFamily: 'var(--font-display)',
+              fontFamily: "'Outfit', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif",
               fontSize: englishName.length > 26 ? '0.88rem' : englishName.length > 18 ? '0.95rem' : '1.02rem',
               fontWeight: '800',
               color: '#0f172a',
@@ -2097,6 +2098,12 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
         useCORS: true,
         logging: false,
         onclone: (clonedDoc) => {
+          if (clonedDoc.documentElement) {
+            clonedDoc.documentElement.style.fontSize = '16px';
+          }
+          if (clonedDoc.body) {
+            clonedDoc.body.style.fontFamily = "'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif";
+          }
           const staging = clonedDoc.querySelector('.student-id-pdf-export-staging');
           if (staging) {
             staging.style.position = 'fixed';
