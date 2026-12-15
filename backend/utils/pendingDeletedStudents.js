@@ -1,0 +1,102 @@
+const fs = require('fs');
+const path = require('path');
+const { supabase } = require('../db');
+
+const dataDir = path.join(__dirname, '../data');
+const pendingDeletedFilePath = path.join(dataDir, 'pending_deleted_students.json');
+const SETTINGS_KEY = 'pending_deleted_students';
+
+if (!fs.existsSync(dataDir)) {
+  fs.mkdirSync(dataDir, { recursive: true });
+}
+
+let memoryCache = null;
+
+function readLocalMap() {
+  try {
+    if (fs.existsSync(pendingDeletedFilePath)) {
+      const parsed = JSON.parse(fs.readFileSync(pendingDeletedFilePath, 'utf8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed;
+      }
+    }
+  } catch (e) {}
+  return {};
+}
+
+function writeLocalMap(map) {
+  try {
+    fs.writeFileSync(pendingDeletedFilePath, JSON.stringify(map || {}, null, 2), 'utf8');
+  } catch (e) {}
+}
+
+/**
+ * Load pending-deleted students map ({ [studentId]: { id, enrollment_no, semester, deleted_at } }).
+ * Students deleted mid-semester stay soft-deleted until semester promotion permanently purges them.
+ */
+async function getPendingDeletedStudentsMap() {
+  const localMap = memoryCache || readLocalMap();
+  try {
+    const { data, error } = await supabase
+      .from('settings')
+      .select('value')
+      .eq('key', SETTINGS_KEY)
+      .maybeSingle();
+
+    if (!error && data && data.value) {
+      const remoteMap = JSON.parse(data.value);
+      if (remoteMap && typeof remoteMap === 'object' && !Array.isArray(remoteMap)) {
+        memoryCache = remoteMap;
+        writeLocalMap(remoteMap);
+        return remoteMap;
+      }
+    }
+  } catch (e) {}
+  memoryCache = localMap;
+  return localMap;
+}
+
+async function savePendingDeletedStudentsMap(map) {
+  const cleanMap = map && typeof map === 'object' && !Array.isArray(map) ? map : {};
+  memoryCache = cleanMap;
+  writeLocalMap(cleanMap);
+  try {
+    await supabase
+      .from('settings')
+      .upsert({ key: SETTINGS_KEY, value: JSON.stringify(cleanMap) }, { onConflict: 'key' });
+  } catch (e) {}
+  return cleanMap;
+}
+
+async function getPendingDeletedIdSet() {
+  const map = await getPendingDeletedStudentsMap();
+  return new Set(Object.keys(map).map(k => String(k)));
+}
+
+async function markStudentsPendingDelete(studentsList) {
+  const map = { ...(await getPendingDeletedStudentsMap()) };
+  const nowIso = new Date().toISOString();
+  (studentsList || []).forEach(stu => {
+    if (!stu || stu.id === undefined || stu.id === null) return;
+    const key = String(stu.id);
+    map[key] = {
+      id: stu.id,
+      enrollment_no: stu.enrollment_no || null,
+      semester: stu.semester || null,
+      deleted_at: nowIso
+    };
+  });
+  await savePendingDeletedStudentsMap(map);
+  return map;
+}
+
+async function clearAllPendingDeletedStudents() {
+  await savePendingDeletedStudentsMap({});
+}
+
+module.exports = {
+  getPendingDeletedStudentsMap,
+  getPendingDeletedIdSet,
+  markStudentsPendingDelete,
+  clearAllPendingDeletedStudents
+};

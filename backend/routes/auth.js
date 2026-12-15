@@ -6,6 +6,7 @@ const { supabase } = require('../db');
 const fs = require('fs');
 const path = require('path');
 const { notifyChange } = require('../syncEmitter');
+const { getPendingDeletedIdSet } = require('../utils/pendingDeletedStudents');
 
 const overrideFile = path.join(__dirname, '../admin_profile_override.json');
 const getAdminOverride = () => {
@@ -239,6 +240,10 @@ router.post('/login', async (req, res) => {
     }
 
     if (student) {
+      const pendingDeletedIds = await getPendingDeletedIdSet();
+      if (pendingDeletedIds.has(String(student.id))) {
+        return res.status(403).json({ error: 'Your student account has been deactivated by Admin.' });
+      }
       let isMatch = false;
       const cleanInputPassword = String(password).trim();
       const cleanStudentMobile = student.mobile ? String(student.mobile).trim() : '';
@@ -316,7 +321,7 @@ router.post('/login', async (req, res) => {
             .neq('id', student.id)
             .maybeSingle();
 
-          if (existingDeviceOwner) {
+          if (existingDeviceOwner && !pendingDeletedIds.has(String(existingDeviceOwner.id))) {
             return res.status(403).json({
               error: `This device is already locked to another student account (${existingDeviceOwner.name} - ${existingDeviceOwner.enrollment_no}). Only 1 student account per device is allowed. Please contact Admin to reset device binding.`
             });
@@ -469,6 +474,10 @@ router.post('/student/login', async (req, res) => {
     const { data: student, error } = await supabase.from('students').select('*').eq('username', username).maybeSingle();
     if (error || !student) {
       return res.status(401).json({ error: 'Invalid username or password' });
+    }
+    const pendingDeletedIds = await getPendingDeletedIdSet();
+    if (pendingDeletedIds.has(String(student.id))) {
+      return res.status(403).json({ error: 'Your student account has been deactivated by Admin.' });
     }
 
 
@@ -734,8 +743,9 @@ router.post('/change-password', authenticateJWT, async (req, res) => {
 
     } else if (req.user.role === 'student') {
       const { data: student } = await supabase.from('students').select('*').eq('id', req.user.id).maybeSingle();
-      if (!student) {
-        return res.status(404).json({ error: 'Student account not found' });
+      const pendingDeletedIds = await getPendingDeletedIdSet();
+      if (!student || pendingDeletedIds.has(String(student.id))) {
+        return res.status(403).json({ error: 'Student account is no longer active' });
       }
 
       const isMatch = bcrypt.compareSync(currentPassword, student.password);
@@ -1107,7 +1117,8 @@ router.get('/me', authenticateJWT, async (req, res) => {
       }
     } else if (req.user.role === 'student') {
       const { data: student } = await supabase.from('students').select('*').eq('id', req.user.id).maybeSingle();
-      if (student) {
+      const pendingDeletedIds = await getPendingDeletedIdSet();
+      if (student && !pendingDeletedIds.has(String(student.id))) {
         const resolvedStudentName = resolveStudentFullName(student);
         return res.json({
           user: {

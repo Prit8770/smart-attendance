@@ -81,9 +81,16 @@ export default function SemesterAttendanceMatrix({
     return Array.from(semSet).sort((a, b) => Number(a) - Number(b));
   }, [availableSemesters, studentsList]);
 
+  const allSemestersKey = allSemestersList.join(',');
+
   // Semester State
   const [selectedSem, setSelectedSem] = useState(() => {
-    if (semNumber && semNumber !== 'ALL') return String(semNumber);
+    if (semNumber && semNumber !== 'ALL') {
+      const s = String(semNumber);
+      if (!isFacultyContext || allSemestersList.length === 0 || allSemestersList.includes(s)) {
+        return s;
+      }
+    }
     if (isFacultyContext && allSemestersList && allSemestersList.length > 0) {
       return allSemestersList[0];
     }
@@ -93,16 +100,35 @@ export default function SemesterAttendanceMatrix({
     return semNumber ? String(semNumber) : 'ALL';
   });
 
-  // Keep selectedSem synced if parent prop semNumber changes or if selectedSem is ALL in faculty context
+  const prevSemPropRef = useRef(semNumber);
+
+  // Sync selectedSem only when semNumber prop genuinely changes or current selectedSem is invalid for available semesters
   useEffect(() => {
-    if (semNumber && semNumber !== 'ALL') {
-      setSelectedSem(String(semNumber));
-    } else if (isFacultyContext && (selectedSem === 'ALL' || !selectedSem)) {
-      if (allSemestersList && allSemestersList.length > 0) {
-        setSelectedSem(allSemestersList[0]);
+    const semPropChanged = prevSemPropRef.current !== semNumber;
+    if (semPropChanged) {
+      prevSemPropRef.current = semNumber;
+      if (semNumber && semNumber !== 'ALL') {
+        const nextSem = String(semNumber);
+        if (!isFacultyContext || allSemestersList.length === 0 || allSemestersList.includes(nextSem)) {
+          setSelectedSem(nextSem);
+          return;
+        }
       }
     }
-  }, [semNumber, isFacultyContext, allSemestersList]);
+
+    if (allSemestersList.length === 1 && selectedSem !== allSemestersList[0]) {
+      setSelectedSem(allSemestersList[0]);
+      return;
+    }
+
+    if (isFacultyContext && allSemestersList.length > 0) {
+      if (!selectedSem || selectedSem === 'ALL' || !allSemestersList.includes(String(selectedSem))) {
+        setSelectedSem(allSemestersList[0]);
+      }
+    } else if (allSemestersList.length > 0 && selectedSem !== 'ALL' && !allSemestersList.includes(String(selectedSem))) {
+      setSelectedSem('ALL');
+    }
+  }, [semNumber, isFacultyContext, allSemestersKey, selectedSem]);
 
   // Matrix Data & Loading State
   const [matrixData, setMatrixData] = useState(null);
@@ -125,8 +151,10 @@ export default function SemesterAttendanceMatrix({
   const [matrixSemPageIndex, setMatrixSemPageIndex] = useState(0);
   const [selectedCellInfo, setSelectedCellInfo] = useState(null);
 
-  // In-memory cache for instant < 0.1s semester switching
+  // In-memory cache & request cancellation refs for stable semester switching
   const matrixCacheRef = useRef({});
+  const fetchSeqRef = useRef(0);
+  const abortControllerRef = useRef(null);
 
   // Client-side instant compiler
   const compileLocalMatrix = (sem) => {
@@ -193,32 +221,87 @@ export default function SemesterAttendanceMatrix({
       }
     });
 
+    const parseLogTimeSeconds = (timeVal, fallbackIso) => {
+      if (timeVal) {
+        const m = String(timeVal).trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?$/i);
+        if (m) {
+          let h = parseInt(m[1], 10);
+          const min = parseInt(m[2], 10);
+          const sec = m[3] ? parseInt(m[3], 10) : 0;
+          const meridiem = m[4] ? m[4].toUpperCase() : '';
+          if (meridiem === 'PM' && h < 12) h += 12;
+          if (meridiem === 'AM' && h === 12) h = 0;
+          if (h >= 0 && h <= 23 && min >= 0 && min <= 59 && sec >= 0 && sec <= 59) {
+            return h * 3600 + min * 60 + sec;
+          }
+        }
+      }
+      if (fallbackIso) {
+        const d = new Date(fallbackIso);
+        if (!isNaN(d.getTime())) {
+          return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+        }
+      }
+      return null;
+    };
+
+    const formatManualTimeLabel = (dateStr, timeVal, createdIso) => {
+      if (timeVal) {
+        try {
+          if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(String(timeVal).trim()) && dateStr) {
+            const parts = String(timeVal).trim().split(':');
+            const d = new Date(`${dateStr}T${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}:${(parts[2] || '00').padStart(2, '0')}`);
+            if (!isNaN(d.getTime())) {
+              return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            }
+          }
+        } catch {}
+        return String(timeVal).trim();
+      }
+      if (createdIso) {
+        try {
+          return new Date(createdIso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        } catch {}
+      }
+      return 'Session';
+    };
+
+    const unlinkedManualEntries = [];
+
     semLogs.forEach(l => {
       const lDate = getLocalDateStr(l.date || l.timestamp || l.created_at);
       const lSem = String(l.semester || '').replace(/\D/g, '');
       if (isAll || lSem === targetSemClean) {
         const sub = cleanSubjectTitle(l.subject || 'Subject');
-        const formattedTime = l.time || (l.created_at ? new Date(l.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Session');
-        const sessDiv = (l.division && String(l.division).toUpperCase() !== 'ALL') ? String(l.division).toUpperCase() : 'ALL';
-        const colKey = l.qr_session_id ? `qr_${l.qr_session_id}` : (l.otp_id ? `otp_${l.otp_id}` : `manual_${lDate}_${sub.toLowerCase().replace(/\s+/g, '_')}_${(l.time || 'class').replace(/:/g, '')}_${l.id}`);
-
         const isQrOrOtp = Boolean(l.qr_session_id || l.otp_id);
+
+        if (!isQrOrOtp) {
+          unlinkedManualEntries.push({
+            l,
+            lDate,
+            sub,
+            cleanSubLower: sub.toLowerCase(),
+            timeSeconds: parseLogTimeSeconds(l.time, l.created_at)
+          });
+          return;
+        }
+
+        const formattedTime = formatManualTimeLabel(lDate, l.time, l.created_at);
+        const colKey = l.qr_session_id ? `qr_${l.qr_session_id}` : `otp_${l.otp_id}`;
 
         if (!sessionMap.has(colKey)) {
           // If this log belongs to a QR or OTP session created by another faculty, do NOT create a new column
-          if (isQrOrOtp) {
-            let matchesKnownSession = false;
-            for (const sess of sessionMap.values()) {
-              if (sess.sessionIds && (
-                (l.qr_session_id && (sess.sessionIds.has(l.qr_session_id) || sess.sessionIds.has(Number(l.qr_session_id)))) ||
-                (l.otp_id && (sess.sessionIds.has(l.otp_id) || sess.sessionIds.has(Number(l.otp_id))))
-              )) {
-                matchesKnownSession = true;
-                break;
-              }
+          let matchesKnownSession = false;
+          for (const sess of sessionMap.values()) {
+            if (sess.sessionIds && (
+              (l.qr_session_id && (sess.sessionIds.has(l.qr_session_id) || sess.sessionIds.has(Number(l.qr_session_id)))) ||
+              (l.otp_id && (sess.sessionIds.has(l.otp_id) || sess.sessionIds.has(Number(l.otp_id))))
+            )) {
+              matchesKnownSession = true;
+              break;
             }
-            if (!matchesKnownSession && qrSessionHistory && qrSessionHistory.length > 0) return;
           }
+          if (!matchesKnownSession && qrSessionHistory && qrSessionHistory.length > 0) return;
 
           const sIds = new Set([l.qr_session_id, l.otp_id, l.id].filter(Boolean));
           if (l.qr_session_id) sIds.add(Number(l.qr_session_id));
@@ -231,7 +314,7 @@ export default function SemesterAttendanceMatrix({
             subject: sub,
             faculty_name: l.faculty_name || 'Faculty',
             time: formattedTime,
-            type: l.qr_session_id ? 'QR' : (l.otp_id ? 'OTP' : 'Manual'),
+            type: l.qr_session_id ? 'QR' : 'OTP',
             division: l.division || 'ALL'
           });
         } else {
@@ -241,6 +324,88 @@ export default function SemesterAttendanceMatrix({
             if (!isNaN(Number(sId))) sessionMap.get(colKey).sessionIds.add(Number(sId));
           }
         }
+      }
+    });
+
+    // Group unlinked manual logs belonging to the same session into ONE column
+    unlinkedManualEntries.sort((a, b) => {
+      const dCmp = String(a.lDate).localeCompare(String(b.lDate));
+      if (dCmp !== 0) return dCmp;
+      const tA = a.timeSeconds !== null ? a.timeSeconds : Number.MAX_SAFE_INTEGER;
+      const tB = b.timeSeconds !== null ? b.timeSeconds : Number.MAX_SAFE_INTEGER;
+      if (tA !== tB) return tA - tB;
+      return (Number(a.l.id) || 0) - (Number(b.l.id) || 0);
+    });
+
+    const SESSION_MERGE_WINDOW_SEC = 45 * 60;
+    const manualGroups = [];
+    let manualGroupCounter = 1;
+
+    unlinkedManualEntries.forEach(({ l, lDate, sub, cleanSubLower, timeSeconds }) => {
+      const stKey = String(l.student_id || l.enrollment_no || l.id);
+      const stDiv = String(l.division || 'A').trim().toUpperCase();
+
+      // 1. Attach to existing QR/OTP session on same date/subject/division within session window if possible
+      let attached = null;
+      for (const sess of sessionMap.values()) {
+        if (sess.type === 'Manual') continue;
+        if (sess.date !== lDate) continue;
+        if (cleanSubjectTitle(sess.subject).toLowerCase() !== cleanSubLower) continue;
+        const sDiv = String(sess.division || 'ALL').trim().toUpperCase();
+        if (sDiv !== 'ALL' && sDiv !== '' && sDiv !== stDiv) continue;
+        const sessTimeSec = parseLogTimeSeconds(sess.time, sess.created_at);
+        if (sessTimeSec !== null && timeSeconds !== null && Math.abs(timeSeconds - sessTimeSec) > SESSION_MERGE_WINDOW_SEC) continue;
+        attached = sess;
+        break;
+      }
+
+      if (attached && l.id) {
+        attached.sessionIds.add(l.id);
+        if (!isNaN(Number(l.id))) attached.sessionIds.add(Number(l.id));
+        attached.sessionIds.add(`log_${l.id}`);
+        return;
+      }
+
+      // 2. Otherwise merge into active manual session column for same date & subject within session window
+      let grp = manualGroups.find(g => {
+        if (g.date !== lDate || g.cleanSubLower !== cleanSubLower) return false;
+        if (g.studentKeys.has(stKey)) return false;
+        if (g.lastTimeSeconds !== null && timeSeconds !== null && Math.abs(timeSeconds - g.lastTimeSeconds) > SESSION_MERGE_WINDOW_SEC) return false;
+        return true;
+      });
+
+      if (!grp) {
+        const colKey = `manual_${lDate}_${sub.toLowerCase().replace(/\s+/g, '_')}_g${manualGroupCounter++}`;
+        const sessObj = {
+          columnKey: colKey,
+          sessionIds: new Set(),
+          date: lDate,
+          created_at: l.created_at || (l.date && l.time ? `${l.date}T${l.time}` : null),
+          subject: sub,
+          faculty_name: l.faculty_name || 'Faculty',
+          time: formatManualTimeLabel(lDate, l.time, l.created_at),
+          type: 'Manual',
+          division: l.division || 'ALL'
+        };
+        sessionMap.set(colKey, sessObj);
+        grp = {
+          date: lDate,
+          cleanSubLower,
+          lastTimeSeconds: timeSeconds,
+          studentKeys: new Set(),
+          sessObj
+        };
+        manualGroups.push(grp);
+      }
+
+      if (l.id) {
+        grp.sessObj.sessionIds.add(l.id);
+        if (!isNaN(Number(l.id))) grp.sessObj.sessionIds.add(Number(l.id));
+        grp.sessObj.sessionIds.add(`log_${l.id}`);
+      }
+      grp.studentKeys.add(stKey);
+      if (timeSeconds !== null) {
+        grp.lastTimeSeconds = grp.lastTimeSeconds !== null ? Math.max(grp.lastTimeSeconds, timeSeconds) : timeSeconds;
       }
     });
 
@@ -344,7 +509,7 @@ export default function SemesterAttendanceMatrix({
     };
   };
 
-  // Fetch Semester Matrix Data with instant 0.1s render
+  // Fetch Semester Matrix Data with sequence guard & request cancellation
   const fetchSemesterMatrix = async (targetSemNumber) => {
     const sem = (!targetSemNumber || targetSemNumber === 'ALL') ? 'ALL' : targetSemNumber;
     const cacheKey = `${sem}_${matrixDateMode}_${matrixMonth}_${matrixStartDate}_${matrixEndDate}_${matrixSingleDate}_${matrixDivFilter}_${matrixSubjectFilter}`;
@@ -357,12 +522,35 @@ export default function SemesterAttendanceMatrix({
       // 2. Instant optimistic render via local compilation (0.1s time to interactive!)
       const instantCompiled = compileLocalMatrix(sem);
       if (instantCompiled) {
-        setMatrixData(instantCompiled);
+        setMatrixData(prev => {
+          // Preserve already-populated matrix columns rather than flashing an empty local snapshot while loading
+          if (
+            prev &&
+            String(prev.semester) === String(sem) &&
+            (prev.columns?.length || 0) > 0 &&
+            (instantCompiled.columns?.length || 0) === 0
+          ) {
+            return prev;
+          }
+          return instantCompiled;
+        });
         setMatrixLoading(false);
       } else {
-        setMatrixLoading(true);
+        setMatrixLoading(prevLoading => (matrixData ? prevLoading : true));
       }
     }
+
+    if (!token) {
+      setMatrixLoading(false);
+      return;
+    }
+
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const reqSeq = ++fetchSeqRef.current;
 
     try {
       let query = `?semester=${sem}&mode=faculty`;
@@ -382,18 +570,30 @@ export default function SemesterAttendanceMatrix({
       }
 
       const res = await fetch(`/api/attendance/semester-matrix${query}`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal
       });
+
+      if (reqSeq !== fetchSeqRef.current) return;
 
       if (res.ok) {
         const data = await res.json();
+        if (reqSeq !== fetchSeqRef.current) return;
         matrixCacheRef.current[cacheKey] = data;
         setMatrixData(data);
+      } else if (!matrixCacheRef.current[cacheKey]) {
+        fallbackCompileMatrix(sem);
       }
     } catch (err) {
+      if (err?.name === 'AbortError') return;
       console.error('Error fetching semester matrix:', err);
+      if (reqSeq === fetchSeqRef.current && !matrixCacheRef.current[cacheKey]) {
+        fallbackCompileMatrix(sem);
+      }
     } finally {
-      setMatrixLoading(false);
+      if (reqSeq === fetchSeqRef.current) {
+        setMatrixLoading(false);
+      }
     }
   };
 
@@ -403,19 +603,52 @@ export default function SemesterAttendanceMatrix({
     if (data) setMatrixData(data);
   };
 
-  // Re-fetch when semester or filter selections change
+  const [matrixRefreshTick, setMatrixRefreshTick] = useState(0);
+
+  // Re-fetch when semester, filter selections, auth token, or external data change trigger
   useEffect(() => {
     fetchSemesterMatrix(selectedSem);
-  }, [selectedSem, matrixDateMode, matrixMonth, matrixStartDate, matrixEndDate, matrixSingleDate, matrixDivFilter, matrixSubjectFilter]);
+  }, [selectedSem, matrixDateMode, matrixMonth, matrixStartDate, matrixEndDate, matrixSingleDate, matrixDivFilter, matrixSubjectFilter, token, matrixRefreshTick]);
 
-  // Auto-sync selectedSem if allSemestersList updates
+  // Invalidate local matrix cache on student deletion, semester promotion, or attendance sync events
   useEffect(() => {
-    if (allSemestersList.length === 1 && selectedSem !== allSemestersList[0]) {
-      setSelectedSem(allSemestersList[0]);
-    } else if (allSemestersList.length > 0 && selectedSem !== 'ALL' && !allSemestersList.includes(String(selectedSem))) {
-      setSelectedSem(allSemestersList.length === 1 ? allSemestersList[0] : 'ALL');
+    const handleSyncReset = (evt) => {
+      const payload = evt?.detail || evt?.data || evt;
+      matrixCacheRef.current = {};
+      if (payload?.action === 'promote') {
+        setMatrixData(null);
+      }
+      setMatrixRefreshTick(t => t + 1);
+    };
+
+    window.addEventListener('app_data_changed', handleSyncReset);
+    window.addEventListener('matrix_sync_reset', handleSyncReset);
+    let bc = null;
+    if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+      try {
+        bc = new BroadcastChannel('attendance_system_sync');
+        bc.onmessage = (msg) => {
+          if (msg?.data?.type === 'DATA_CHANGED') {
+            handleSyncReset(msg.data);
+          }
+        };
+      } catch (e) {}
     }
-  }, [allSemestersList, selectedSem]);
+
+    return () => {
+      window.removeEventListener('app_data_changed', handleSyncReset);
+      window.removeEventListener('matrix_sync_reset', handleSyncReset);
+      if (bc) try { bc.close(); } catch (e) {}
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+    };
+  }, []);
 
   // Dynamic list of available subjects for subject filter dropdown
   const availableFilterSubjects = useMemo(() => {
@@ -453,12 +686,13 @@ export default function SemesterAttendanceMatrix({
     return Array.from(subSet).sort();
   }, [assignedSubjects, selectedSem, matrixData?.columns, matrixData?.uniqueSubjects]);
 
-  // Reset subject filter if current value is invalid
+  // Reset subject filter if current value is invalid once matrix data has finished loading
   useEffect(() => {
+    if (matrixLoading || !matrixData) return;
     if (matrixSubjectFilter !== 'ALL' && !availableFilterSubjects.includes(matrixSubjectFilter)) {
       setMatrixSubjectFilter('ALL');
     }
-  }, [availableFilterSubjects, matrixSubjectFilter]);
+  }, [availableFilterSubjects, matrixSubjectFilter, matrixLoading, matrixData]);
 
   // Filtered Matrix Data based on selected subject filter
   const displayMatrixData = useMemo(() => {

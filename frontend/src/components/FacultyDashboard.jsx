@@ -701,6 +701,8 @@ export default function FacultyDashboard({
           const incomingKeys = new Set(safeIncoming.map(getLogKey));
 
           const retainedPrev = safePrev.filter(pl => {
+            if (!String(pl.id || '').startsWith('temp_')) return false;
+            if (pl.date && qDate && pl.date !== qDate) return false;
             const isPendingUnmark = (pendingUnmarksRef.current || []).some(pu => {
               const matchStudent = (pl.student_id && String(pl.student_id) === String(pu.student_id)) ||
                 (pl.enrollment_no && pu.enrollment_no && String(pl.enrollment_no).trim().toLowerCase() === String(pu.enrollment_no).trim().toLowerCase());
@@ -1042,9 +1044,35 @@ export default function FacultyDashboard({
   // Instant Cross-Panel BroadcastChannel, Server-Sent Events (SSE) & Custom Event Sync
   useEffect(() => {
     let refreshTimer = null;
-    const debouncedRefreshAll = () => {
+    const clearPromoteLocalCaches = () => {
+      setManualSessionFolder(null);
+      setManualTodayLogs([]);
+      setFacultySessionsToday([]);
+      setLiveLogs([]);
+      setDateLogs([]);
+      setReportData([]);
+      try {
+        sessionStorage.removeItem('cached_faculty_livelogs');
+        sessionStorage.removeItem('cached_faculty_sessions');
+        sessionStorage.removeItem('cached_faculty_students');
+        sessionStorage.removeItem('cached_faculty_stats');
+        localStorage.removeItem('cached_faculty_stats');
+        Object.keys(localStorage).forEach(k => {
+          if (k.startsWith('qr_target_') || k.startsWith('otp_target_')) {
+            localStorage.removeItem(k);
+          }
+        });
+      } catch (e) {}
+    };
+
+    const debouncedRefreshAll = (eventOrPayload) => {
+      const payload = eventOrPayload?.detail || eventOrPayload;
+      if (payload?.action === 'promote') {
+        clearPromoteLocalCaches();
+      }
       if (refreshTimer) clearTimeout(refreshTimer);
       refreshTimer = setTimeout(() => {
+        fetchStudents();
         fetchStats();
         fetchLiveLogs();
         fetchTodaySessions(manualDateRef.current);
@@ -1066,7 +1094,7 @@ export default function FacultyDashboard({
         bc = new BroadcastChannel('attendance_system_sync');
         bc.onmessage = (msg) => {
           if (msg && msg.data && (msg.data.type === 'DATA_CHANGED' || msg.data.type === 'FACULTY_CHANGED')) {
-            debouncedRefreshAll();
+            debouncedRefreshAll(msg.data);
           }
         };
       } catch (e) {}
@@ -1081,7 +1109,8 @@ export default function FacultyDashboard({
           try {
             const data = JSON.parse(e.data);
             if (data && (data.type === 'DATA_CHANGED' || data.type === 'FACULTY_CHANGED')) {
-              debouncedRefreshAll();
+              try { window.dispatchEvent(new CustomEvent('matrix_sync_reset', { detail: data })); } catch (err2) {}
+              debouncedRefreshAll(data);
             }
           } catch (err) {}
         };
@@ -1265,7 +1294,7 @@ export default function FacultyDashboard({
   })();
 
   // Extract unique semester numbers assigned to this faculty member directly from assigned subjects
-  const assignedSemesters = (() => {
+  const assignedSemestersKey = (() => {
     const semSet = new Set();
     (allFacultySubjects || []).forEach(s => {
       if (s) {
@@ -1306,8 +1335,12 @@ export default function FacultyDashboard({
       semSet.add('1');
     }
 
-    return Array.from(semSet).sort((a, b) => Number(a) - Number(b));
+    return Array.from(semSet).sort((a, b) => Number(a) - Number(b)).join(',');
   })();
+
+  const assignedSemesters = React.useMemo(() => {
+    return assignedSemestersKey ? assignedSemestersKey.split(',') : [];
+  }, [assignedSemestersKey]);
 
   // Synchronized faculty assigned semesters
   const facultyAssignedSemesters = assignedSemesters;
@@ -5484,7 +5517,22 @@ export default function FacultyDashboard({
                   </div>
 
                   {(() => {
-                    const safeSessions = Array.isArray(facultySessionsToday) ? facultySessionsToday : [];
+                    const combinedLogsForGrid = [...(Array.isArray(liveLogs) ? liveLogs : []), ...(Array.isArray(manualTodayLogs) ? manualTodayLogs : [])];
+                    const safeSessions = (Array.isArray(facultySessionsToday) ? facultySessionsToday : []).filter(sess => {
+                      const targetSemNum = String(sess.semester || '').replace(/\D/g, '');
+                      if (targetSemNum && (studentsList || []).length > 0) {
+                        const semHasAnyStudents = (studentsList || []).some(s => String(s.semester || '').replace(/\D/g, '') === targetSemNum);
+                        if (!semHasAnyStudents) {
+                          const hasAnyPresent = combinedLogsForGrid.some(l =>
+                            l.status === 'Success' &&
+                            ((sess.qr_session_id && String(l.qr_session_id) === String(sess.qr_session_id)) ||
+                             (sess.otp_id && String(l.otp_id) === String(sess.otp_id)))
+                          );
+                          if (!hasAnyPresent) return false;
+                        }
+                      }
+                      return true;
+                    });
                     if (safeSessions.length === 0) {
                       return (
                         <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-muted)' }}>
@@ -5511,17 +5559,17 @@ export default function FacultyDashboard({
                           const targetSemNum = String(sess.semester || '').replace(/\D/g, '');
                           let targetStudents = (studentsList || []).filter(s => {
                             const sSemNum = String(s.semester || '').replace(/\D/g, '');
-                            if (targetSemNum && sSemNum && sSemNum !== targetSemNum) return false;
+                            if (targetSemNum && sSemNum !== targetSemNum) return false;
                             return isDivMatch(s.division, sess.division);
                           });
-                          if (targetStudents.length === 0 && (studentsList || []).length > 0) {
+                          if (targetStudents.length === 0 && !targetSemNum && (studentsList || []).length > 0) {
                             targetStudents = (studentsList || []).filter(s => isDivMatch(s.division, sess.division));
                             if (targetStudents.length === 0) {
                               targetStudents = (studentsList || []);
                             }
                           }
 
-                          const combinedLogs = [...(Array.isArray(liveLogs) ? liveLogs : []), ...(Array.isArray(manualTodayLogs) ? manualTodayLogs : [])];
+                          const combinedLogs = combinedLogsForGrid;
                           const matchingPresentStudentIds = new Set();
                           combinedLogs.forEach(l => {
                             if (l.status !== 'Success') return;
@@ -5626,10 +5674,10 @@ export default function FacultyDashboard({
                 const targetSemNum = String(selectedSess.semester || '').replace(/\D/g, '');
                 let targetStudents = (studentsList || []).filter(s => {
                   const sSemNum = String(s.semester || '').replace(/\D/g, '');
-                  if (targetSemNum && sSemNum && sSemNum !== targetSemNum) return false;
+                  if (targetSemNum && sSemNum !== targetSemNum) return false;
                   return isDivMatch(s.division, selectedSess.division);
                 });
-                if (targetStudents.length === 0 && (studentsList || []).length > 0) {
+                if (targetStudents.length === 0 && !targetSemNum && (studentsList || []).length > 0) {
                   targetStudents = (studentsList || []).filter(s => isDivMatch(s.division, selectedSess.division));
                   if (targetStudents.length === 0) {
                     targetStudents = (studentsList || []);

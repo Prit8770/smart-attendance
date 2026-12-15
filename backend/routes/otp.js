@@ -98,7 +98,7 @@ router.get('/today', authenticateJWT, requireAdmin, async (req, res) => {
       try { localMeta = JSON.parse(fs.readFileSync(sessionMetaPath, 'utf8')) || {}; } catch(e) {}
     }
 
-    const formattedOtps = (otps || []).map(o => {
+    const rawOtps = (otps || []).map(o => {
       const meta = localMeta[`otp_${o.id}`] || {};
       return {
         ...o,
@@ -107,6 +107,30 @@ router.get('/today', authenticateJWT, requireAdmin, async (req, res) => {
         semester: o.semester || meta.semester || null
       };
     });
+
+    let activeSemNums = new Set();
+    if (rawOtps.length > 0) {
+      try {
+        const { data: stuSems } = await supabase.from('students').select('semester');
+        (stuSems || []).forEach(st => {
+          const num = String(st.semester || '').replace(/\D/g, '').trim();
+          if (num) activeSemNums.add(num);
+        });
+      } catch (e) {}
+    }
+
+    const formattedOtps = [];
+    for (const o of rawOtps) {
+      const semNum = String(o.semester || '').replace(/\D/g, '').trim();
+      if (activeSemNums.size > 0 && semNum && !activeSemNums.has(semNum)) {
+        const { count: attCnt } = await supabase.from('attendance')
+          .select('*', { count: 'exact', head: true })
+          .eq('otp_id', o.id)
+          .eq('status', 'Success');
+        if (!attCnt || attCnt === 0) continue;
+      }
+      formattedOtps.push(o);
+    }
 
     const count = formattedOtps.length;
     const remaining = Math.max(0, 5 - count);

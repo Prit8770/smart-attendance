@@ -6,9 +6,16 @@ const path = require('path');
 const { supabase } = require('../db');
 const { authenticateJWT } = require('./auth');
 const { notifyChange } = require('../syncEmitter');
+const attendanceRouter = require('./attendance');
+const {
+  getPendingDeletedIdSet,
+  markStudentsPendingDelete,
+  clearAllPendingDeletedStudents
+} = require('../utils/pendingDeletedStudents');
 
 const dataDir = path.join(__dirname, '../data');
 const studentExtraFieldsFilePath = path.join(dataDir, 'student_extra_fields.json');
+const sessionMetaFilePath = path.join(dataDir, 'session_meta.json');
 
 if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
@@ -297,6 +304,69 @@ async function purgeStudentRecords(studentIdList) {
   } catch (e) {}
 }
 
+/**
+ * Soft-delete student(s) mid-semester: hides them from active student lists & blocks login,
+ * while preserving their student row & attendance records for the current semester until promotion.
+ */
+async function softDeleteStudentsForCurrentSemester(studentIdList) {
+  if (!studentIdList || !Array.isArray(studentIdList) || studentIdList.length === 0) return;
+
+  const idSet = new Set();
+  studentIdList.forEach(id => {
+    if (id !== null && id !== undefined && String(id).trim() !== '') {
+      idSet.add(id);
+      idSet.add(String(id));
+      if (!isNaN(Number(id))) idSet.add(Number(id));
+    }
+  });
+  const targetIds = Array.from(idSet);
+  if (targetIds.length === 0) return;
+
+  const { data: targetStudents, error: fetchErr } = await supabase
+    .from('students')
+    .select('id, enrollment_no, semester')
+    .in('id', targetIds);
+  if (fetchErr) throw fetchErr;
+
+  if (targetStudents && targetStudents.length > 0) {
+    await markStudentsPendingDelete(targetStudents);
+    try {
+      await supabase
+        .from('students')
+        .update({ device_id: null, locked_until: null })
+        .in('id', targetStudents.map(s => s.id));
+    } catch (e) {}
+  }
+
+  try {
+    if (typeof attendanceRouter.invalidateMatrixCache === 'function') {
+      attendanceRouter.invalidateMatrixCache();
+    }
+    notifyChange('DATA_CHANGED', { entity: 'students', action: 'delete' });
+  } catch (e) {}
+}
+
+/**
+ * Reliably clear all rows from a Supabase table (checks errors and falls back to chunked ID deletion).
+ */
+async function clearAllRowsFromTable(tableName) {
+  const { error: bulkErr } = await supabase.from(tableName).delete().not('id', 'is', null);
+  if (bulkErr) {
+    console.warn(`Bulk delete warning on ${tableName}:`, bulkErr.message);
+  }
+  for (let pass = 0; pass < 50; pass++) {
+    const { data: remaining, error: checkErr } = await supabase.from(tableName).select('id').limit(500);
+    if (checkErr || !remaining || remaining.length === 0) break;
+    const remIds = remaining.map(r => r.id).filter(id => id !== null && id !== undefined);
+    if (remIds.length === 0) break;
+    const { error: delErr } = await supabase.from(tableName).delete().in('id', remIds);
+    if (delErr) {
+      console.warn(`Chunk delete warning on ${tableName}:`, delErr.message);
+      break;
+    }
+  }
+}
+
 // Helper to generate a strong password meeting policy (min 8 chars, 1 uppercase, 1 digit, 1 special character)
 function generatePassword() {
   const uppers = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -374,10 +444,15 @@ router.get('/', authenticateJWT, async (req, res) => {
       }
     }
 
+    const pendingDeletedIds = await getPendingDeletedIdSet();
+    const visibleStudents = req.query.includeDeleted === 'true'
+      ? (allStudents || [])
+      : (allStudents || []).filter(s => !pendingDeletedIds.has(String(s.id)));
+
     const extraMap = await fetchStudentExtraMap();
-    if (hasNativeExtraCols && allStudents.length > 0) {
+    if (hasNativeExtraCols && visibleStudents.length > 0) {
       const rowsToBackfill = [];
-      for (const row of allStudents) {
+      for (const row of visibleStudents) {
         const enrollKey = row.enrollment_no ? String(row.enrollment_no).trim() : '';
         const idKey = row.id !== undefined && row.id !== null ? `id:${String(row.id)}` : '';
         const mapped = (enrollKey && extraMap[enrollKey]) || (idKey && extraMap[idKey]) || null;
@@ -409,7 +484,7 @@ router.get('/', authenticateJWT, async (req, res) => {
       }
     }
 
-    const safeStudents = (allStudents || []).map(({ password, ...rest }) => attachExtraFieldsToStudent(rest, extraMap));
+    const safeStudents = visibleStudents.map(({ password, ...rest }) => attachExtraFieldsToStudent(rest, extraMap));
     safeStudents.sort((a, b) => {
       const semA = parseInt(a.semester, 10) || 0;
       const semB = parseInt(b.semester, 10) || 0;
@@ -472,6 +547,8 @@ router.post('/', authenticateJWT, requireAdmin, async (req, res) => {
   const hashedPassword = await bcrypt.hash(rawPassword, 10);
 
   try {
+    const pendingDeletedIds = await getPendingDeletedIdSet();
+
     // 1. Check if enrollment number already exists
     const { data: existingEnroll } = await supabase.from('students')
       .select('id, name, enrollment_no')
@@ -479,6 +556,9 @@ router.post('/', authenticateJWT, requireAdmin, async (req, res) => {
       .maybeSingle();
 
     if (existingEnroll) {
+      if (pendingDeletedIds.has(String(existingEnroll.id))) {
+        return res.status(400).json({ error: `Enrollment Number '${cleanEnroll}' belongs to a deleted student whose current-semester attendance record is preserved until next semester promotion.` });
+      }
       return res.status(400).json({ error: `Student with Enrollment Number '${cleanEnroll}' already exists (${existingEnroll.name}).` });
     }
 
@@ -516,10 +596,11 @@ router.post('/', authenticateJWT, requireAdmin, async (req, res) => {
       }
 
       const { data: existingRolls } = await rollQuery;
-      if (existingRolls && existingRolls.length > 0) {
+      const activeExistingRolls = (existingRolls || []).filter(s => !pendingDeletedIds.has(String(s.id)));
+      if (activeExistingRolls.length > 0) {
         const match = cleanDiv 
-          ? existingRolls.find(s => (s.division || '').trim().toUpperCase() === cleanDiv)
-          : existingRolls.find(s => !(s.division || '').trim());
+          ? activeExistingRolls.find(s => (s.division || '').trim().toUpperCase() === cleanDiv)
+          : activeExistingRolls.find(s => !(s.division || '').trim());
 
         if (match) {
           const divLabel = cleanDiv ? `Division ${cleanDiv}` : 'General Division';
@@ -675,6 +756,7 @@ router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
 
     // 3. Check if Roll Number already exists in the SAME semester and SAME division for another student
     if (cleanRoll && cleanSem) {
+      const pendingDeletedIds = await getPendingDeletedIdSet();
       let rollQuery = supabase.from('students')
         .select('id, name, enrollment_no, roll_no, semester, division')
         .eq('semester', cleanSem)
@@ -686,10 +768,11 @@ router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
       }
 
       const { data: existingRolls } = await rollQuery;
-      if (existingRolls && existingRolls.length > 0) {
+      const activeExistingRolls = (existingRolls || []).filter(s => !pendingDeletedIds.has(String(s.id)));
+      if (activeExistingRolls.length > 0) {
         const match = cleanDiv 
-          ? existingRolls.find(s => (s.division || '').trim().toUpperCase() === cleanDiv)
-          : existingRolls.find(s => !(s.division || '').trim());
+          ? activeExistingRolls.find(s => (s.division || '').trim().toUpperCase() === cleanDiv)
+          : activeExistingRolls.find(s => !(s.division || '').trim());
 
         if (match) {
           const divLabel = cleanDiv ? `Division ${cleanDiv}` : 'General Division';
@@ -909,6 +992,7 @@ router.post('/import', authenticateJWT, requireAdmin, async (req, res) => {
       }
     }
 
+    const pendingDeletedIds = await getPendingDeletedIdSet();
     const dbEnrollMap = new Map();
     const dbMobileMap = new Map();
     const dbEmailMap = new Map();
@@ -918,7 +1002,7 @@ router.post('/import', authenticateJWT, requireAdmin, async (req, res) => {
       if (s.enrollment_no) dbEnrollMap.set(String(s.enrollment_no).trim(), s);
       if (s.mobile) dbMobileMap.set(String(s.mobile).trim(), s);
       if (s.email && String(s.email).trim()) dbEmailMap.set(String(s.email).trim().toLowerCase(), s);
-      if (s.roll_no && s.semester) {
+      if (s.roll_no && s.semester && !pendingDeletedIds.has(String(s.id))) {
         const key = `${String(s.semester).trim()}__${String(s.division || '').trim().toUpperCase()}__${String(s.roll_no).trim()}`;
         dbRollMap.set(key, s);
       }
@@ -1153,7 +1237,7 @@ router.post('/import', authenticateJWT, requireAdmin, async (req, res) => {
   }
 });
 
-// POST bulk delete students (Sequential FK-Safe Permanent Purge)
+// POST bulk delete students (Soft-delete mid-semester; permanently purged on semester promotion)
 router.post('/bulk-delete', authenticateJWT, requireAdmin, async (req, res) => {
   const { studentIds } = req.body;
 
@@ -1170,36 +1254,43 @@ router.post('/bulk-delete', authenticateJWT, requireAdmin, async (req, res) => {
     });
     const allIds = Array.from(idSet);
 
-    // Process in batches of 500
     const chunkSize = 500;
     for (let i = 0; i < allIds.length; i += chunkSize) {
       const chunkIds = allIds.slice(i, i + chunkSize);
-      await purgeStudentRecords(chunkIds);
+      await softDeleteStudentsForCurrentSemester(chunkIds);
     }
 
-    res.json({ success: true, message: `Successfully deleted ${studentIds.length} student(s).` });
+    res.json({
+      success: true,
+      message: `Successfully deleted ${studentIds.length} student(s). Current semester attendance records will remain until semester promotion.`
+    });
   } catch (err) {
     console.error('Bulk delete error:', err);
     res.status(500).json({ error: err.message || 'Failed to delete selected students.' });
   }
 });
 
-// DELETE single student (Permanent FK-Safe Purge)
+// DELETE single student (Soft-delete mid-semester; permanently purged on semester promotion)
 router.delete('/:id', authenticateJWT, requireAdmin, async (req, res) => {
   const { id } = req.params;
 
   try {
-    await purgeStudentRecords([id]);
-    res.json({ success: true, message: 'Student deleted successfully' });
+    await softDeleteStudentsForCurrentSemester([id]);
+    res.json({
+      success: true,
+      message: 'Student removed. Current semester attendance record will remain until semester promotion.'
+    });
   } catch (err) {
     console.error('Error deleting student:', err);
     res.status(500).json({ error: err.message || 'Failed to delete student' });
   }
 });
 
-// POST promote all students to next semester (Sem 1..7 -> +1, Sem 8 -> Delete)
+// POST promote all students to next semester (Sem 1..7 -> +1, Sem 8 -> Delete, Purge pending deleted students & clear old semester logs/sessions)
 router.post('/promote', authenticateJWT, requireAdmin, async (req, res) => {
   try {
+    const pendingDeletedIds = await getPendingDeletedIdSet();
+
     let allStudents = [];
     let from = 0;
     const step = 1000;
@@ -1220,29 +1311,45 @@ router.post('/promote', authenticateJWT, requireAdmin, async (req, res) => {
       }
     }
 
-    if (!allStudents || allStudents.length === 0) {
+    const activeStudents = (allStudents || []).filter(s => !pendingDeletedIds.has(String(s.id)));
+    const pendingDeleteList = Array.from(new Set([
+      ...Array.from(pendingDeletedIds),
+      ...(allStudents || []).filter(s => pendingDeletedIds.has(String(s.id))).map(s => s.id)
+    ]));
+
+    if (activeStudents.length === 0 && pendingDeleteList.length === 0) {
       return res.status(400).json({ error: 'No student accounts found to promote.' });
     }
 
     const sem8StudentIds = [];
-    const sem8Enrollments = [];
-    const promoMap = {}; // semNum -> array of student IDs
+    const promoMap = {};
 
-    allStudents.forEach(s => {
+    activeStudents.forEach(s => {
       const semNum = parseInt(String(s.semester || '').replace(/\D/g, ''), 10);
       if (semNum >= 8) {
         sem8StudentIds.push(s.id);
-        if (s.enrollment_no) sem8Enrollments.push(s.enrollment_no);
       } else if (!isNaN(semNum) && semNum >= 1 && semNum < 8) {
         if (!promoMap[semNum]) promoMap[semNum] = [];
         promoMap[semNum].push(s.id);
       }
     });
 
+    let deletedMidSemCount = 0;
     let graduatedCount = 0;
     let promotedCount = 0;
 
-    // Delete Sem 8 students and all associated records permanently
+    // 1. Permanently purge all students deleted during the previous semester
+    if (pendingDeleteList.length > 0) {
+      const chunkSize = 500;
+      for (let i = 0; i < pendingDeleteList.length; i += chunkSize) {
+        const chunkIds = pendingDeleteList.slice(i, i + chunkSize);
+        await purgeStudentRecords(chunkIds);
+      }
+      deletedMidSemCount = pendingDeleteList.length;
+    }
+    await clearAllPendingDeletedStudents();
+
+    // 2. Delete Sem 8 students and all associated records permanently
     if (sem8StudentIds.length > 0) {
       const chunkSize = 500;
       for (let i = 0; i < sem8StudentIds.length; i += chunkSize) {
@@ -1252,7 +1359,7 @@ router.post('/promote', authenticateJWT, requireAdmin, async (req, res) => {
       graduatedCount = sem8StudentIds.length;
     }
 
-    // Promote Sem 7 to 8, 6 to 7, ... 1 to 2 (descending order to avoid overlap)
+    // 3. Promote active Sem 7 to 8, 6 to 7, ... 1 to 2 (descending order to avoid overlap)
     for (let sem = 7; sem >= 1; sem--) {
       const idsToPromote = promoMap[sem];
       if (idsToPromote && idsToPromote.length > 0) {
@@ -1266,20 +1373,40 @@ router.post('/promote', authenticateJWT, requireAdmin, async (req, res) => {
       }
     }
 
-    // Completely clear all old QR sessions, OTP codes, and live attendance logs on promotion so session trackers restart 100% fresh for the new term
+    // 4. Completely clear all old attendance logs, QR sessions, OTP codes, session metadata, and matrix cache
     try {
-      await supabase.from('attendance').delete().not('id', 'is', null);
-      await supabase.from('qr_sessions').delete().not('id', 'is', null);
-      await supabase.from('otp').delete().not('id', 'is', null);
+      try {
+        await supabase.from('attendance').update({ qr_session_id: null, otp_id: null }).not('id', 'is', null);
+      } catch (e) {}
+      await clearAllRowsFromTable('attendance');
+      await clearAllRowsFromTable('qr_sessions');
+      await clearAllRowsFromTable('otp');
     } catch (cleanErr) {
       console.warn('Warning clearing old sessions on promotion:', cleanErr.message);
     }
+
+    try {
+      fs.writeFileSync(sessionMetaFilePath, JSON.stringify({}, null, 2), 'utf8');
+    } catch (e) {}
+
+    try {
+      if (typeof attendanceRouter.invalidateMatrixCache === 'function') {
+        attendanceRouter.invalidateMatrixCache();
+      }
+      notifyChange('DATA_CHANGED', { entity: 'all', action: 'promote' });
+    } catch (e) {}
+
+    const parts = [`Successfully promoted ${promotedCount} student(s) to the next semester.`];
+    if (graduatedCount > 0) parts.push(`${graduatedCount} Semester 8 student(s) graduated & removed.`);
+    if (deletedMidSemCount > 0) parts.push(`${deletedMidSemCount} archived deleted student record(s) permanently cleared.`);
+    parts.push('All old semester attendance logs and session folders cleared.');
 
     res.json({
       success: true,
       promotedCount,
       graduatedCount,
-      message: `Successfully promoted ${promotedCount} student(s) to the next semester! ${graduatedCount > 0 ? `${graduatedCount} Semester 8 student(s) graduated & removed.` : ''}`
+      deletedMidSemCount,
+      message: parts.join(' ')
     });
   } catch (err) {
     console.error('Promotion error:', err);

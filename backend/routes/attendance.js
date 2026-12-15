@@ -5,6 +5,7 @@ const path = require('path');
 const { supabase } = require('../db');
 const { authenticateJWT } = require('./auth');
 const { notifyChange } = require('../syncEmitter');
+const { getPendingDeletedIdSet } = require('../utils/pendingDeletedStudents');
 
 // Middleware to restrict to admins or faculty
 const requireAdmin = (req, res, next) => {
@@ -84,6 +85,11 @@ router.get('/check-session', authenticateJWT, async (req, res) => {
   const nowMs = Date.now();
 
   try {
+    const pendingDeletedIds = await getPendingDeletedIdSet();
+    if (pendingDeletedIds.has(String(req.user.id))) {
+      return res.status(403).json({ error: 'Student account is no longer active.' });
+    }
+
     // Fetch exact student details directly from DB to avoid missing JWT claims
     let studentSem = req.user.semester ? parseInt(req.user.semester, 10) : null;
     let studentDiv = req.user.division ? String(req.user.division).trim().toUpperCase() : '';
@@ -198,6 +204,11 @@ router.post('/submit', authenticateJWT, async (req, res) => {
   }
 
   try {
+    const pendingDeletedIds = await getPendingDeletedIdSet();
+    if (pendingDeletedIds.has(String(req.user.id))) {
+      return res.status(403).json({ error: 'Your student account has been deactivated by Admin.' });
+    }
+
     const now = new Date();
     const nowMs = now.getTime();
 
@@ -1086,19 +1097,21 @@ router.get('/stats', authenticateJWT, requireAdmin, async (req, res) => {
       resLatestOtp,
       resQrCount,
       resLatestQr,
-      resDailyLimit
+      resDailyLimit,
+      pendingDeletedIds
     ] = await Promise.all([
-      supabase.from('students').select('*', { count: 'exact', head: true }),
+      supabase.from('students').select('id'),
       supabase.from('faculty').select('*', { count: 'exact', head: true }),
       supabase.from('attendance').select('student_id, qr_session:qr_session_id(created_by_faculty_id), otp:otp_id(generated_by)').eq('date', today).eq('status', 'Success'),
       otpsQuery,
       latestOtpQuery.maybeSingle(),
       qrCountQuery,
       latestQrQuery.maybeSingle(),
-      supabase.from('settings').select('value').eq('key', 'qr_daily_limit').maybeSingle()
+      supabase.from('settings').select('value').eq('key', 'qr_daily_limit').maybeSingle(),
+      getPendingDeletedIdSet()
     ]);
 
-    const totalStudents = resStudents.count || 0;
+    const totalStudents = (resStudents.data || []).filter(s => !pendingDeletedIds.has(String(s.id))).length;
     const totalFaculty = resFaculty.count || 0;
     const presentRows = resPresent.data || [];
     const otpsGenerated = resOtpsGenerated.count || 0;
@@ -1897,11 +1910,8 @@ router.get('/semester-matrix', authenticateJWT, requireAdmin, async (req, res) =
     let qrQuery = supabase.from('qr_sessions').select('id, created_at, created_by_faculty_id, semester, division, subject, date');
     let otpQuery = supabase.from('otp').select('id, generated_time, generated_by, semester, division, subject, date');
 
-    const semInt = parseInt(semNum, 10);
-    if (!isAllSem && !isNaN(semInt)) {
-      qrQuery = qrQuery.eq('semester', semInt);
-      otpQuery = otpQuery.eq('semester', semInt);
-    }
+    // Note: Filter semester flexibly in JS (using session row or localMeta) instead of strict SQL .eq('semester', semInt)
+    // so text formats like 'Sem 2' / 'Semester 2' or null values resolved via localMeta are never dropped.
 
     const isFacultyMode = mode === 'faculty' || req.query.view === 'faculty' || ((req.user.role === 'faculty' || req.user.isFacultyUser || req.user.hasFacultyAccess) && mode !== 'admin' && all !== 'true');
     const isAdminView = (mode === 'admin' || all === 'true') && mode !== 'faculty' && req.query.view !== 'faculty';
@@ -1997,15 +2007,61 @@ router.get('/semester-matrix', authenticateJWT, requireAdmin, async (req, res) =
       return s || String(sub).trim() || 'Lecture';
     };
 
+    const parseTimeSeconds = (timeVal, fallbackIso) => {
+      if (timeVal) {
+        const m = String(timeVal).trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?$/i);
+        if (m) {
+          let h = parseInt(m[1], 10);
+          const min = parseInt(m[2], 10);
+          const sec = m[3] ? parseInt(m[3], 10) : 0;
+          const meridiem = m[4] ? m[4].toUpperCase() : '';
+          if (meridiem === 'PM' && h < 12) h += 12;
+          if (meridiem === 'AM' && h === 12) h = 0;
+          if (h >= 0 && h <= 23 && min >= 0 && min <= 59 && sec >= 0 && sec <= 59) {
+            return h * 3600 + min * 60 + sec;
+          }
+        }
+      }
+      if (fallbackIso) {
+        const d = new Date(fallbackIso);
+        if (!isNaN(d.getTime())) {
+          return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+        }
+      }
+      return null;
+    };
+
+    const formatManualDisplayTime = (dateStr, timeVal) => {
+      if (timeVal) {
+        try {
+          if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(String(timeVal).trim()) && dateStr) {
+            const parts = String(timeVal).trim().split(':');
+            const hh = parts[0].padStart(2, '0');
+            const mm = parts[1].padStart(2, '0');
+            const ss = (parts[2] || '00').padStart(2, '0');
+            const d = new Date(`${dateStr}T${hh}:${mm}:${ss}`);
+            if (!isNaN(d.getTime())) {
+              return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            }
+          }
+        } catch(e) {}
+        return String(timeVal).trim();
+      }
+      return 'Class';
+    };
+
     // 3. Identify and collect all sessions conducted for this semester (grouped by Date, Subject, Division & TimeSlot)
     const sessionMap = new Map();
 
     // Collect matching QR sessions
     (qrSessions || []).forEach(q => {
-      const qSem = q.semester ? String(q.semester).replace(/\D/g, '').trim() : '';
+      const qMeta = localMeta[`qr_${q.id}`] || {};
+      const rawQSem = q.semester ?? qMeta.semester ?? '';
+      const qSem = rawQSem ? String(rawQSem).replace(/\D/g, '').trim() : '';
+      const qDiv = q.division || qMeta.division || 'ALL';
       if (isAllSem || !qSem || qSem === semNum) {
-        if (division && division !== 'ALL' && q.division && String(q.division).toUpperCase() !== 'ALL') {
-          if (String(q.division).toUpperCase() !== String(division).toUpperCase()) return;
+        if (division && division !== 'ALL' && qDiv && String(qDiv).toUpperCase() !== 'ALL') {
+          if (String(qDiv).toUpperCase() !== String(division).toUpperCase()) return;
         }
 
         const sessDate = q.date || (q.created_at ? getLocalDateString(new Date(q.created_at)) : getLocalDateString());
@@ -2029,33 +2085,38 @@ router.get('/semester-matrix', authenticateJWT, requireAdmin, async (req, res) =
         if (!sessionMap.has(slotKey)) {
           sessionMap.set(slotKey, {
             key: slotKey,
-            sessionIds: new Set([q.id]),
-            qrSessionIds: new Set([q.id]),
+            sessionIds: new Set([String(q.id)]),
+            qrSessionIds: new Set([String(q.id)]),
             otpSessionIds: new Set(),
             id: q.id,
             type: 'QR',
             date: sessDate,
             time: formattedTime,
+            timeSeconds: parseTimeSeconds(formattedTime, q.created_at),
             created_at: q.created_at || sessDate,
             subject: sub,
             faculty_name: facName,
-            division: q.division || 'ALL',
+            semester: qSem || null,
+            division: qDiv,
             logs: []
           });
         } else {
           const sObj = sessionMap.get(slotKey);
-          sObj.sessionIds.add(q.id);
-          sObj.qrSessionIds.add(q.id);
+          sObj.sessionIds.add(String(q.id));
+          sObj.qrSessionIds.add(String(q.id));
         }
       }
     });
 
     // Collect matching OTP sessions
     (otpSessions || []).forEach(o => {
-      const oSem = o.semester ? String(o.semester).replace(/\D/g, '').trim() : '';
+      const oMeta = localMeta[`otp_${o.id}`] || {};
+      const rawOSem = o.semester ?? oMeta.semester ?? '';
+      const oSem = rawOSem ? String(rawOSem).replace(/\D/g, '').trim() : '';
+      const oDiv = o.division || oMeta.division || 'ALL';
       if (isAllSem || !oSem || oSem === semNum) {
-        if (division && division !== 'ALL' && o.division && String(o.division).toUpperCase() !== 'ALL') {
-          if (String(o.division).toUpperCase() !== String(division).toUpperCase()) return;
+        if (division && division !== 'ALL' && oDiv && String(oDiv).toUpperCase() !== 'ALL') {
+          if (String(oDiv).toUpperCase() !== String(division).toUpperCase()) return;
         }
 
         const otpDateVal = o.date || (o.generated_time ? getLocalDateString(new Date(o.generated_time)) : (o.created_at ? getLocalDateString(new Date(o.created_at)) : getLocalDateString()));
@@ -2081,27 +2142,33 @@ router.get('/semester-matrix', authenticateJWT, requireAdmin, async (req, res) =
         if (!sessionMap.has(slotKey)) {
           sessionMap.set(slotKey, {
             key: slotKey,
-            sessionIds: new Set([o.id]),
+            sessionIds: new Set([String(o.id)]),
             qrSessionIds: new Set(),
-            otpSessionIds: new Set([o.id]),
+            otpSessionIds: new Set([String(o.id)]),
             id: o.id,
             type: 'OTP',
             date: sessDate,
             time: formattedTime,
+            timeSeconds: parseTimeSeconds(formattedTime, rawTime),
             created_at: rawTime || sessDate,
             subject: sub,
             faculty_name: facName,
-            division: o.division || 'ALL',
+            semester: oSem || null,
+            division: oDiv,
             logs: []
           });
         } else {
           const sObj = sessionMap.get(slotKey);
-          sObj.sessionIds.add(o.id);
-          sObj.otpSessionIds.add(o.id);
+          sObj.sessionIds.add(String(o.id));
+          sObj.otpSessionIds.add(String(o.id));
         }
       }
     });
 
+    const studentDivMap = new Map(
+      (targetStudents || []).map(s => [String(s.id), String(s.division || 'A').trim().toUpperCase()])
+    );
+    const unlinkedManualLogs = [];
 
     // Also link any manual or direct attendance records
     (allAttendance || []).forEach(att => {
@@ -2115,51 +2182,182 @@ router.get('/semester-matrix', authenticateJWT, requireAdmin, async (req, res) =
       if (att.qr_session_id) {
         let matched = false;
         for (const sessObj of sessionMap.values()) {
-          if (sessObj.qrSessionIds && sessObj.qrSessionIds.has(att.qr_session_id)) {
+          if (sessObj.qrSessionIds && sessObj.qrSessionIds.has(String(att.qr_session_id))) {
             sessObj.logs.push(att);
             matched = true;
             return;
           }
         }
         if (!matched && isFacultyMode && !isAdminView) return;
+        const rawSub = att.subject || 'Class Lecture';
+        const manSub = cleanSubjectName(rawSub);
+        if (subject && subject !== 'ALL' && String(manSub).toLowerCase() !== String(subject).toLowerCase() && String(rawSub).toLowerCase() !== String(subject).toLowerCase()) return;
+        const qrFallbackKey = `qr_${att.qr_session_id}`;
+        if (!sessionMap.has(qrFallbackKey)) {
+          sessionMap.set(qrFallbackKey, {
+            key: qrFallbackKey,
+            sessionIds: new Set([String(att.qr_session_id)]),
+            qrSessionIds: new Set([String(att.qr_session_id)]),
+            otpSessionIds: new Set(),
+            id: att.qr_session_id,
+            type: att.device_id === 'Manual' ? 'Manual' : 'QR',
+            date: attDate,
+            time: formatManualDisplayTime(attDate, att.time),
+            timeSeconds: parseTimeSeconds(att.time, att.created_at),
+            created_at: att.date ? `${att.date}T${att.time || '00:00:00'}` : attDate,
+            subject: manSub,
+            faculty_name: att.device_id === 'Manual' ? 'Faculty (Manual)' : 'Faculty',
+            division: 'ALL',
+            logs: []
+          });
+        }
+        sessionMap.get(qrFallbackKey).logs.push(att);
+        return;
       }
 
       if (att.otp_id) {
         let matched = false;
         for (const sessObj of sessionMap.values()) {
-          if (sessObj.otpSessionIds && sessObj.otpSessionIds.has(att.otp_id)) {
+          if (sessObj.otpSessionIds && sessObj.otpSessionIds.has(String(att.otp_id))) {
             sessObj.logs.push(att);
             matched = true;
             return;
           }
         }
         if (!matched && isFacultyMode && !isAdminView) return;
+        const rawSub = att.subject || 'Class Lecture';
+        const manSub = cleanSubjectName(rawSub);
+        if (subject && subject !== 'ALL' && String(manSub).toLowerCase() !== String(subject).toLowerCase() && String(rawSub).toLowerCase() !== String(subject).toLowerCase()) return;
+        const otpFallbackKey = `otp_${att.otp_id}`;
+        if (!sessionMap.has(otpFallbackKey)) {
+          sessionMap.set(otpFallbackKey, {
+            key: otpFallbackKey,
+            sessionIds: new Set([String(att.otp_id)]),
+            qrSessionIds: new Set(),
+            otpSessionIds: new Set([String(att.otp_id)]),
+            id: att.otp_id,
+            type: att.device_id === 'Manual' ? 'Manual' : 'OTP',
+            date: attDate,
+            time: formatManualDisplayTime(attDate, att.time),
+            timeSeconds: parseTimeSeconds(att.time, att.created_at),
+            created_at: att.date ? `${att.date}T${att.time || '00:00:00'}` : attDate,
+            subject: manSub,
+            faculty_name: att.device_id === 'Manual' ? 'Faculty (Manual)' : 'Faculty',
+            division: 'ALL',
+            logs: []
+          });
+        }
+        sessionMap.get(otpFallbackKey).logs.push(att);
+        return;
       }
 
       const rawSub = att.subject || 'Class Lecture';
       const manSub = cleanSubjectName(rawSub);
       if (subject && subject !== 'ALL' && String(manSub).toLowerCase() !== String(subject).toLowerCase() && String(rawSub).toLowerCase() !== String(subject).toLowerCase()) return;
 
-      const manKey = `manual_${attDate}_${manSub.replace(/\s+/g, '_')}_${(att.time || 'class').replace(/:/g, '')}_${att.id}`;
-      if (!sessionMap.has(manKey)) {
-        sessionMap.set(manKey, {
+      unlinkedManualLogs.push({
+        att,
+        attDate,
+        manSub,
+        cleanSubLower: manSub.toLowerCase(),
+        timeSeconds: parseTimeSeconds(att.time, att.created_at),
+        studentDiv: studentDivMap.get(String(att.student_id)) || 'A'
+      });
+    });
+
+    // Group unlinked manual attendance records belonging to the same session into a single session column
+    unlinkedManualLogs.sort((a, b) => {
+      const dCmp = String(a.attDate).localeCompare(String(b.attDate));
+      if (dCmp !== 0) return dCmp;
+      const tA = a.timeSeconds !== null ? a.timeSeconds : Number.MAX_SAFE_INTEGER;
+      const tB = b.timeSeconds !== null ? b.timeSeconds : Number.MAX_SAFE_INTEGER;
+      if (tA !== tB) return tA - tB;
+      return (Number(a.att.id) || 0) - (Number(b.att.id) || 0);
+    });
+
+    const SESSION_MERGE_WINDOW_SEC = 45 * 60;
+    const manualGroups = [];
+    let manualGroupCounter = 1;
+
+    unlinkedManualLogs.forEach(item => {
+      const { att, attDate, manSub, cleanSubLower, timeSeconds, studentDiv } = item;
+      const stId = String(att.student_id);
+
+      // 1. Attach to an existing QR/OTP session on the same date/subject/division within the session window if student isn't already marked
+      let attachedSess = null;
+      for (const sessObj of sessionMap.values()) {
+        if (sessObj.type === 'Manual') continue;
+        if (sessObj.date !== attDate) continue;
+        if (cleanSubjectName(sessObj.subject).toLowerCase() !== cleanSubLower) continue;
+        const sessDiv = String(sessObj.division || 'ALL').trim().toUpperCase();
+        if (sessDiv !== 'ALL' && sessDiv !== '' && sessDiv !== studentDiv) continue;
+        if (sessObj.logs.some(l => String(l.student_id) === stId)) continue;
+        if (sessObj.timeSeconds !== null && timeSeconds !== null && Math.abs(timeSeconds - sessObj.timeSeconds) > SESSION_MERGE_WINDOW_SEC) continue;
+        attachedSess = sessObj;
+        break;
+      }
+
+      if (attachedSess) {
+        attachedSess.logs.push(att);
+        return;
+      }
+
+      // 2. Otherwise merge into the active manual session group for the same date & subject within the session window
+      let targetGroup = null;
+      for (const grp of manualGroups) {
+        if (grp.date !== attDate || grp.cleanSubLower !== cleanSubLower) continue;
+        if (grp.studentIds.has(stId)) continue;
+        if (grp.lastTimeSeconds !== null && timeSeconds !== null && Math.abs(timeSeconds - grp.lastTimeSeconds) > SESSION_MERGE_WINDOW_SEC) continue;
+        targetGroup = grp;
+        break;
+      }
+
+      if (!targetGroup) {
+        const manKey = `manual_${attDate}_${manSub.replace(/\s+/g, '_')}_g${manualGroupCounter++}`;
+        const sessObj = {
           key: manKey,
           id: att.id,
           type: 'Manual',
           date: attDate,
-          time: att.time || 'Class',
+          time: formatManualDisplayTime(attDate, att.time),
           created_at: att.date ? `${att.date}T${att.time || '00:00:00'}` : attDate,
           subject: manSub,
           faculty_name: 'Faculty (Manual)',
           division: 'ALL',
           logs: []
-        });
+        };
+        sessionMap.set(manKey, sessObj);
+        targetGroup = {
+          date: attDate,
+          cleanSubLower,
+          lastTimeSeconds: timeSeconds,
+          studentIds: new Set(),
+          sessObj
+        };
+        manualGroups.push(targetGroup);
       }
-      sessionMap.get(manKey).logs.push(att);
+
+      targetGroup.sessObj.logs.push(att);
+      targetGroup.studentIds.add(stId);
+      if (timeSeconds !== null) {
+        targetGroup.lastTimeSeconds = targetGroup.lastTimeSeconds !== null ? Math.max(targetGroup.lastTimeSeconds, timeSeconds) : timeSeconds;
+      }
     });
 
+    // Exclude orphaned 0-attendance sessions belonging to an emptied/deleted semester when students exist
+    const existingSemSet = new Set(
+      (allStudents || []).map(s => String(s.semester || '').replace(/\D/g, '').trim()).filter(Boolean)
+    );
+
     // 4. Sort sessions strictly chronologically (Date Ascending -> Created_at Ascending)
-    const sessionsList = Array.from(sessionMap.values()).sort((a, b) => {
+    const sessionsList = Array.from(sessionMap.values())
+      .filter(sess => {
+        if (existingSemSet.size > 0 && sess.semester && !existingSemSet.has(String(sess.semester))) {
+          if (!sess.logs || sess.logs.length === 0) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
       const tA = new Date(a.created_at || (a.date + 'T' + (a.rawTime || '00:00:00'))).getTime() || 0;
       const tB = new Date(b.created_at || (b.date + 'T' + (b.rawTime || '00:00:00'))).getTime() || 0;
       if (tA !== tB) return tA - tB;

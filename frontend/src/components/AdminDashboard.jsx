@@ -2491,6 +2491,125 @@ export default function AdminDashboard({
     return Array.from(divs).sort();
   })();
 
+  // Shared helper: group unlinked manual logs from the same session into a single session entry
+  const mergeManualLogsIntoSessionMap = (sessionMap, manualLogs, cleanSubTitle, normDateStr) => {
+    if (!Array.isArray(manualLogs) || manualLogs.length === 0) return;
+
+    const parseTimeSec = (timeVal, fallbackIso) => {
+      if (timeVal) {
+        const m = String(timeVal).trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?$/i);
+        if (m) {
+          let h = parseInt(m[1], 10);
+          const min = parseInt(m[2], 10);
+          const sec = m[3] ? parseInt(m[3], 10) : 0;
+          const meridiem = m[4] ? m[4].toUpperCase() : '';
+          if (meridiem === 'PM' && h < 12) h += 12;
+          if (meridiem === 'AM' && h === 12) h = 0;
+          if (h >= 0 && h <= 23 && min >= 0 && min <= 59 && sec >= 0 && sec <= 59) {
+            return h * 3600 + min * 60 + sec;
+          }
+        }
+      }
+      if (fallbackIso) {
+        const d = new Date(fallbackIso);
+        if (!isNaN(d.getTime())) {
+          return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+        }
+      }
+      return null;
+    };
+
+    const sorted = manualLogs
+      .map(l => {
+        const sDate = normDateStr(l.date || l.created_at);
+        const subClean = cleanSubTitle(l.subject || 'class');
+        return {
+          l,
+          sDate,
+          subClean,
+          cleanSubLower: subClean.toLowerCase(),
+          timeSeconds: parseTimeSec(l.time, l.created_at)
+        };
+      })
+      .sort((a, b) => {
+        const dCmp = String(a.sDate).localeCompare(String(b.sDate));
+        if (dCmp !== 0) return dCmp;
+        const tA = a.timeSeconds !== null ? a.timeSeconds : Number.MAX_SAFE_INTEGER;
+        const tB = b.timeSeconds !== null ? b.timeSeconds : Number.MAX_SAFE_INTEGER;
+        if (tA !== tB) return tA - tB;
+        return (Number(a.l.id) || 0) - (Number(b.l.id) || 0);
+      });
+
+    const WINDOW_SEC = 45 * 60;
+    const manualGroups = [];
+    let groupCounter = 1;
+
+    sorted.forEach(({ l, sDate, subClean, cleanSubLower, timeSeconds }) => {
+      const stKey = String(l.student_id || l.enrollment_no || l.id);
+      const stDiv = String(l.division || 'ALL').trim().toUpperCase();
+
+      // 1. Attach to existing QR/OTP session on same date/subject/division within session window
+      let attachedSess = null;
+      for (const sess of sessionMap.values()) {
+        if (!sess.qr_session_id && !sess.otp_id) continue;
+        if (sess.date !== sDate) continue;
+        if (cleanSubTitle(sess.subject).toLowerCase() !== cleanSubLower) continue;
+        const sDiv = String(sess.division || 'ALL').trim().toUpperCase();
+        if (sDiv !== 'ALL' && stDiv !== 'ALL' && sDiv !== stDiv) continue;
+        const sessTimeSec = parseTimeSec(sess.time, sess.created_at);
+        if (sessTimeSec !== null && timeSeconds !== null && Math.abs(timeSeconds - sessTimeSec) > WINDOW_SEC) continue;
+        attachedSess = sess;
+        break;
+      }
+
+      if (attachedSess) {
+        if (!attachedSess.logIds) attachedSess.logIds = new Set();
+        if (l.id) attachedSess.logIds.add(String(l.id));
+        return;
+      }
+
+      // 2. Otherwise merge into active manual session column for same date & subject within session window
+      let grp = manualGroups.find(g => {
+        if (g.date !== sDate || g.cleanSubLower !== cleanSubLower) return false;
+        if (g.studentKeys.has(stKey)) return false;
+        if (g.lastTimeSeconds !== null && timeSeconds !== null && Math.abs(timeSeconds - g.lastTimeSeconds) > WINDOW_SEC) return false;
+        return true;
+      });
+
+      if (!grp) {
+        const manKey = `manual_${sDate}_${subClean.replace(/\s+/g, '_')}_g${groupCounter++}`;
+        const sessObj = {
+          id: manKey,
+          qr_session_id: null,
+          otp_id: null,
+          date: sDate,
+          created_at: l.created_at || (l.date && l.time ? `${l.date}T${l.time}` : null) || sDate,
+          semester: l.semester,
+          division: l.division || 'ALL',
+          subject: l.subject,
+          faculty_name: l.faculty_name,
+          time: l.time,
+          logIds: new Set()
+        };
+        sessionMap.set(manKey, sessObj);
+        grp = {
+          date: sDate,
+          cleanSubLower,
+          lastTimeSeconds: timeSeconds,
+          studentKeys: new Set(),
+          sessObj
+        };
+        manualGroups.push(grp);
+      }
+
+      if (l.id) grp.sessObj.logIds.add(String(l.id));
+      grp.studentKeys.add(stKey);
+      if (timeSeconds !== null) {
+        grp.lastTimeSeconds = grp.lastTimeSeconds !== null ? Math.max(grp.lastTimeSeconds, timeSeconds) : timeSeconds;
+      }
+    });
+  };
+
   const subjectDateWiseMatrixData = (() => {
     const targetSubName = (reportSubjectFilter && reportSubjectFilter !== 'ALL') ? reportSubjectFilter.trim().toLowerCase() : null;
     const targetSem = reportSemFilter && reportSemFilter !== 'ALL' ? String(reportSemFilter).replace(/\D/g, '').trim() : null;
@@ -2567,6 +2686,7 @@ export default function AdminDashboard({
       }
     });
 
+    const subjectManualLogs = [];
     allSystemLogs.forEach(l => {
       if (!l) return;
       const sDate = normDateStr(l.date || l.created_at);
@@ -2607,23 +2727,10 @@ export default function AdminDashboard({
           }
         }
       } else if (l.device_id === 'Manual') {
-        const manKey = `manual_${sDate}_${cleanSubTitle(l.subject || 'class').replace(/\s+/g, '_')}_${(l.time || '00').replace(/:/g, '')}_${l.id}`;
-        if (!sessionMap.has(manKey)) {
-          sessionMap.set(manKey, {
-            id: manKey,
-            qr_session_id: null,
-            otp_id: null,
-            date: sDate,
-            created_at: l.created_at || (l.date && l.time ? `${l.date}T${l.time}` : null) || sDate,
-            semester: l.semester,
-            division: l.division || 'ALL',
-            subject: l.subject,
-            faculty_name: l.faculty_name,
-            time: l.time
-          });
-        }
+        subjectManualLogs.push(l);
       }
     });
+    mergeManualLogsIntoSessionMap(sessionMap, subjectManualLogs, cleanSubTitle, normDateStr);
 
     const activeSessions = Array.from(sessionMap.values()).filter(sess => {
       if (!sess) return false;
@@ -2682,6 +2789,7 @@ export default function AdminDashboard({
         sessId: sess.id,
         qr_session_id: sess.qr_session_id,
         otp_id: sess.otp_id,
+        logIds: sess.logIds || null,
         sessDiv: String(sess.division || 'ALL').trim().toUpperCase(),
         subject: sess.subject || targetSubName,
         faculty_name: sess.faculty_name
@@ -2755,6 +2863,11 @@ export default function AdminDashboard({
             if (qId && (presentMap.has(`${enroll}_qr_${qId}`) || presentMap.has(`${enroll}_${qId}`))) return true;
             if (oId && (presentMap.has(`${enroll}_otp_${oId}`) || presentMap.has(`${enroll}_${oId}`))) return true;
             if (sId && presentMap.has(`${enroll}_${sId}`)) return true;
+            if (colObj.logIds) {
+              for (const lid of colObj.logIds) {
+                if (presentMap.has(`${enroll}_${lid}`)) return true;
+              }
+            }
             return false;
           });
 
@@ -2857,6 +2970,7 @@ export default function AdminDashboard({
       }
     });
 
+    const semManualLogs = [];
     allSystemLogs.forEach(l => {
       if (!l) return;
       const sDate = normDateStr(l.date || l.created_at);
@@ -2897,23 +3011,10 @@ export default function AdminDashboard({
           }
         }
       } else if (l.device_id === 'Manual') {
-        const manKey = `manual_${sDate}_${cleanSubTitle(l.subject || 'class').replace(/\s+/g, '_')}_${(l.time || '00').replace(/:/g, '')}_${l.id}`;
-        if (!sessionMap.has(manKey)) {
-          sessionMap.set(manKey, {
-            id: manKey,
-            qr_session_id: null,
-            otp_id: null,
-            date: sDate,
-            created_at: l.created_at || (l.date && l.time ? `${l.date}T${l.time}` : null) || sDate,
-            semester: l.semester,
-            division: l.division || 'ALL',
-            subject: l.subject,
-            faculty_name: l.faculty_name,
-            time: l.time
-          });
-        }
+        semManualLogs.push(l);
       }
     });
+    mergeManualLogsIntoSessionMap(sessionMap, semManualLogs, cleanSubTitle, normDateStr);
 
     const activeSessions = Array.from(sessionMap.values()).filter(sess => {
       if (!sess) return false;
@@ -2970,6 +3071,7 @@ export default function AdminDashboard({
         sessId: sess.id,
         qr_session_id: sess.qr_session_id,
         otp_id: sess.otp_id,
+        logIds: sess.logIds || null,
         sessDiv: String(sess.division || 'ALL').trim().toUpperCase(),
         subject: sess.subject,
         faculty_name: sess.faculty_name,
@@ -3025,6 +3127,11 @@ export default function AdminDashboard({
             if (qId && (presentMap.has(`${enroll}_qr_${qId}`) || presentMap.has(`${enroll}_${qId}`))) return true;
             if (oId && (presentMap.has(`${enroll}_otp_${oId}`) || presentMap.has(`${enroll}_${oId}`))) return true;
             if (sId && presentMap.has(`${enroll}_${sId}`)) return true;
+            if (col.logIds) {
+              for (const lid of col.logIds) {
+                if (presentMap.has(`${enroll}_${lid}`)) return true;
+              }
+            }
             return false;
           });
 
@@ -4577,7 +4684,24 @@ export default function AdminDashboard({
 
   // Instant Cross-Panel BroadcastChannel, SSE & Custom Event Sync
   useEffect(() => {
-    const refreshAll = () => {
+    const refreshAll = (evtOrPayload) => {
+      const payload = evtOrPayload?.detail || evtOrPayload;
+      if (payload?.action === 'promote') {
+        setMatrixData(null);
+        setReportData([]);
+        setQrSessionHistory([]);
+        setLiveLogs([]);
+        try {
+          sessionStorage.removeItem('cached_admin_livelogs');
+          sessionStorage.removeItem('cached_admin_qrhistory');
+          sessionStorage.removeItem('cached_admin_stats');
+          Object.keys(localStorage).forEach(k => {
+            if (k.startsWith('qr_target_') || k.startsWith('otp_target_')) {
+              localStorage.removeItem(k);
+            }
+          });
+        } catch (e) {}
+      }
       fetchStats();
       fetchLiveLogs();
       fetchStudents();
@@ -4612,7 +4736,7 @@ export default function AdminDashboard({
           try {
             const data = JSON.parse(e.data);
             if (data && (data.type === 'DATA_CHANGED' || data.type === 'FACULTY_CHANGED' || data.type === 'STUDENT_CHANGED')) {
-              refreshAll();
+              refreshAll(data);
             }
           } catch (err) {}
         };
@@ -7390,11 +7514,27 @@ export default function AdminDashboard({
         setPromoteStep(0);
         setSelectedSemFolder(null);
         setSelectedSessionFolder(null);
+        setMatrixData(null);
+        setReportData([]);
+        setQrSessionHistory([]);
+        setLiveLogs([]);
+        try {
+          sessionStorage.removeItem('cached_admin_livelogs');
+          sessionStorage.removeItem('cached_admin_qrhistory');
+          sessionStorage.removeItem('cached_admin_stats');
+          Object.keys(localStorage).forEach(k => {
+            if (k.startsWith('qr_target_') || k.startsWith('otp_target_')) {
+              localStorage.removeItem(k);
+            }
+          });
+          window.dispatchEvent(new CustomEvent('app_data_changed', { detail: { entity: 'all', action: 'promote' } }));
+        } catch (e) {}
         await Promise.all([
           fetchStudents(true),
           fetchStats(),
           fetchLiveLogs(),
-          fetchQrData()
+          fetchQrData(),
+          fetchReportData()
         ]);
       } else {
         showToast(data.error || 'Failed to promote students.', 'error');

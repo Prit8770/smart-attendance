@@ -368,8 +368,19 @@ router.get('/today', authenticateJWT, requireAdminOrFaculty, async (req, res) =>
       try { localMeta = JSON.parse(fs.readFileSync(sessionMetaPath, 'utf8')) || {}; } catch(e) {}
     }
 
+    let activeSemNums = new Set();
+    if (safeSessions.length > 0) {
+      try {
+        const { data: stuSems } = await supabase.from('students').select('semester');
+        (stuSems || []).forEach(st => {
+          const num = String(st.semester || '').replace(/\D/g, '').trim();
+          if (num) activeSemNums.add(num);
+        });
+      } catch (e) {}
+    }
+
     // Get count of checkins for each session
-    const sessionsWithCount = await Promise.all(safeSessions.map(async (sess) => {
+    const sessionsWithCountRaw = await Promise.all(safeSessions.map(async (sess) => {
       const { count } = await supabase.from('attendance')
         .select('*', { count: 'exact', head: true })
         .eq('qr_session_id', sess.id)
@@ -377,13 +388,14 @@ router.get('/today', authenticateJWT, requireAdminOrFaculty, async (req, res) =>
 
       const facultyName = facMap.get(String(sess.created_by_faculty_id)) || 'Faculty';
       const meta = localMeta[`qr_${sess.id}`] || {};
+      const resolvedSem = sess.semester || meta.semester || null;
 
       return {
         id: sess.id,
         created_at: sess.created_at,
         expires_at: sess.expires_at,
         date: sess.date,
-        semester: sess.semester || meta.semester || null,
+        semester: resolvedSem,
         division: sess.division || meta.division || null,
         subject: sess.subject || meta.subject || null,
         created_by_faculty_id: sess.created_by_faculty_id,
@@ -391,6 +403,15 @@ router.get('/today', authenticateJWT, requireAdminOrFaculty, async (req, res) =>
         presentCount: count || 0
       };
     }));
+
+    // Filter out orphaned 0-attendance sessions whose semester has 0 students left (e.g. old deleted semester)
+    const sessionsWithCount = sessionsWithCountRaw.filter(sess => {
+      const semNum = String(sess.semester || '').replace(/\D/g, '').trim();
+      if (activeSemNums.size > 0 && semNum && !activeSemNums.has(semNum) && (sess.presentCount || 0) === 0) {
+        return false;
+      }
+      return true;
+    });
 
     res.json(sessionsWithCount);
   } catch (err) {
@@ -440,6 +461,10 @@ router.delete('/clear-history', authenticateJWT, async (req, res) => {
     if (otpErr) {
       console.error('Error deleting from otp:', otpErr);
     }
+
+    try {
+      fs.writeFileSync(sessionMetaPath, JSON.stringify({}, null, 2), 'utf8');
+    } catch (e) {}
 
     notifyChange('DATA_CHANGED', { entity: 'qr_session', action: 'clear' });
     res.json({ success: true, message: 'QR and OTP session history cleared successfully' });
