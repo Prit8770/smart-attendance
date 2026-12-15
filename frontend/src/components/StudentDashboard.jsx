@@ -2109,6 +2109,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             staging.style.position = 'fixed';
             staging.style.left = '0px';
             staging.style.top = '0px';
+            staging.style.transform = 'none';
             staging.style.width = '552px';
             staging.style.minWidth = '552px';
             staging.style.maxWidth = 'none';
@@ -2232,20 +2233,8 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
     };
 
     return (
-      <div
-        className="student-id-home-stage"
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: isMobile ? 'flex-start' : 'center',
-          alignItems: 'center',
-          gap: isMobile ? '18px' : '14px',
-          padding: isMobile ? '4px 0 92px 0' : '0',
-          width: '100%',
-          overflow: 'visible'
-        }}
-      >
-        {/* Hidden Flat Non-Rotated Clones for Exact Front & Back PDF Export */}
+      <>
+        {/* Hidden Flat Non-Rotated Clones for Exact Front & Back PDF Export (kept outside scaled home stage) */}
         <div
           className="student-id-pdf-export-staging"
           aria-hidden="true"
@@ -2256,6 +2245,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             width: '552px',
             minWidth: '552px',
             height: '382px',
+            transform: 'none',
             pointerEvents: 'none',
             zIndex: -1,
             display: 'flex',
@@ -2279,6 +2269,20 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             </div>
           </div>
         </div>
+
+        <div
+          className="student-id-home-stage"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: isMobile ? 'flex-start' : 'center',
+            alignItems: 'center',
+            gap: isMobile ? '18px' : '14px',
+            padding: isMobile ? '4px 0 92px 0' : '0',
+            width: '100%',
+            overflow: 'visible'
+          }}
+        >
 
         <div
           style={{
@@ -2791,6 +2795,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
           </div>
         </div>
       </div>
+      </>
     );
   };
 

@@ -5581,6 +5581,7 @@ button.compact-date-btn {
   margin: 0 !important;
   overflow: visible !important;
   border-radius: 0 !important;
+  transform: none !important;
 }
 
 .student-id-pdf-export-staging > div {
@@ -5593,4 +5594,5 @@ button.compact-date-btn {
   padding: 0 !important;
   margin: 0 !important;
   flex-shrink: 0 !important;
+  transform: none !important;
 }
