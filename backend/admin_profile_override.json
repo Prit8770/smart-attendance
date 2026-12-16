@@ -1,8 +1,8 @@
 {
-  "name": "Administrator",
+  "name": "Administrative",
   "email": "info_ljcca@institutes.edu.in",
   "mobile": "9510479002",
-  "updated_at": "2026-12-16T11:18:57.351Z",
-  "previousEmail": "admin@ljcca.edu",
-  "passwordHash": "$2a$10$CsR6PzXwlsQT4k7d2PweG.ci5wTSboa9Req6YDrFQRh2yuLbx.9HO"
+  "updated_at": "2026-12-16T11:34:29.418Z",
+  "previousEmail": "info_ljcca@institutes.edu.in",
+  "passwordHash": "$2a$10$0AIBehmFkJm7Zckx9AQgzOdxQnp6vq5zQvM9ElL54JSa8cC1kn4Jm"
 }

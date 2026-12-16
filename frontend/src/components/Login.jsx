@@ -229,22 +229,6 @@ export default function Login({ onLoginSuccess, onBack }) {
 
       throw new Error('Login failed. Please check your credentials.');
     } catch (err) {
-      // Instant Admin Fallback if server is restarting or offline
-      if (activeId.toLowerCase() === 'admin@ljcca.edu' && (activePass === 'ljcca@1999' || activePass === 'admin123')) {
-        const fallbackAdmin = {
-          id: 3,
-          name: 'Administrative',
-          email: 'admin@ljcca.edu',
-          mobile: '9510479002',
-          role: 'admin'
-        };
-        const fallbackToken = 'fallback_admin_token_' + Date.now();
-        localStorage.setItem('attendance_token', fallbackToken);
-        localStorage.setItem('attendance_user', JSON.stringify(fallbackAdmin));
-        onLoginSuccess(fallbackAdmin, fallbackToken);
-        return;
-      }
-
       setError(err.message || 'Login failed. Please check your credentials.');
     } finally {
       setLoading(false);

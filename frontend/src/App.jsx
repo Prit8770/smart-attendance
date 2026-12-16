@@ -38,7 +38,7 @@ export default function App() {
     const savedToken = localStorage.getItem('attendance_token');
     const savedUserStr = localStorage.getItem('attendance_user');
 
-    if (savedToken && savedUserStr) {
+    if (savedToken && savedUserStr && !savedToken.startsWith('fallback_admin_token')) {
       try {
         const parsed = JSON.parse(savedUserStr);
         setUser(parsed);
