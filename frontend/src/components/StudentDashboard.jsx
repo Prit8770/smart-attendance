@@ -609,10 +609,26 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
       } catch (e) { }
     }
 
+    let eventSource = null;
+    if (typeof window !== 'undefined' && 'EventSource' in window) {
+      try {
+        eventSource = new EventSource('/api/sync/events');
+        eventSource.onmessage = (e) => {
+          try {
+            const data = JSON.parse(e.data);
+            if (data && data.type === 'DATA_CHANGED') {
+              refreshAll();
+            }
+          } catch (err) { }
+        };
+      } catch (e) { }
+    }
+
     return () => {
       clearInterval(interval);
       window.removeEventListener('app_data_changed', refreshAll);
       if (bc) bc.close();
+      if (eventSource) eventSource.close();
     };
   }, []);
 
@@ -973,12 +989,13 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
           };
         }
 
-        if (qrData.sessionId && qrData.tokenIndex !== undefined && qrData.tokenValue) {
+        if (!isNaN(qrData.sessionId) && qrData.sessionId > 0 && !isNaN(qrData.tokenIndex) && qrData.tokenIndex >= 0 && qrData.tokenValue) {
           if (html5QrCodeRef.current && html5QrCodeRef.current.isScanning) {
             try {
               await html5QrCodeRef.current.stop();
             } catch (e) { }
           }
+          try { html5QrCodeRef.current?.clear(); } catch (e) { }
           html5QrCodeRef.current = null;
           setScannerOpen(false);
           await handleQrSubmit(qrData);
@@ -1073,6 +1090,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
     }
 
     setScannerError('');
+    setMessage({ text: '', type: '' });
     isScanProcessingRef.current = false;
     setScannerOpen(true);
 

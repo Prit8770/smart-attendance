@@ -259,7 +259,7 @@ export default function AdminDashboard({
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
-    } catch (e) {}
+    } catch (e) { }
     return [
       { id: 'dept_1', code: 'BCA', name: 'Bachelor of Computer Applications', short_name: 'BCA', duration: 3 },
       { id: 'dept_2', code: 'B.Tech CSE', name: 'Computer Science & Engineering', short_name: 'CSE', duration: 4 },
@@ -394,10 +394,29 @@ export default function AdminDashboard({
       return;
     }
 
-    // Check if duplicate semester number/code or display name already exists
+    const resolveDeptKey = (val) => {
+      const clean = String(val || '').trim().toLowerCase();
+      if (!clean) return '';
+      const match = (allDepartmentsList || []).find(d =>
+        String(d.name || '').trim().toLowerCase() === clean ||
+        String(d.code || '').trim().toLowerCase() === clean ||
+        String(d.short_name || d.shortName || '').trim().toLowerCase() === clean
+      );
+      return match ? String(match.code || match.name || clean).trim().toLowerCase() : clean;
+    };
+
+    const cleanDept = String(semesterFormData.department || semesterFormData.program || '').trim();
+    const cleanDeptKey = resolveDeptKey(cleanDept);
+
+    // Check if duplicate semester number/code or display name already exists within the SAME department
     const duplicate = allSemestersList.find(s => {
       // Ignore current item if editing
-      if (isEditingSemester && (String(s.id) === String(editingSemId) || String(s.semNumber) === String(editingSemId))) {
+      if (isEditingSemester && String(s.id) === String(editingSemId)) {
+        return false;
+      }
+
+      const sDeptKey = resolveDeptKey(s.department || s.program || '');
+      if (sDeptKey !== cleanDeptKey) {
         return false;
       }
 
@@ -414,7 +433,7 @@ export default function AdminDashboard({
     });
 
     if (duplicate) {
-      showToast(`Semester with code/number '${cleanNum}' already exists! Please use a unique semester code.`, 'error');
+      showToast(`Semester with code/number '${cleanNum}' already exists for ${cleanDept || 'this department'}! Please use a unique semester code.`, 'error');
       return;
     }
 
@@ -583,7 +602,7 @@ export default function AdminDashboard({
           return d;
         });
         setCustomDepartments(updated);
-        try { localStorage.setItem('admin_custom_departments', JSON.stringify(updated)); } catch (err) {}
+        try { localStorage.setItem('admin_custom_departments', JSON.stringify(updated)); } catch (err) { }
         showToast(`Department '${cleanName}' updated successfully!`, 'success');
       } else {
         const res = await fetch('/api/departments', {
@@ -604,7 +623,7 @@ export default function AdminDashboard({
         };
         const updated = [...customDepartments, newDept];
         setCustomDepartments(updated);
-        try { localStorage.setItem('admin_custom_departments', JSON.stringify(updated)); } catch (err) {}
+        try { localStorage.setItem('admin_custom_departments', JSON.stringify(updated)); } catch (err) { }
         showToast(`Department '${cleanName}' added successfully!`, 'success');
       }
     } catch (err) {
@@ -612,13 +631,13 @@ export default function AdminDashboard({
       if (isEditingDepartment) {
         const updated = customDepartments.map(d => String(d.id) === String(editingDeptId) ? { ...d, ...payload } : d);
         setCustomDepartments(updated);
-        try { localStorage.setItem('admin_custom_departments', JSON.stringify(updated)); } catch (e) {}
+        try { localStorage.setItem('admin_custom_departments', JSON.stringify(updated)); } catch (e) { }
         showToast(`Department '${cleanName}' updated!`, 'success');
       } else {
         const newDept = { id: `dept_${Date.now()}`, ...payload, createdAt: new Date().toISOString() };
         const updated = [...customDepartments, newDept];
         setCustomDepartments(updated);
-        try { localStorage.setItem('admin_custom_departments', JSON.stringify(updated)); } catch (e) {}
+        try { localStorage.setItem('admin_custom_departments', JSON.stringify(updated)); } catch (e) { }
         showToast(`Department '${cleanName}' added!`, 'success');
       }
     }
@@ -738,10 +757,10 @@ export default function AdminDashboard({
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
             body: JSON.stringify(deptObj)
-          }).catch(() => {});
+          }).catch(() => { });
         }
         setCustomDepartments(newDepts);
-        try { localStorage.setItem('admin_custom_departments', JSON.stringify(newDepts)); } catch (err) {}
+        try { localStorage.setItem('admin_custom_departments', JSON.stringify(newDepts)); } catch (err) { }
         showToast(`Imported ${addedCount} department(s) successfully!`, 'success');
       } catch (err) {
         showToast('Error parsing file: ' + err.message, 'error');
@@ -841,7 +860,7 @@ export default function AdminDashboard({
           const values = rows[i];
           if (!values || values.length === 0) continue;
 
-          let semNumber = '', name = '', rawTerm = '';
+          let semNumber = '', name = '', rawTerm = '', deptVal = '';
           let hasTermHeader = false;
 
           headers.forEach((h, idx) => {
@@ -850,6 +869,8 @@ export default function AdminDashboard({
 
             if (cleanH.includes('number') || cleanH.includes('no') || cleanH.includes('sem number') || cleanH.includes('sem no')) {
               semNumber = val.replace(/\D/g, '') || val;
+            } else if (cleanH.includes('department') || cleanH.includes('dept') || cleanH.includes('program')) {
+              deptVal = val;
             } else if (cleanH.includes('name') || cleanH.includes('title')) {
               name = val;
             } else if (cleanH.includes('term')) {
@@ -876,19 +897,33 @@ export default function AdminDashboard({
           }
           if (semNumber) {
             const cleanName = name || `Semester ${semNumber}`;
+            const resolveBulkDeptKey = (val) => {
+              const clean = String(val || '').trim().toLowerCase();
+              if (!clean) return '';
+              const match = (allDepartmentsList || []).find(d =>
+                String(d.name || '').trim().toLowerCase() === clean ||
+                String(d.code || '').trim().toLowerCase() === clean ||
+                String(d.short_name || d.shortName || '').trim().toLowerCase() === clean
+              );
+              return match ? String(match.code || match.name || clean).trim().toLowerCase() : clean;
+            };
+            const cleanDeptKey = resolveBulkDeptKey(deptVal);
             const exists = allSemestersList.some(s =>
-              String(s.semNumber || s.id || '').trim() === String(semNumber).trim() ||
-              String(s.name || s.semester_display_name || '').toLowerCase().trim() === cleanName.toLowerCase().trim()
+              resolveBulkDeptKey(s.department || s.program || '') === cleanDeptKey &&
+              (String(s.semNumber || s.id || '').trim() === String(semNumber).trim() ||
+                String(s.name || s.semester_display_name || '').toLowerCase().trim() === cleanName.toLowerCase().trim())
             );
             const alreadyInBatch = semestersToInsert.some(s =>
-              String(s.semester_number).trim() === String(semNumber).trim() ||
-              s.semester_display_name.toLowerCase().trim() === cleanName.toLowerCase().trim()
+              resolveBulkDeptKey(s.department || '') === cleanDeptKey &&
+              (String(s.semester_number).trim() === String(semNumber).trim() ||
+                s.semester_display_name.toLowerCase().trim() === cleanName.toLowerCase().trim())
             );
 
             const semObj = {
               semester_number: parseInt(semNumber, 10) || 1,
               semester_display_name: cleanName,
-              term_type: normalizedTerm
+              term_type: normalizedTerm,
+              ...(deptVal ? { department: deptVal } : {})
             };
 
             if (exists || alreadyInBatch) {
@@ -957,7 +992,8 @@ export default function AdminDashboard({
             id: s.id,
             semNumber: String(s.semester_number || s.id),
             name: s.semester_display_name || `Semester ${s.semester_number || s.id}`,
-            program: "Bachelor's of Computer Applications",
+            department: s.department || s.program || '',
+            program: s.department || s.program || "Bachelor's of Computer Applications",
             academicYear: '2025-2026',
             term: s.term_type || 'Odd',
             description: ''
@@ -967,7 +1003,7 @@ export default function AdminDashboard({
           setCustomSemesters(updatedCustom);
           try {
             localStorage.setItem('admin_custom_semesters', JSON.stringify(updatedCustom));
-          } catch (e) {}
+          } catch (e) { }
 
           if (duplicateSemesters.length > 0) {
             const dupListHtml = duplicateSemesters.map(d =>
@@ -1158,7 +1194,7 @@ export default function AdminDashboard({
       if (isAll) return true;
       return String(s.semester || '').replace(/\D/g, '') === targetSem;
     });
-    
+
     semStudents.sort((a, b) => {
       if (isAll) {
         const semA = parseInt(String(a.semester || '').replace(/\D/g, ''), 10) || 0;
@@ -1591,7 +1627,7 @@ export default function AdminDashboard({
     try {
       const saved = localStorage.getItem('admin_global_subjects_catalog');
       if (saved) return JSON.parse(saved);
-    } catch(e) {}
+    } catch (e) { }
     return [];
   });
 
@@ -1705,7 +1741,7 @@ export default function AdminDashboard({
             setCustomSemesters(formatted);
             try {
               localStorage.setItem('admin_custom_semesters', JSON.stringify(formatted));
-            } catch (e) {}
+            } catch (e) { }
           }
         }
       } catch (err) {
@@ -1722,7 +1758,7 @@ export default function AdminDashboard({
             setCustomDepartments(data);
             try {
               localStorage.setItem('admin_custom_departments', JSON.stringify(data));
-            } catch (e) {}
+            } catch (e) { }
           }
         }
       } catch (err) {
@@ -2077,7 +2113,7 @@ export default function AdminDashboard({
       ];
       return Array.from(new Set(
         keys.filter(k => k !== undefined && k !== null && String(k).trim() !== '')
-            .map(k => String(k).trim().toLowerCase())
+          .map(k => String(k).trim().toLowerCase())
       ));
     };
 
@@ -2203,10 +2239,10 @@ export default function AdminDashboard({
 
       const matchedRule = activeRules.length > 0
         ? ([...activeRules].reverse().find(r => {
-            const matchSem = !r.semester || r.semester === 'All Semesters' || getSemNum(r.semester) === semStr;
-            const matchProg = !r.program || r.program === 'All Programs' || String(r.program).toLowerCase() === String(std.course || std.department || '').toLowerCase();
-            return matchSem && matchProg;
-          }) || activeRules[activeRules.length - 1] || activeRules[0])
+          const matchSem = !r.semester || r.semester === 'All Semesters' || getSemNum(r.semester) === semStr;
+          const matchProg = !r.program || r.program === 'All Programs' || String(r.program).toLowerCase() === String(std.course || std.department || '').toLowerCase();
+          return matchSem && matchProg;
+        }) || activeRules[activeRules.length - 1] || activeRules[0])
         : null;
 
       const defaulterThreshold = matchedRule ? (parseFloat(matchedRule.minPercentage) || 75) : 75;
@@ -3291,7 +3327,7 @@ export default function AdminDashboard({
           const bc = new BroadcastChannel('attendance_system_sync');
           bc.postMessage({ type: 'DATA_CHANGED', timestamp: Date.now() });
           bc.close();
-        } catch(e) {}
+        } catch (e) { }
       }
     }
   };
@@ -3432,13 +3468,13 @@ export default function AdminDashboard({
           },
           body: JSON.stringify(newSubObj)
         })
-        .then(res => res.json())
-        .then(resData => {
-          if (resData && resData.subject) {
-            console.log('Subject successfully saved in Supabase subjects table:', resData.subject);
-          }
-        })
-        .catch(err => console.error('Error saving subject to Supabase:', err));
+          .then(res => res.json())
+          .then(resData => {
+            if (resData && resData.subject) {
+              console.log('Subject successfully saved in Supabase subjects table:', resData.subject);
+            }
+          })
+          .catch(err => console.error('Error saving subject to Supabase:', err));
       }
 
       showToast(`Subject "${newSubObj.subjectName}" (${newSubObj.type}) added! Use Assign Faculty button to assign a faculty.`, 'success', 3500);
@@ -3540,11 +3576,11 @@ export default function AdminDashboard({
             },
             body: JSON.stringify({ originalSub, newSubObj })
           })
-          .then(res => res.json())
-          .then(resData => {
-            console.log('Subject update synced to Supabase DB:', resData);
-          })
-          .catch(err => console.error('Error updating subject in Supabase DB:', err));
+            .then(res => res.json())
+            .then(resData => {
+              console.log('Subject update synced to Supabase DB:', resData);
+            })
+            .catch(err => console.error('Error updating subject in Supabase DB:', err));
         }
 
         showToast(`Subject "${newSubObj.subjectName}" updated successfully!`, 'success', 3000);
@@ -3754,11 +3790,11 @@ export default function AdminDashboard({
       try {
         sessionStorage.setItem('cached_admin_faculties', JSON.stringify(updatedFacultiesList));
         localStorage.setItem('admin_global_subjects_catalog', JSON.stringify(updatedGlobal));
-      } catch (e) {}
+      } catch (e) { }
 
       // Close modal & toast instantly!
-      const actionText = selectedAssignFacultyIds.length > 0 
-        ? `Faculty assigned successfully to "${assigningSubject.subjectName || assigningSubject.name}"!` 
+      const actionText = selectedAssignFacultyIds.length > 0
+        ? `Faculty assigned successfully to "${assigningSubject.subjectName || assigningSubject.name}"!`
         : `Faculty unassigned for "${assigningSubject.subjectName || assigningSubject.name}".`;
       showToast(actionText, 'success', 3000);
       setShowAssignFacultyModal(false);
@@ -4293,9 +4329,13 @@ export default function AdminDashboard({
 
       if (resActive.ok) {
         const activeData = await resActive.json();
-        if (activeData.active) {
-          setActiveQrSessionDetails(activeData.session);
-          setQrSessionTimer(activeData.secondsLeft);
+        if (activeData.active && activeData.session) {
+          const sess = activeData.session;
+          const clockOffsetMs = sess.serverNow ? (sess.serverNow - Date.now()) : 0;
+          setActiveQrSessionDetails(prev => {
+            if (prev && prev.id === sess.id) return prev;
+            return { ...sess, clockOffsetMs };
+          });
         } else {
           setActiveQrSessionDetails(null);
           setQrSessionTimer(0);
@@ -4427,7 +4467,7 @@ export default function AdminDashboard({
             const bc = new BroadcastChannel('attendance_system_sync');
             bc.postMessage({ type: 'DATA_CHANGED' });
             bc.close();
-          } catch (e) {}
+          } catch (e) { }
         }
       }
     } catch (err) {
@@ -4457,7 +4497,7 @@ export default function AdminDashboard({
             const bc = new BroadcastChannel('attendance_system_sync');
             bc.postMessage({ type: 'DATA_CHANGED' });
             bc.close();
-          } catch (e) {}
+          } catch (e) { }
         }
       } else {
         const data = await res.json();
@@ -4493,7 +4533,7 @@ export default function AdminDashboard({
             const bc = new BroadcastChannel('attendance_system_sync');
             bc.postMessage({ type: 'DATA_CHANGED' });
             bc.close();
-          } catch (e) {}
+          } catch (e) { }
         }
       } else {
         const data = await res.json();
@@ -4700,7 +4740,7 @@ export default function AdminDashboard({
               localStorage.removeItem(k);
             }
           });
-        } catch (e) {}
+        } catch (e) { }
       }
       fetchStats();
       fetchLiveLogs();
@@ -4725,7 +4765,7 @@ export default function AdminDashboard({
             refreshAll();
           }
         };
-      } catch (e) {}
+      } catch (e) { }
     }
 
     let eventSource = null;
@@ -4738,9 +4778,9 @@ export default function AdminDashboard({
             if (data && (data.type === 'DATA_CHANGED' || data.type === 'FACULTY_CHANGED' || data.type === 'STUDENT_CHANGED')) {
               refreshAll(data);
             }
-          } catch (err) {}
+          } catch (err) { }
         };
-      } catch (e) {}
+      } catch (e) { }
     }
 
     return () => {
@@ -4750,33 +4790,47 @@ export default function AdminDashboard({
     };
   }, []);
 
-  // Handle QR session timers
+  // Handle QR session timers (wall-clock synced with server createdAt so rotating QR matches backend strictly)
   useEffect(() => {
-    let timerInterval;
-    if (activeQrSessionDetails && qrSessionTimer > 0) {
-      timerInterval = setInterval(() => {
-        setQrSessionTimer(prev => {
-          if (prev <= 1) {
-            setActiveQrSessionDetails(null);
-            fetchStats();
-            return 0;
-          }
-          const ROTATE_INTERVAL = qrCodeTime || 10;
-          const elapsed = 120 - (prev - 1);
-          const totalTokens = activeQrSessionDetails?.tokens?.length || 12;
-          const idx = Math.min(totalTokens - 1, Math.floor(elapsed / ROTATE_INTERVAL));
-          setTokenIndex(idx);
-          setQrCodeTimer(ROTATE_INTERVAL - (elapsed % ROTATE_INTERVAL));
-          return prev - 1;
-        });
-      }, 1000);
-    } else {
+    if (!activeQrSessionDetails) {
       setQrSessionTimer(0);
       setQrCodeTimer(0);
       setTokenIndex(0);
+      return;
     }
+
+    const syncQrTimers = () => {
+      const ROTATE_INTERVAL = activeQrSessionDetails?.qr_time || qrCodeTime || 10;
+      const totalTokens = activeQrSessionDetails?.tokens?.length || 12;
+      const clockOffsetMs = activeQrSessionDetails?.clockOffsetMs || 0;
+      const approxNow = Date.now() + clockOffsetMs;
+      const createdMs = new Date(activeQrSessionDetails.createdAt).getTime();
+      const expiresMs = new Date(activeQrSessionDetails.expiresAt).getTime();
+
+      if (isNaN(createdMs) || isNaN(expiresMs)) return;
+
+      if (approxNow >= expiresMs) {
+        setActiveQrSessionDetails(null);
+        setQrSessionTimer(0);
+        setQrCodeTimer(0);
+        fetchStats();
+        return;
+      }
+
+      const elapsedMs = Math.max(0, approxNow - createdMs);
+      const idx = Math.min(totalTokens - 1, Math.floor(elapsedMs / (ROTATE_INTERVAL * 1000)));
+      const nextRotateSec = ROTATE_INTERVAL - (Math.floor(elapsedMs / 1000) % ROTATE_INTERVAL);
+      const nextSessionSec = Math.max(0, Math.ceil((expiresMs - approxNow) / 1000));
+
+      setTokenIndex(prev => (prev === idx ? prev : idx));
+      setQrCodeTimer(prev => (prev === nextRotateSec ? prev : nextRotateSec));
+      setQrSessionTimer(prev => (prev === nextSessionSec ? prev : nextSessionSec));
+    };
+
+    syncQrTimers();
+    const timerInterval = setInterval(syncQrTimers, 250);
     return () => clearInterval(timerInterval);
-  }, [activeQrSessionDetails, qrSessionTimer, qrCodeTime]);
+  }, [activeQrSessionDetails, qrCodeTime]);
 
   // QR Code Rendering Effect
   useEffect(() => {
@@ -5125,6 +5179,7 @@ export default function AdminDashboard({
           localStorage.setItem('attendance_user', JSON.stringify(data.user));
           if (data.token) localStorage.setItem('attendance_token', data.token);
         }
+        fetchFaculties();
         notifyDataChanged();
       } else {
         setProfileMessage({ text: data.error || 'Failed to update profile.', type: 'danger' });
@@ -5187,10 +5242,12 @@ export default function AdminDashboard({
       });
       const data = await res.json();
       if (res.ok) {
-        setActiveQrSessionDetails(data.session);
-        setQrSessionTimer(120);
+        const clockOffsetMs = data.session.serverNow ? (data.session.serverNow - Date.now()) : 0;
+        const rotTime = data.session.qr_time || qrCodeTime || 10;
+        setActiveQrSessionDetails({ ...data.session, clockOffsetMs });
+        setQrSessionTimer(data.session.secondsLeft || 120);
         setTokenIndex(0);
-        setQrCodeTimer(15);
+        setQrCodeTimer(rotTime);
         fetchStats();
       } else {
         showToast(data.error || 'Failed to start QR session', 'error');
@@ -5230,7 +5287,7 @@ export default function AdminDashboard({
     try {
       sessionStorage.setItem('cached_admin_students', JSON.stringify(optimisticList));
       localStorage.setItem('cached_admin_students', JSON.stringify(optimisticList));
-    } catch (e) {}
+    } catch (e) { }
 
     try {
       const payloadAllowedSems = allowedSemesters.length > 0
@@ -5263,7 +5320,7 @@ export default function AdminDashboard({
         try {
           sessionStorage.setItem('cached_admin_students', JSON.stringify(prevStudents));
           localStorage.setItem('cached_admin_students', JSON.stringify(prevStudents));
-        } catch (e) {}
+        } catch (e) { }
         fetchStudents(false);
         if (data.errors && Array.isArray(data.errors) && data.errors.length > 0) {
           Swal.fire({
@@ -5370,7 +5427,7 @@ export default function AdminDashboard({
         if (!isNaN(num) && isFinite(num)) {
           str = BigInt(Math.round(num)).toString();
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     // Remove trailing .0 or float decimal representations from Excel
@@ -5771,7 +5828,7 @@ export default function AdminDashboard({
 
     // 2. Mobile uniqueness check
     const cleanMobile = String(studentForm.mobile || '').trim();
-    const mobileExists = (students || []).find(s => 
+    const mobileExists = (students || []).find(s =>
       String(s.mobile || '').trim() === cleanMobile &&
       (!isEdit || String(s.id) !== String(studentForm.id))
     );
@@ -5783,7 +5840,7 @@ export default function AdminDashboard({
     // 3. Email uniqueness check
     if (studentForm.email && studentForm.email.trim()) {
       const cleanEmail = studentForm.email.trim().toLowerCase();
-      const emailExists = (students || []).find(s => 
+      const emailExists = (students || []).find(s =>
         s.email && String(s.email).trim().toLowerCase() === cleanEmail &&
         (!isEdit || String(s.id) !== String(studentForm.id))
       );
@@ -5948,7 +6005,7 @@ export default function AdminDashboard({
 
       const updated = customDepartments.filter(d => !targetSet.has(String(d.id)));
       setCustomDepartments(updated);
-      try { localStorage.setItem('admin_custom_departments', JSON.stringify(updated)); } catch (e) {}
+      try { localStorage.setItem('admin_custom_departments', JSON.stringify(updated)); } catch (e) { }
       setSelectedDepartmentIds(prev => prev.filter(id => !targetSet.has(String(id))));
 
       try {
@@ -6087,11 +6144,11 @@ export default function AdminDashboard({
           },
           body: JSON.stringify({ subjects: subjectsObjectsToDelete, deleteAll: isDeletingAll })
         })
-        .then(res => res.json())
-        .then(resData => {
-          console.log('Deleted subjects synced to Supabase DB:', resData);
-        })
-        .catch(err => console.error('Error deleting subjects from Supabase DB:', err));
+          .then(res => res.json())
+          .then(resData => {
+            console.log('Deleted subjects synced to Supabase DB:', resData);
+          })
+          .catch(err => console.error('Error deleting subjects from Supabase DB:', err));
       }
 
       // Delete subjects from globalSubjectsCatalog
@@ -6151,7 +6208,7 @@ export default function AdminDashboard({
           const toRemove = facultyUpdates[targetFacKey];
           let currentSubs = [];
           if (typeof f.subjects === 'string') {
-            try { currentSubs = JSON.parse(f.subjects); } catch(e) { currentSubs = []; }
+            try { currentSubs = JSON.parse(f.subjects); } catch (e) { currentSubs = []; }
           } else if (Array.isArray(f.subjects)) {
             currentSubs = f.subjects;
           }
@@ -6286,7 +6343,8 @@ export default function AdminDashboard({
 
   const isPrimaryAdminFaculty = (fac) => {
     if (!fac) return false;
-    if (fac.isPrimaryAdmin || fac.id === 'admin_primary' || String(fac.id) === '78') return true;
+    if (fac.isPrimaryAdmin || fac.id === 'admin_primary' || String(fac.id) === '78' || String(fac.id) === '86') return true;
+    if (fac.plain_password === 'Uses Admin Account (No separate password needed)') return true;
     const email = String(fac.email || fac.username || '').toLowerCase().trim();
     return email === 'admin@ljcca.edu';
   };
@@ -6577,7 +6635,7 @@ export default function AdminDashboard({
 
     const result = await Swal.fire({
       title: isAllSelected ? 'Reset ALL Device IDs?' : `Reset Device IDs for ${count} Student(s)?`,
-      text: isAllSelected 
+      text: isAllSelected
         ? `Are you sure you want to reset device bindings for ALL ${count} students? All students will be able to register new devices on next login.`
         : `Are you sure you want to reset device bindings for ${count} selected student(s)? They will be able to log in from new devices.`,
       icon: 'warning',
@@ -6777,29 +6835,29 @@ export default function AdminDashboard({
         },
         body: JSON.stringify(facultyForm)
       })
-      .then(async (res) => {
-        const data = await res.json();
-        if (res.ok) {
-          if (facultyForm.isPrimaryAdmin && onUpdateUser) {
-            onUpdateUser({
-              ...user,
-              roles: facultyForm.roles,
-              hasFacultyAccess: (facultyForm.roles || []).includes('faculty')
-            });
+        .then(async (res) => {
+          const data = await res.json();
+          if (res.ok) {
+            if (facultyForm.isPrimaryAdmin && onUpdateUser) {
+              onUpdateUser({
+                ...user,
+                roles: facultyForm.roles,
+                hasFacultyAccess: (facultyForm.roles || []).includes('faculty')
+              });
+            }
+            fetchFaculties(false);
+            fetchStats();
+            notifyDataChanged();
+          } else {
+            setFaculties(prevFacs);
+            showToast(data.error || 'Failed to save faculty', 'error');
           }
-          fetchFaculties(false);
-          fetchStats();
-          notifyDataChanged();
-        } else {
+        })
+        .catch((err) => {
+          console.error('Error saving faculty:', err);
           setFaculties(prevFacs);
-          showToast(data.error || 'Failed to save faculty', 'error');
-        }
-      })
-      .catch((err) => {
-        console.error('Error saving faculty:', err);
-        setFaculties(prevFacs);
-        showToast('Error connecting to backend', 'error');
-      });
+          showToast('Error connecting to backend', 'error');
+        });
       return;
     }
 
@@ -7528,7 +7586,7 @@ export default function AdminDashboard({
             }
           });
           window.dispatchEvent(new CustomEvent('app_data_changed', { detail: { entity: 'all', action: 'promote' } }));
-        } catch (e) {}
+        } catch (e) { }
         await Promise.all([
           fetchStudents(true),
           fetchStats(),
@@ -7908,7 +7966,7 @@ export default function AdminDashboard({
         setGlobalSubjectsCatalog(updatedGlobalCatalog);
         try {
           localStorage.setItem('admin_global_subjects_catalog', JSON.stringify(updatedGlobalCatalog));
-        } catch (e) {}
+        } catch (e) { }
 
         // 2. Sync to backend DB subjects table via POST /api/subjects/sync-all
         if (token) {
@@ -8893,17 +8951,17 @@ export default function AdminDashboard({
                   <h1 className="admin-banner-title">
                     {activeTab === 'dashboard' ? 'Dashboard' :
                       activeTab === 'departments' ? 'Department' :
-                      activeTab === 'students' ? 'Students' :
-                        activeTab === 'faculty' ? 'Faculty' :
-                          activeTab === 'attendance_logs' ? 'Attendance Logs' :
-                            activeTab === 'subjects' ? 'Subject' :
-                              activeTab === 'semesters' ? 'Semester' :
-                                activeTab === 'otp' ? 'QR Attendance' :
-                                activeTab === 'location' ? 'College Location' :
-                                  activeTab === 'leaves' ? 'Leave Request' :
-                                    activeTab === 'defaulters' ? 'Defaulters' :
-                                      activeTab === 'reports' ? 'Reports' :
-                                        activeTab === 'settings' ? 'Profile & Settings' : 'Dashboard'}
+                        activeTab === 'students' ? 'Students' :
+                          activeTab === 'faculty' ? 'Faculty' :
+                            activeTab === 'attendance_logs' ? 'Attendance Logs' :
+                              activeTab === 'subjects' ? 'Subject' :
+                                activeTab === 'semesters' ? 'Semester' :
+                                  activeTab === 'otp' ? 'QR Attendance' :
+                                    activeTab === 'location' ? 'College Location' :
+                                      activeTab === 'leaves' ? 'Leave Request' :
+                                        activeTab === 'defaulters' ? 'Defaulters' :
+                                          activeTab === 'reports' ? 'Reports' :
+                                            activeTab === 'settings' ? 'Profile & Settings' : 'Dashboard'}
                   </h1>
                   <p className="admin-banner-subtitle" style={{ margin: 0 }}>
                     Welcome back, <strong className="admin-banner-username">{user?.name || 'Parth Joshi'}</strong> 👋
@@ -11054,7 +11112,7 @@ export default function AdminDashboard({
                 padding: '16px',
                 boxSizing: 'border-box'
               }}
-              onClick={() => setShowAddDepartmentModal(false)}
+                onClick={() => setShowAddDepartmentModal(false)}
               >
                 <div
                   className="glass-panel"
@@ -11244,7 +11302,7 @@ export default function AdminDashboard({
                 padding: '16px',
                 boxSizing: 'border-box'
               }}
-              onClick={() => setShowAddSemesterModal(false)}
+                onClick={() => setShowAddSemesterModal(false)}
               >
                 <div
                   className="glass-panel"
@@ -12257,13 +12315,28 @@ export default function AdminDashboard({
                       </div>
                     ) : (
                       (() => {
+                        const getDeptShortName = (rawDept) => {
+                          const raw = String(rawDept || '').trim();
+                          if (!raw) return '';
+                          const clean = raw.toLowerCase();
+                          const match = (allDepartmentsList || []).find(d =>
+                            String(d.name || '').trim().toLowerCase() === clean ||
+                            String(d.code || '').trim().toLowerCase() === clean ||
+                            String(d.short_name || d.shortName || '').trim().toLowerCase() === clean
+                          );
+                          return match ? String(match.short_name || match.shortName || match.code || match.name || raw).trim() : raw;
+                        };
+
                         const filteredSemesters = allSemestersList.filter(sem => {
                           if (!semesterSearchQuery) return true;
                           const q = semesterSearchQuery.toLowerCase();
+                          const shortDept = getDeptShortName(sem.department || sem.program || '');
                           return (
                             sem.name.toLowerCase().includes(q) ||
                             String(sem.semNumber).includes(q) ||
+                            (sem.department && sem.department.toLowerCase().includes(q)) ||
                             (sem.program && sem.program.toLowerCase().includes(q)) ||
+                            (shortDept && shortDept.toLowerCase().includes(q)) ||
                             (sem.term && sem.term.toLowerCase().includes(q))
                           );
                         });
@@ -12294,6 +12367,7 @@ export default function AdminDashboard({
                                 const isChecked = selectedSemesterIds.includes(sem.id);
                                 const semNumVal = sem.semNumber || sem.id;
                                 const displayName = sem.name || `Semester ${semNumVal}`;
+                                const deptShortDisplay = getDeptShortName(sem.department || sem.program || '');
                                 const termVal = sem.term ? (sem.term.toLowerCase().includes('term') ? sem.term : `${sem.term} Term`) : 'Odd Term';
 
                                 return (
@@ -12313,7 +12387,7 @@ export default function AdminDashboard({
                                       {displayName}
                                     </td>
                                     <td style={{ fontWeight: '600', color: 'var(--text-secondary)', fontSize: '0.88rem', whiteSpace: 'nowrap' }}>
-                                      {sem.department || sem.program || '-'}
+                                      {deptShortDisplay || '-'}
                                     </td>
                                     <td style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', whiteSpace: 'nowrap' }}>
                                       <span style={{
@@ -12401,341 +12475,341 @@ export default function AdminDashboard({
                 {/* MASTER ATTENDANCE MATRIX GRID */}
                 <div className="matrix-container" style={{ display: 'flex', flexDirection: 'column', gap: '16px', width: '100%' }}>
 
-                    {/* Card 1: Interactive Filter & Search Toolbar */}
-                    <div className="glass-panel" style={{ ...styles.dashboardPanelCard, background: '#ffffff', border: '1.5px solid #cbd5e1', boxShadow: '0 2px 8px rgba(0, 0, 0, 0.04)', width: '100%', padding: isMobile ? '12px' : '16px 20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                      {/* Row 1: Search Input (Full Width) */}
-                      <div style={{ position: 'relative', width: '100%' }}>
-                        <Search size={16} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
-                        <input
-                          className="glass-input"
-                          placeholder="Search student by name, roll no, enrollment no..."
-                          value={matrixSearch}
-                          onChange={e => setMatrixSearch(e.target.value)}
-                          style={{
-                            width: '100%',
-                            paddingLeft: '40px',
-                            paddingRight: matrixSearch ? '36px' : '14px',
-                            height: '42px',
-                            fontSize: '0.88rem',
-                            borderRadius: '10px',
-                            border: '1.5px solid #cbd5e1',
-                            background: '#f8fafc',
-                            color: '#0f172a',
-                            outline: 'none',
-                            boxSizing: 'border-box'
-                          }}
-                        />
+                  {/* Card 1: Interactive Filter & Search Toolbar */}
+                  <div className="glass-panel" style={{ ...styles.dashboardPanelCard, background: '#ffffff', border: '1.5px solid #cbd5e1', boxShadow: '0 2px 8px rgba(0, 0, 0, 0.04)', width: '100%', padding: isMobile ? '12px' : '16px 20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    {/* Row 1: Search Input (Full Width) */}
+                    <div style={{ position: 'relative', width: '100%' }}>
+                      <Search size={16} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
+                      <input
+                        className="glass-input"
+                        placeholder="Search student by name, roll no, enrollment no..."
+                        value={matrixSearch}
+                        onChange={e => setMatrixSearch(e.target.value)}
+                        style={{
+                          width: '100%',
+                          paddingLeft: '40px',
+                          paddingRight: matrixSearch ? '36px' : '14px',
+                          height: '42px',
+                          fontSize: '0.88rem',
+                          borderRadius: '10px',
+                          border: '1.5px solid #cbd5e1',
+                          background: '#f8fafc',
+                          color: '#0f172a',
+                          outline: 'none',
+                          boxSizing: 'border-box'
+                        }}
+                      />
+                      {matrixSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setMatrixSearch('')}
+                          style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', display: 'flex', alignItems: 'center' }}
+                        >
+                          <X size={16} />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Row 2: Filter Controls + Reset Button */}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', width: '100%' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', flex: '1 1 auto' }}>
+                        {/* Date Range Selector */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'nowrap' }}>
+                          <select
+                            value={matrixDateMode}
+                            onChange={e => setMatrixDateMode(e.target.value)}
+                            style={{ height: '36px', padding: '6px 12px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.82rem', fontWeight: '600', background: '#ffffff', color: '#1e293b', cursor: 'pointer', boxSizing: 'border-box', outline: 'none' }}
+                          >
+                            <option value="all">All Recorded Dates</option>
+                            <option value="month">By Month</option>
+                            <option value="custom">Custom Date Range</option>
+                            <option value="single">Single Date</option>
+                          </select>
+
+                          {matrixDateMode === 'month' && (
+                            <input
+                              type="month"
+                              value={matrixMonth}
+                              onChange={e => setMatrixMonth(e.target.value)}
+                              style={{ height: '36px', padding: '6px 12px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.82rem', fontWeight: '600', background: '#ffffff', color: '#1e293b', boxSizing: 'border-box', outline: 'none' }}
+                            />
+                          )}
+
+                          {matrixDateMode === 'custom' && (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'nowrap' }}>
+                              <input
+                                type="date"
+                                value={matrixStartDate}
+                                onChange={e => setMatrixStartDate(e.target.value)}
+                                style={{ height: '36px', padding: '6px 10px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.82rem', fontWeight: '600', background: '#ffffff', color: '#1e293b', boxSizing: 'border-box', outline: 'none' }}
+                              />
+                              <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>to</span>
+                              <input
+                                type="date"
+                                value={matrixEndDate}
+                                onChange={e => setMatrixEndDate(e.target.value)}
+                                style={{ height: '36px', padding: '6px 10px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.82rem', fontWeight: '600', background: '#ffffff', color: '#1e293b', boxSizing: 'border-box', outline: 'none' }}
+                              />
+                            </div>
+                          )}
+
+                          {matrixDateMode === 'single' && (
+                            <input
+                              type="date"
+                              value={matrixSingleDate}
+                              onChange={e => setMatrixSingleDate(e.target.value)}
+                              style={{ height: '36px', padding: '6px 12px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.82rem', fontWeight: '600', background: '#ffffff', color: '#1e293b', boxSizing: 'border-box', outline: 'none' }}
+                            />
+                          )}
+                        </div>
+
+                        {/* Semester Filter */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <Folder size={14} color="#f59e0b" />
+                          <select
+                            value={(selectedSemFolder && selectedSemFolder !== 'ALL') ? selectedSemFolder : (availableSemesters[0] || '1')}
+                            onChange={e => {
+                              setSelectedSemFolder(e.target.value);
+                              setMatrixSearch('');
+                              setMatrixDivFilter(availableSemesterDivisions[0] || 'A');
+                              setMatrixSubjectFilter('ALL');
+                              setMatrixStatusFilter('ALL');
+                            }}
+                            style={{ height: '36px', padding: '6px 12px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.82rem', fontWeight: '700', background: '#ffffff', color: '#1e293b', cursor: 'pointer', boxSizing: 'border-box', outline: 'none' }}
+                          >
+                            {(availableSemesters && availableSemesters.length > 0 ? availableSemesters : ['1', '2', '3', '4', '5', '6', '7', '8']).map(sem => (
+                              <option key={sem} value={sem}>Semester {sem}</option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {/* Division Filter */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <Layers size={14} color="var(--text-muted)" />
+                          <select
+                            value={matrixDivFilter}
+                            onChange={e => setMatrixDivFilter(e.target.value)}
+                            style={{ height: '36px', padding: '6px 12px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.82rem', fontWeight: '600', background: '#ffffff', color: '#1e293b', cursor: 'pointer', boxSizing: 'border-box', outline: 'none' }}
+                          >
+                            <option value="ALL">All Divisions</option>
+                            {(availableSemesterDivisions && availableSemesterDivisions.length > 0 ? availableSemesterDivisions : ['A', 'B', 'C', 'D']).map(div => (
+                              <option key={div} value={div}>Division {div}</option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {/* Subject Filter */}
+                        {(matrixData?.uniqueSubjects || []).length > 0 && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <BookOpen size={14} color="var(--text-muted)" />
+                            <select
+                              value={matrixSubjectFilter}
+                              onChange={e => setMatrixSubjectFilter(e.target.value)}
+                              style={{ height: '36px', padding: '6px 12px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.82rem', fontWeight: '600', background: '#ffffff', color: '#1e293b', maxWidth: '160px', cursor: 'pointer', boxSizing: 'border-box', outline: 'none' }}
+                            >
+                              <option value="ALL">All Subjects</option>
+                              {matrixData.uniqueSubjects.map(sub => (
+                                <option key={sub} value={sub}>{cleanSubjectTitle(sub)}</option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+
+                        {/* Status Filter */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <Filter size={14} color="var(--text-muted)" />
+                          <select
+                            value={matrixStatusFilter}
+                            onChange={e => setMatrixStatusFilter(e.target.value)}
+                            style={{ height: '36px', padding: '6px 12px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.82rem', fontWeight: '600', background: '#ffffff', color: '#1e293b', cursor: 'pointer', boxSizing: 'border-box', outline: 'none' }}
+                          >
+                            <option value="ALL">All Statuses</option>
+                            <option value="regular">Safe (≥ 75%)</option>
+                            <option value="defaulter">Defaulters (&lt; 75%)</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      {/* Reset Filters Button */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMatrixSearch('');
+                          setMatrixDateMode('all');
+                          setMatrixMonth('');
+                          setMatrixStartDate('');
+                          setMatrixEndDate('');
+                          setMatrixSingleDate('');
+                          setSelectedSemFolder(availableSemesters[0] || '1');
+                          setMatrixDivFilter('ALL');
+                          setMatrixSubjectFilter('ALL');
+                          setMatrixStatusFilter('ALL');
+                        }}
+                        title="Reset all search & filter values"
+                        style={{
+                          height: '36px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '0 14px',
+                          borderRadius: '8px',
+                          border: '1.5px solid #cbd5e1',
+                          background: '#f8fafc',
+                          color: '#475569',
+                          fontSize: '0.82rem',
+                          fontWeight: '700',
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                          transition: 'all 0.15s ease',
+                          marginLeft: 'auto',
+                          boxSizing: 'border-box'
+                        }}
+                        onMouseEnter={e => { e.currentTarget.style.background = '#fee2e2'; e.currentTarget.style.color = '#dc2626'; e.currentTarget.style.borderColor = '#f87171'; }}
+                        onMouseLeave={e => { e.currentTarget.style.background = '#f8fafc'; e.currentTarget.style.color = '#475569'; e.currentTarget.style.borderColor = '#cbd5e1'; }}
+                      >
+                        <RotateCcw size={14} />
+                        Reset Filters
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Card 2: KPI Metrics Summary Statistics */}
+                  <div className="glass-panel" style={{ ...styles.dashboardPanelCard, background: '#ffffff', border: '1.5px solid #cbd5e1', boxShadow: '0 2px 8px rgba(0, 0, 0, 0.04)', width: '100%', padding: isMobile ? '14px 12px' : '18px 22px' }}>
+                    <div className="matrix-kpi-grid" style={{ margin: 0 }}>
+                      <div className="matrix-kpi-card" style={{ background: '#ffffff', border: '1.5px solid #e2e8f0' }}>
+                        <div className="matrix-kpi-icon-badge blue">
+                          <Users size={22} color="#0284c7" />
+                        </div>
+                        <div>
+                          <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>
+                            Total Students
+                          </div>
+                          <div style={{ fontSize: '1.25rem', fontWeight: '800', color: '#0f172a' }}>
+                            {matrixData?.summary?.totalStudents || processedMatrixStudents.length}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="matrix-kpi-card" style={{ background: '#ffffff', border: '1.5px solid #e2e8f0' }}>
+                        <div className="matrix-kpi-icon-badge amber">
+                          <BookOpen size={22} color="#f59e0b" />
+                        </div>
+                        <div>
+                          <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>
+                            Lectures Conducted
+                          </div>
+                          <div style={{ fontSize: '1.25rem', fontWeight: '800', color: '#0f172a' }}>
+                            {matrixData?.summary?.totalLectures || matrixData?.columns?.length || 0}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="matrix-kpi-card" style={{ background: '#ffffff', border: '1.5px solid #e2e8f0' }}>
+                        <div className="matrix-kpi-icon-badge emerald">
+                          <TrendingUp size={22} color="#10b981" />
+                        </div>
+                        <div>
+                          <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>
+                            Avg Class Attendance
+                          </div>
+                          <div style={{ fontSize: '1.25rem', fontWeight: '800', color: (matrixData?.summary?.overallAttendancePct || 0) >= 75 ? '#10b981' : (matrixData?.summary?.overallAttendancePct || 0) >= 60 ? '#f59e0b' : '#ef4444' }}>
+                            {matrixData?.summary?.overallAttendancePct || 0}%
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="matrix-kpi-card" style={{ background: '#ffffff', border: '1.5px solid #e2e8f0' }}>
+                        <div className="matrix-kpi-icon-badge green">
+                          <CheckCircle size={22} color="#16a34a" />
+                        </div>
+                        <div>
+                          <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>
+                            Safe (≥ 75%)
+                          </div>
+                          <div style={{ fontSize: '1.25rem', fontWeight: '800', color: '#16a34a' }}>
+                            {matrixData?.summary?.highAttendanceCount || 0}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="matrix-kpi-card" style={{ background: '#ffffff', border: '1.5px solid #e2e8f0' }}>
+                        <div className="matrix-kpi-icon-badge red">
+                          <AlertTriangle size={22} color="#ef4444" />
+                        </div>
+                        <div>
+                          <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>
+                            Short Attendance (&lt; 75%)
+                          </div>
+                          <div style={{ fontSize: '1.25rem', fontWeight: '800', color: '#ef4444' }}>
+                            {matrixData?.summary?.lowAttendanceCount || 0}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Card 4: Attendance Log Table */}
+                  <div className="glass-panel" style={{ ...styles.dashboardPanelCard, background: '#ffffff', border: '1.5px solid #cbd5e1', boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)', width: '100%', padding: isMobile ? '8px 6px' : '14px' }}>
+                    {matrixLoading ? (
+                      <div style={{ textAlign: 'center', padding: '60px 20px', background: '#f8fafc', borderRadius: '14px', border: '1px solid #e2e8f0' }}>
+                        <RefreshCw size={36} color="#f59e0b" className="spin-icon" style={{ marginBottom: '14px' }} />
+                        <div style={{ fontSize: '1rem', fontWeight: '700', color: '#0f172a', marginBottom: '4px' }}>
+                          Loading Semester {selectedSemFolder} Attendance Sheet...
+                        </div>
+                        <div style={{ fontSize: '0.82rem', color: '#64748b' }}>
+                          Compiling all student records, conducted lectures, and punch-in timestamps.
+                        </div>
+                      </div>
+                    ) : displayedMatrixStudents.length === 0 ? (
+                      <div style={{ textAlign: 'center', padding: '50px 20px', background: '#f8fafc', borderRadius: '14px', border: '1px solid #e2e8f0' }}>
+                        <Users size={38} color="#64748b" style={{ marginBottom: '10px', opacity: 0.5 }} />
+                        <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a', marginBottom: '4px' }}>
+                          No matching student records found
+                        </div>
+                        <div style={{ fontSize: '0.82rem', color: '#64748b', marginBottom: '12px' }}>
+                          Try clearing your search query or adjusting your status and division filters.
+                        </div>
                         {matrixSearch && (
                           <button
-                            type="button"
                             onClick={() => setMatrixSearch('')}
-                            style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', display: 'flex', alignItems: 'center' }}
+                            className="btn btn-secondary"
+                            style={{ padding: '5px 14px', fontSize: '0.8rem', background: '#f1f5f9', color: '#1e293b', border: '1px solid #cbd5e1' }}
                           >
-                            <X size={16} />
+                            Clear Search
                           </button>
                         )}
                       </div>
-
-                      {/* Row 2: Filter Controls + Reset Button */}
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', width: '100%' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', flex: '1 1 auto' }}>
-                          {/* Date Range Selector */}
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'nowrap' }}>
-                            <select
-                              value={matrixDateMode}
-                              onChange={e => setMatrixDateMode(e.target.value)}
-                              style={{ height: '36px', padding: '6px 12px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.82rem', fontWeight: '600', background: '#ffffff', color: '#1e293b', cursor: 'pointer', boxSizing: 'border-box', outline: 'none' }}
-                            >
-                              <option value="all">All Recorded Dates</option>
-                              <option value="month">By Month</option>
-                              <option value="custom">Custom Date Range</option>
-                              <option value="single">Single Date</option>
-                            </select>
-
-                            {matrixDateMode === 'month' && (
-                              <input
-                                type="month"
-                                value={matrixMonth}
-                                onChange={e => setMatrixMonth(e.target.value)}
-                                style={{ height: '36px', padding: '6px 12px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.82rem', fontWeight: '600', background: '#ffffff', color: '#1e293b', boxSizing: 'border-box', outline: 'none' }}
-                              />
-                            )}
-
-                            {matrixDateMode === 'custom' && (
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'nowrap' }}>
-                                <input
-                                  type="date"
-                                  value={matrixStartDate}
-                                  onChange={e => setMatrixStartDate(e.target.value)}
-                                  style={{ height: '36px', padding: '6px 10px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.82rem', fontWeight: '600', background: '#ffffff', color: '#1e293b', boxSizing: 'border-box', outline: 'none' }}
-                                />
-                                <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>to</span>
-                                <input
-                                  type="date"
-                                  value={matrixEndDate}
-                                  onChange={e => setMatrixEndDate(e.target.value)}
-                                  style={{ height: '36px', padding: '6px 10px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.82rem', fontWeight: '600', background: '#ffffff', color: '#1e293b', boxSizing: 'border-box', outline: 'none' }}
-                                />
-                              </div>
-                            )}
-
-                            {matrixDateMode === 'single' && (
-                              <input
-                                type="date"
-                                value={matrixSingleDate}
-                                onChange={e => setMatrixSingleDate(e.target.value)}
-                                style={{ height: '36px', padding: '6px 12px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.82rem', fontWeight: '600', background: '#ffffff', color: '#1e293b', boxSizing: 'border-box', outline: 'none' }}
-                              />
-                            )}
-                          </div>
-
-                          {/* Semester Filter */}
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <Folder size={14} color="#f59e0b" />
-                            <select
-                              value={(selectedSemFolder && selectedSemFolder !== 'ALL') ? selectedSemFolder : (availableSemesters[0] || '1')}
-                              onChange={e => {
-                                setSelectedSemFolder(e.target.value);
-                                setMatrixSearch('');
-                                setMatrixDivFilter(availableSemesterDivisions[0] || 'A');
-                                setMatrixSubjectFilter('ALL');
-                                setMatrixStatusFilter('ALL');
-                              }}
-                              style={{ height: '36px', padding: '6px 12px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.82rem', fontWeight: '700', background: '#ffffff', color: '#1e293b', cursor: 'pointer', boxSizing: 'border-box', outline: 'none' }}
-                            >
-                              {(availableSemesters && availableSemesters.length > 0 ? availableSemesters : ['1', '2', '3', '4', '5', '6', '7', '8']).map(sem => (
-                                <option key={sem} value={sem}>Semester {sem}</option>
-                              ))}
-                            </select>
-                          </div>
-
-                          {/* Division Filter */}
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <Layers size={14} color="var(--text-muted)" />
-                            <select
-                              value={matrixDivFilter}
-                              onChange={e => setMatrixDivFilter(e.target.value)}
-                              style={{ height: '36px', padding: '6px 12px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.82rem', fontWeight: '600', background: '#ffffff', color: '#1e293b', cursor: 'pointer', boxSizing: 'border-box', outline: 'none' }}
-                            >
-                              <option value="ALL">All Divisions</option>
-                              {(availableSemesterDivisions && availableSemesterDivisions.length > 0 ? availableSemesterDivisions : ['A', 'B', 'C', 'D']).map(div => (
-                                <option key={div} value={div}>Division {div}</option>
-                              ))}
-                            </select>
-                          </div>
-
-                          {/* Subject Filter */}
-                          {(matrixData?.uniqueSubjects || []).length > 0 && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <BookOpen size={14} color="var(--text-muted)" />
-                              <select
-                                value={matrixSubjectFilter}
-                                onChange={e => setMatrixSubjectFilter(e.target.value)}
-                                style={{ height: '36px', padding: '6px 12px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.82rem', fontWeight: '600', background: '#ffffff', color: '#1e293b', maxWidth: '160px', cursor: 'pointer', boxSizing: 'border-box', outline: 'none' }}
-                              >
-                                <option value="ALL">All Subjects</option>
-                                {matrixData.uniqueSubjects.map(sub => (
-                                  <option key={sub} value={sub}>{cleanSubjectTitle(sub)}</option>
-                                ))}
-                              </select>
-                            </div>
-                          )}
-
-                          {/* Status Filter */}
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <Filter size={14} color="var(--text-muted)" />
-                            <select
-                              value={matrixStatusFilter}
-                              onChange={e => setMatrixStatusFilter(e.target.value)}
-                              style={{ height: '36px', padding: '6px 12px', borderRadius: '8px', border: '1.5px solid #cbd5e1', fontSize: '0.82rem', fontWeight: '600', background: '#ffffff', color: '#1e293b', cursor: 'pointer', boxSizing: 'border-box', outline: 'none' }}
-                            >
-                              <option value="ALL">All Statuses</option>
-                              <option value="regular">Safe (≥ 75%)</option>
-                              <option value="defaulter">Defaulters (&lt; 75%)</option>
-                            </select>
-                          </div>
-                        </div>
-
-                        {/* Reset Filters Button */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMatrixSearch('');
-                            setMatrixDateMode('all');
-                            setMatrixMonth('');
-                            setMatrixStartDate('');
-                            setMatrixEndDate('');
-                            setMatrixSingleDate('');
-                            setSelectedSemFolder(availableSemesters[0] || '1');
-                            setMatrixDivFilter('ALL');
-                            setMatrixSubjectFilter('ALL');
-                            setMatrixStatusFilter('ALL');
-                          }}
-                          title="Reset all search & filter values"
-                          style={{
-                            height: '36px',
+                    ) : (
+                      <div>
+                        {/* Informational Banner if no lectures conducted yet */}
+                        {(!matrixData?.columns || matrixData.columns.length === 0) && (
+                          <div style={{
+                            padding: '12px 16px',
+                            borderRadius: '10px',
+                            background: '#fef3c7',
+                            border: '1px solid #fde68a',
+                            color: '#92400e',
+                            fontSize: '0.84rem',
                             display: 'flex',
                             alignItems: 'center',
-                            gap: '6px',
-                            padding: '0 14px',
-                            borderRadius: '8px',
-                            border: '1.5px solid #cbd5e1',
-                            background: '#f8fafc',
-                            color: '#475569',
-                            fontSize: '0.82rem',
-                            fontWeight: '700',
-                            cursor: 'pointer',
-                            whiteSpace: 'nowrap',
-                            transition: 'all 0.15s ease',
-                            marginLeft: 'auto',
-                            boxSizing: 'border-box'
-                          }}
-                          onMouseEnter={e => { e.currentTarget.style.background = '#fee2e2'; e.currentTarget.style.color = '#dc2626'; e.currentTarget.style.borderColor = '#f87171'; }}
-                          onMouseLeave={e => { e.currentTarget.style.background = '#f8fafc'; e.currentTarget.style.color = '#475569'; e.currentTarget.style.borderColor = '#cbd5e1'; }}
-                        >
-                          <RotateCcw size={14} />
-                          Reset Filters
-                        </button>
-                      </div>
-                    </div>
+                            gap: '10px',
+                            marginBottom: '12px'
+                          }}>
+                            <Clock size={18} color="#d97706" style={{ flexShrink: 0 }} />
+                            <div style={{ fontWeight: '500' }}>
+                              No attendance sessions have been conducted yet for Semester {selectedSemFolder}. Showing all enrolled students below. Date & Subject columns will automatically appear once lectures are conducted.
+                            </div>
+                          </div>
+                        )}
 
-                    {/* Card 2: KPI Metrics Summary Statistics */}
-                    <div className="glass-panel" style={{ ...styles.dashboardPanelCard, background: '#ffffff', border: '1.5px solid #cbd5e1', boxShadow: '0 2px 8px rgba(0, 0, 0, 0.04)', width: '100%', padding: isMobile ? '14px 12px' : '18px 22px' }}>
-                      <div className="matrix-kpi-grid" style={{ margin: 0 }}>
-                        <div className="matrix-kpi-card" style={{ background: '#ffffff', border: '1.5px solid #e2e8f0' }}>
-                          <div className="matrix-kpi-icon-badge blue">
-                            <Users size={22} color="#0284c7" />
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>
-                              Total Students
-                            </div>
-                            <div style={{ fontSize: '1.25rem', fontWeight: '800', color: '#0f172a' }}>
-                              {matrixData?.summary?.totalStudents || processedMatrixStudents.length}
-                            </div>
-                          </div>
-                        </div>
+                        {/* The Matrix Table Container */}
+                        {(() => {
+                          const showSemCol = false;
+                          const showDivCol = !matrixDivFilter || matrixDivFilter === 'ALL';
 
-                        <div className="matrix-kpi-card" style={{ background: '#ffffff', border: '1.5px solid #e2e8f0' }}>
-                          <div className="matrix-kpi-icon-badge amber">
-                            <BookOpen size={22} color="#f59e0b" />
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>
-                              Lectures Conducted
-                            </div>
-                            <div style={{ fontSize: '1.25rem', fontWeight: '800', color: '#0f172a' }}>
-                              {matrixData?.summary?.totalLectures || matrixData?.columns?.length || 0}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="matrix-kpi-card" style={{ background: '#ffffff', border: '1.5px solid #e2e8f0' }}>
-                          <div className="matrix-kpi-icon-badge emerald">
-                            <TrendingUp size={22} color="#10b981" />
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>
-                              Avg Class Attendance
-                            </div>
-                            <div style={{ fontSize: '1.25rem', fontWeight: '800', color: (matrixData?.summary?.overallAttendancePct || 0) >= 75 ? '#10b981' : (matrixData?.summary?.overallAttendancePct || 0) >= 60 ? '#f59e0b' : '#ef4444' }}>
-                              {matrixData?.summary?.overallAttendancePct || 0}%
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="matrix-kpi-card" style={{ background: '#ffffff', border: '1.5px solid #e2e8f0' }}>
-                          <div className="matrix-kpi-icon-badge green">
-                            <CheckCircle size={22} color="#16a34a" />
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>
-                              Safe (≥ 75%)
-                            </div>
-                            <div style={{ fontSize: '1.25rem', fontWeight: '800', color: '#16a34a' }}>
-                              {matrixData?.summary?.highAttendanceCount || 0}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="matrix-kpi-card" style={{ background: '#ffffff', border: '1.5px solid #e2e8f0' }}>
-                          <div className="matrix-kpi-icon-badge red">
-                            <AlertTriangle size={22} color="#ef4444" />
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#64748b', textTransform: 'uppercase' }}>
-                              Short Attendance (&lt; 75%)
-                            </div>
-                            <div style={{ fontSize: '1.25rem', fontWeight: '800', color: '#ef4444' }}>
-                              {matrixData?.summary?.lowAttendanceCount || 0}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Card 4: Attendance Log Table */}
-                    <div className="glass-panel" style={{ ...styles.dashboardPanelCard, background: '#ffffff', border: '1.5px solid #cbd5e1', boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)', width: '100%', padding: isMobile ? '8px 6px' : '14px' }}>
-                      {matrixLoading ? (
-                        <div style={{ textAlign: 'center', padding: '60px 20px', background: '#f8fafc', borderRadius: '14px', border: '1px solid #e2e8f0' }}>
-                          <RefreshCw size={36} color="#f59e0b" className="spin-icon" style={{ marginBottom: '14px' }} />
-                          <div style={{ fontSize: '1rem', fontWeight: '700', color: '#0f172a', marginBottom: '4px' }}>
-                            Loading Semester {selectedSemFolder} Attendance Sheet...
-                          </div>
-                          <div style={{ fontSize: '0.82rem', color: '#64748b' }}>
-                            Compiling all student records, conducted lectures, and punch-in timestamps.
-                          </div>
-                        </div>
-                      ) : displayedMatrixStudents.length === 0 ? (
-                        <div style={{ textAlign: 'center', padding: '50px 20px', background: '#f8fafc', borderRadius: '14px', border: '1px solid #e2e8f0' }}>
-                          <Users size={38} color="#64748b" style={{ marginBottom: '10px', opacity: 0.5 }} />
-                          <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a', marginBottom: '4px' }}>
-                            No matching student records found
-                          </div>
-                          <div style={{ fontSize: '0.82rem', color: '#64748b', marginBottom: '12px' }}>
-                            Try clearing your search query or adjusting your status and division filters.
-                          </div>
-                          {matrixSearch && (
-                            <button
-                              onClick={() => setMatrixSearch('')}
-                              className="btn btn-secondary"
-                              style={{ padding: '5px 14px', fontSize: '0.8rem', background: '#f1f5f9', color: '#1e293b', border: '1px solid #cbd5e1' }}
-                            >
-                              Clear Search
-                            </button>
-                          )}
-                        </div>
-                      ) : (
-                        <div>
-                          {/* Informational Banner if no lectures conducted yet */}
-                          {(!matrixData?.columns || matrixData.columns.length === 0) && (
-                            <div style={{
-                              padding: '12px 16px',
-                              borderRadius: '10px',
-                              background: '#fef3c7',
-                              border: '1px solid #fde68a',
-                              color: '#92400e',
-                              fontSize: '0.84rem',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '10px',
-                              marginBottom: '12px'
-                            }}>
-                              <Clock size={18} color="#d97706" style={{ flexShrink: 0 }} />
-                              <div style={{ fontWeight: '500' }}>
-                                No attendance sessions have been conducted yet for Semester {selectedSemFolder}. Showing all enrolled students below. Date & Subject columns will automatically appear once lectures are conducted.
-                              </div>
-                            </div>
-                          )}
-
-                          {/* The Matrix Table Container */}
-                          {(() => {
-                            const showSemCol = false;
-                            const showDivCol = !matrixDivFilter || matrixDivFilter === 'ALL';
-
-                            return (
-                              <>
-                                <div className="matrix-table-wrapper">
+                          return (
+                            <>
+                              <div className="matrix-table-wrapper">
                                 <table className="matrix-table">
                                   <thead>
                                     {/* Row 1: Roll No, Name, Sem (if All Sems), Div (if All Divs), Date Columns (spanning subjects), Summary Headers */}
@@ -13147,13 +13221,13 @@ export default function AdminDashboard({
                                   </button>
                                 </div>
                               )}
-                              </>
-                            );
-                          })()}
-                        </div>
-                      )}
-                    </div>
+                            </>
+                          );
+                        })()}
+                      </div>
+                    )}
                   </div>
+                </div>
 
                 {/* Cell Details Modal Popup */}
                 {selectedCellInfo && (
@@ -13394,187 +13468,187 @@ export default function AdminDashboard({
                   {(() => {
                     const PAGE_SIZE = 50;
                     const totalCount = filteredStudents.length;
-                  const totalPages = Math.ceil(totalCount / PAGE_SIZE) || 1;
-                  const currentPage = Math.min(stuPage, totalPages);
-                  const startIdx = (currentPage - 1) * PAGE_SIZE;
-                  const paginatedStudents = filteredStudents.slice(startIdx, startIdx + PAGE_SIZE);
+                    const totalPages = Math.ceil(totalCount / PAGE_SIZE) || 1;
+                    const currentPage = Math.min(stuPage, totalPages);
+                    const startIdx = (currentPage - 1) * PAGE_SIZE;
+                    const paginatedStudents = filteredStudents.slice(startIdx, startIdx + PAGE_SIZE);
 
-                  return (
-                    <>
-                      <div className="custom-table-container">
-                        {studentsLoading ? (
-                          <div style={{ textAlign: 'center', padding: '40px' }}>Loading student lists...</div>
-                        ) : filteredStudents.length === 0 ? (
-                          <div style={{ textAlign: 'center', padding: '50px 20px', color: 'var(--text-muted)' }}>
-                            <Users size={52} color="var(--text-muted)" style={{ marginBottom: '14px', opacity: 0.4 }} />
-                            <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: 'var(--text-primary)', margin: '0 0 6px 0' }}>
-                              {students.length === 0 ? 'No students added yet' : 'No matching students found'}
-                            </h4>
-                            <p style={{ fontSize: '0.85rem', maxWidth: '420px', margin: '0 auto 16px auto', color: 'var(--text-secondary)' }}>
-                              {students.length === 0
-                                ? 'You haven\'t added any students yet. Click the "Add Student" button above to add a student.'
-                                : 'No student records match your current search query or semester / division filter.'}
-                            </p>
-                            {students.length === 0 && (
-                              <button
-                                onClick={openAddModal}
-                                className="btn btn-primary"
-                                style={{ padding: '8px 18px', fontSize: '0.85rem', background: 'linear-gradient(135deg, #f59e0b, #d97706)', color: '#0f172a', border: 'none', gap: '6px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
-                              >
-                                <Plus size={16} color="#0f172a" /> Add Your First Student
-                              </button>
-                            )}
-                          </div>
-                        ) : (
-                          <table className="custom-table">
-                            <thead>
-                              <tr>
-                                <th style={{ width: '40px', textAlign: 'center' }}>
-                                  <input
-                                    type="checkbox"
-                                    checked={filteredStudents.length > 0 && filteredStudents.every(s => selectedStudentIds.includes(s.id))}
-                                    onChange={toggleSelectAllStudents}
-                                    title="Select / Unselect All"
-                                    style={{ cursor: 'pointer', width: '16px', height: '16px' }}
-                                  />
-                                </th>
-                                <th>Roll No</th>
-                                <th>Enrollment No</th>
-                                <th>Gmail ID</th>
-                                <th>Name</th>
-                                <th>Sem / Div</th>
-                                <th>Mobile</th>
-                                <th style={{ textAlign: 'center' }}>Device Binding</th>
-                                <th>Actions</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {paginatedStudents.map((student) => {
-                                const isChecked = selectedStudentIds.includes(student.id);
-                                return (
-                                  <tr key={student.id} style={{ background: isChecked ? 'rgba(147, 51, 234, 0.08)' : 'transparent' }}>
-                                    <td style={{ textAlign: 'center' }}>
-                                      <input
-                                        type="checkbox"
-                                        checked={isChecked}
-                                        onChange={() => toggleSelectStudent(student.id)}
-                                        style={{ cursor: 'pointer', width: '16px', height: '16px' }}
-                                      />
-                                    </td>
-                                    <td style={{ fontWeight: 600, color: 'var(--primary)' }}>{student.roll_no || '-'}</td>
-                                    <td>{student.enrollment_no}</td>
-                                    <td style={{ color: 'var(--text-secondary)', fontSize: '0.86rem' }}>{student.email || '—'}</td>
-                                    <td style={{ fontWeight: 600 }}>{student.name}</td>
-                                    <td style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
-                                      Sem {student.semester} - {student.division || '-'}
-                                    </td>
-                                    <td>{student.mobile}</td>
-                                    <td style={{ textAlign: 'center' }}>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleResetDeviceId(student.id, student.name, student.device_id)}
-                                        title={
-                                          student.device_id
-                                            ? `Bound Device ID: ${student.device_id} (Click to reset/unlock device)`
-                                            : 'Your device is already unlocked'
-                                        }
-                                        style={{
-                                          background: 'transparent',
-                                          border: 'none',
-                                          cursor: 'pointer',
-                                          fontSize: '1.25rem',
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          justifyContent: 'center',
-                                          padding: '4px 6px',
-                                          borderRadius: '6px',
-                                          lineHeight: 1,
-                                          transition: 'transform 0.15s ease, background 0.15s ease'
-                                        }}
-                                        onMouseEnter={(e) => {
-                                          e.currentTarget.style.transform = 'scale(1.25)';
-                                          e.currentTarget.style.background = 'rgba(0, 0, 0, 0.05)';
-                                        }}
-                                        onMouseLeave={(e) => {
-                                          e.currentTarget.style.transform = 'scale(1)';
-                                          e.currentTarget.style.background = 'transparent';
-                                        }}
-                                      >
-                                        {student.device_id ? '🔒' : '🔓'}
-                                      </button>
-                                    </td>
-                                    <td>
-                                      <div style={styles.actionButtonContainer}>
-                                        <button
-                                          className="admin-action-btn edit"
-                                          onClick={() => openEditModal(student)}
-                                          title="Edit Student Details"
-                                        >
-                                          <Edit size={14} />
-                                        </button>
-                                        <button
-                                          className="admin-action-btn delete"
-                                          onClick={() => handleDeleteStudent(student.id)}
-                                          title="Delete Student"
-                                        >
-                                          <Trash2 size={14} />
-                                        </button>
-                                      </div>
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        )}
-                      </div>
-
-                      {/* Pagination Control Bar */}
-                      {totalCount > 0 && (
-                        <div style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justify: 'space-between',
-                          marginTop: '16px',
-                          padding: '12px 16px',
-                          background: 'rgba(255,255,255,0.02)',
-                          borderRadius: '10px',
-                          border: '1px solid rgba(255,255,255,0.06)',
-                          flexWrap: 'wrap',
-                          gap: '10px'
-                        }}>
-                          <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                            Showing <strong>{startIdx + 1}</strong> - <strong>{Math.min(startIdx + PAGE_SIZE, totalCount)}</strong> of <strong>{totalCount}</strong> students
-                          </div>
-
-                          {totalPages > 1 && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                              <button
-                                className="btn btn-secondary"
-                                onClick={() => setStuPage(prev => Math.max(1, prev - 1))}
-                                disabled={currentPage <= 1}
-                                style={{ padding: '6px 12px', fontSize: '0.8rem' }}
-                              >
-                                ← Previous
-                              </button>
-                              <span style={{ fontSize: '0.85rem', color: 'var(--text-primary)', fontWeight: '600', padding: '0 8px' }}>
-                                Page {currentPage} of {totalPages}
-                              </span>
-                              <button
-                                className="btn btn-secondary"
-                                onClick={() => setStuPage(prev => Math.min(totalPages, prev + 1))}
-                                disabled={currentPage >= totalPages}
-                                style={{ padding: '6px 12px', fontSize: '0.8rem' }}
-                              >
-                                Next →
-                              </button>
+                    return (
+                      <>
+                        <div className="custom-table-container">
+                          {studentsLoading ? (
+                            <div style={{ textAlign: 'center', padding: '40px' }}>Loading student lists...</div>
+                          ) : filteredStudents.length === 0 ? (
+                            <div style={{ textAlign: 'center', padding: '50px 20px', color: 'var(--text-muted)' }}>
+                              <Users size={52} color="var(--text-muted)" style={{ marginBottom: '14px', opacity: 0.4 }} />
+                              <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: 'var(--text-primary)', margin: '0 0 6px 0' }}>
+                                {students.length === 0 ? 'No students added yet' : 'No matching students found'}
+                              </h4>
+                              <p style={{ fontSize: '0.85rem', maxWidth: '420px', margin: '0 auto 16px auto', color: 'var(--text-secondary)' }}>
+                                {students.length === 0
+                                  ? 'You haven\'t added any students yet. Click the "Add Student" button above to add a student.'
+                                  : 'No student records match your current search query or semester / division filter.'}
+                              </p>
+                              {students.length === 0 && (
+                                <button
+                                  onClick={openAddModal}
+                                  className="btn btn-primary"
+                                  style={{ padding: '8px 18px', fontSize: '0.85rem', background: 'linear-gradient(135deg, #f59e0b, #d97706)', color: '#0f172a', border: 'none', gap: '6px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                                >
+                                  <Plus size={16} color="#0f172a" /> Add Your First Student
+                                </button>
+                              )}
                             </div>
+                          ) : (
+                            <table className="custom-table">
+                              <thead>
+                                <tr>
+                                  <th style={{ width: '40px', textAlign: 'center' }}>
+                                    <input
+                                      type="checkbox"
+                                      checked={filteredStudents.length > 0 && filteredStudents.every(s => selectedStudentIds.includes(s.id))}
+                                      onChange={toggleSelectAllStudents}
+                                      title="Select / Unselect All"
+                                      style={{ cursor: 'pointer', width: '16px', height: '16px' }}
+                                    />
+                                  </th>
+                                  <th>Roll No</th>
+                                  <th>Enrollment No</th>
+                                  <th>Gmail ID</th>
+                                  <th>Name</th>
+                                  <th>Sem / Div</th>
+                                  <th>Mobile</th>
+                                  <th style={{ textAlign: 'center' }}>Device Binding</th>
+                                  <th>Actions</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {paginatedStudents.map((student) => {
+                                  const isChecked = selectedStudentIds.includes(student.id);
+                                  return (
+                                    <tr key={student.id} style={{ background: isChecked ? 'rgba(147, 51, 234, 0.08)' : 'transparent' }}>
+                                      <td style={{ textAlign: 'center' }}>
+                                        <input
+                                          type="checkbox"
+                                          checked={isChecked}
+                                          onChange={() => toggleSelectStudent(student.id)}
+                                          style={{ cursor: 'pointer', width: '16px', height: '16px' }}
+                                        />
+                                      </td>
+                                      <td style={{ fontWeight: 600, color: 'var(--primary)' }}>{student.roll_no || '-'}</td>
+                                      <td>{student.enrollment_no}</td>
+                                      <td style={{ color: 'var(--text-secondary)', fontSize: '0.86rem' }}>{student.email || '—'}</td>
+                                      <td style={{ fontWeight: 600 }}>{student.name}</td>
+                                      <td style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+                                        Sem {student.semester} - {student.division || '-'}
+                                      </td>
+                                      <td>{student.mobile}</td>
+                                      <td style={{ textAlign: 'center' }}>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleResetDeviceId(student.id, student.name, student.device_id)}
+                                          title={
+                                            student.device_id
+                                              ? `Bound Device ID: ${student.device_id} (Click to reset/unlock device)`
+                                              : 'Your device is already unlocked'
+                                          }
+                                          style={{
+                                            background: 'transparent',
+                                            border: 'none',
+                                            cursor: 'pointer',
+                                            fontSize: '1.25rem',
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            padding: '4px 6px',
+                                            borderRadius: '6px',
+                                            lineHeight: 1,
+                                            transition: 'transform 0.15s ease, background 0.15s ease'
+                                          }}
+                                          onMouseEnter={(e) => {
+                                            e.currentTarget.style.transform = 'scale(1.25)';
+                                            e.currentTarget.style.background = 'rgba(0, 0, 0, 0.05)';
+                                          }}
+                                          onMouseLeave={(e) => {
+                                            e.currentTarget.style.transform = 'scale(1)';
+                                            e.currentTarget.style.background = 'transparent';
+                                          }}
+                                        >
+                                          {student.device_id ? '🔒' : '🔓'}
+                                        </button>
+                                      </td>
+                                      <td>
+                                        <div style={styles.actionButtonContainer}>
+                                          <button
+                                            className="admin-action-btn edit"
+                                            onClick={() => openEditModal(student)}
+                                            title="Edit Student Details"
+                                          >
+                                            <Edit size={14} />
+                                          </button>
+                                          <button
+                                            className="admin-action-btn delete"
+                                            onClick={() => handleDeleteStudent(student.id)}
+                                            title="Delete Student"
+                                          >
+                                            <Trash2 size={14} />
+                                          </button>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
                           )}
                         </div>
-                      )}
-                    </>
-                  );
-                })()}
+
+                        {/* Pagination Control Bar */}
+                        {totalCount > 0 && (
+                          <div style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justify: 'space-between',
+                            marginTop: '16px',
+                            padding: '12px 16px',
+                            background: 'rgba(255,255,255,0.02)',
+                            borderRadius: '10px',
+                            border: '1px solid rgba(255,255,255,0.06)',
+                            flexWrap: 'wrap',
+                            gap: '10px'
+                          }}>
+                            <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                              Showing <strong>{startIdx + 1}</strong> - <strong>{Math.min(startIdx + PAGE_SIZE, totalCount)}</strong> of <strong>{totalCount}</strong> students
+                            </div>
+
+                            {totalPages > 1 && (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <button
+                                  className="btn btn-secondary"
+                                  onClick={() => setStuPage(prev => Math.max(1, prev - 1))}
+                                  disabled={currentPage <= 1}
+                                  style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+                                >
+                                  ← Previous
+                                </button>
+                                <span style={{ fontSize: '0.85rem', color: 'var(--text-primary)', fontWeight: '600', padding: '0 8px' }}>
+                                  Page {currentPage} of {totalPages}
+                                </span>
+                                <button
+                                  className="btn btn-secondary"
+                                  onClick={() => setStuPage(prev => Math.min(totalPages, prev + 1))}
+                                  disabled={currentPage >= totalPages}
+                                  style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+                                >
+                                  Next →
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
             )}
@@ -15311,16 +15385,16 @@ export default function AdminDashboard({
 
                   const defSource = (typeof defaulterStudentList !== 'undefined' && Array.isArray(defaulterStudentList))
                     ? defaulterStudentList.filter(st => {
-                        if (reportSemFilter && reportSemFilter !== 'ALL') {
-                          const stdSem = String(st.semester || st.sem || '1').replace(/\D/g, '').trim();
-                          if (stdSem !== String(reportSemFilter).replace(/\D/g, '').trim()) return false;
-                        }
-                        if (reportDivFilter && reportDivFilter !== 'ALL') {
-                          const stdDiv = String(st.division || st.div || 'A').trim().toUpperCase();
-                          if (stdDiv !== String(reportDivFilter).trim().toUpperCase()) return false;
-                        }
-                        return true;
-                      })
+                      if (reportSemFilter && reportSemFilter !== 'ALL') {
+                        const stdSem = String(st.semester || st.sem || '1').replace(/\D/g, '').trim();
+                        if (stdSem !== String(reportSemFilter).replace(/\D/g, '').trim()) return false;
+                      }
+                      if (reportDivFilter && reportDivFilter !== 'ALL') {
+                        const stdDiv = String(st.division || st.div || 'A').trim().toUpperCase();
+                        if (stdDiv !== String(reportDivFilter).trim().toUpperCase()) return false;
+                      }
+                      return true;
+                    })
                     : [];
 
                   if (reportSubjectFilter && reportSubjectFilter !== 'ALL') {
@@ -15672,253 +15746,253 @@ export default function AdminDashboard({
                         marginBottom: '24px',
                         width: '100%'
                       }}>
-                      {/* ROW 1 - CHART 1: Attendance Brackets Donut */}
-                      <div style={{
-                        background: '#ffffff',
-                        border: '1.5px solid #e2e8f0',
-                        borderRadius: '16px',
-                        padding: '24px',
-                        boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        justify: 'space-between'
-                      }}>
-                        <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
-                          Percentage Attendance
-                        </h4>
+                        {/* ROW 1 - CHART 1: Attendance Brackets Donut */}
                         <div style={{
+                          background: '#ffffff',
+                          border: '1.5px solid #e2e8f0',
+                          borderRadius: '16px',
+                          padding: '24px',
+                          boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
                           display: 'flex',
-                          alignItems: 'center',
-                          justify: 'space-between',
-                          gap: '20px',
-                          flexWrap: 'wrap',
-                          width: '100%'
+                          flexDirection: 'column',
+                          justify: 'space-between'
                         }}>
-                          <div style={{ position: 'relative', width: '150px', height: '150px', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto' }}>
-                            <svg viewBox="0 0 140 140" style={{ width: '140px', height: '140px', transform: 'rotate(-90deg)' }}>
-                              <circle cx="70" cy="70" r="52" fill="none" stroke="#f1f5f9" strokeWidth="18" />
-                              {donut1Segments.map((seg, i) => (
-                                <circle
-                                  key={i}
-                                  cx="70"
-                                  cy="70"
-                                  r="52"
-                                  fill="none"
-                                  stroke={seg.color}
-                                  strokeWidth="18"
-                                  strokeDasharray={seg.strokeDasharray}
-                                  strokeDashoffset={seg.strokeDashoffset}
-                                  style={{ transition: 'stroke-dasharray 0.5s ease' }}
-                                />
-                              ))}
-                            </svg>
-                            <div style={{ position: 'absolute', textAlign: 'center', pointerEvents: 'none' }}>
-                              <div style={{ fontSize: '1.6rem', fontWeight: '800', color: '#0f172a', lineHeight: 1 }}>
-                                {bracketTotal}
-                              </div>
-                              <div style={{ fontSize: '0.72rem', fontWeight: '600', color: '#64748b', marginTop: '2px' }}>
-                                Total students
-                              </div>
-                            </div>
-                          </div>
-
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', flex: 1, minWidth: '170px' }}>
-                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-                              <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: '#3b82f6', marginTop: '5px', flexShrink: 0 }} />
-                              <div>
-                                <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>90% - 100% Attendance</div>
-                                <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a' }}>{b90to100} Students</div>
-                              </div>
-                            </div>
-
-                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-                              <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: '#22c55e', marginTop: '5px', flexShrink: 0 }} />
-                              <div>
-                                <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>70% - 90% Attendance</div>
-                                <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a' }}>{b70to90} Students</div>
-                              </div>
-                            </div>
-
-                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-                              <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: '#f59e0b', marginTop: '5px', flexShrink: 0 }} />
-                              <div>
-                                <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>50% - 70% Attendance</div>
-                                <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a' }}>{b50to70} Students</div>
-                              </div>
-                            </div>
-
-                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-                              <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: '#ef4444', marginTop: '5px', flexShrink: 0 }} />
-                              <div>
-                                <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>Below 50% Attendance</div>
-                                <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a' }}>{bBelow50} Students</div>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* ROW 1 - CHART 2: Weekly Attendance Trend Bar Chart */}
-                      <div style={{
-                        background: '#ffffff',
-                        border: '1.5px solid #e2e8f0',
-                        borderRadius: '16px',
-                        padding: '24px',
-                        boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        justify: 'space-between'
-                      }}>
-                        <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
-                          Weekly Attendance Trend
-                        </h4>
-
-                        <div style={{ position: 'relative', height: '170px', display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', paddingLeft: '35px', paddingBottom: '24px' }}>
-                          {['100%', '75%', '50%', '25%', '0%'].map((lvl, idx) => (
-                            <div key={lvl} style={{ position: 'absolute', left: '0', right: '0', top: `${idx * 25}%`, display: 'flex', alignItems: 'center' }}>
-                              <span style={{ fontSize: '0.7rem', color: '#94a3b8', width: '30px', textAlign: 'right', paddingRight: '8px' }}>{lvl}</span>
-                              <div style={{ flex: 1, borderTop: '1px dashed #e2e8f0' }} />
-                            </div>
-                          ))}
-
-                          {weeklyData.map((d) => (
-                            <div key={d.day} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', zIndex: 1, width: '32px' }}>
-                              <span style={{ fontSize: '0.72rem', fontWeight: '700', color: '#1e293b', marginBottom: '4px' }}>
-                                {d.pct}%
-                              </span>
-                              <div style={{
-                                width: '24px',
-                                height: `${(d.pct / 100) * 115}px`,
-                                background: '#2563eb',
-                                borderRadius: '4px 4px 0 0',
-                                transition: 'height 0.4s ease'
-                              }} />
-                              <span style={{ fontSize: '0.75rem', fontWeight: '600', color: '#64748b', marginTop: '6px', position: 'absolute', bottom: '0' }}>
-                                {d.day}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', marginTop: '10px' }}>
-                          <span style={{ width: '10px', height: '10px', background: '#2563eb', borderRadius: '2px' }} />
-                          <span style={{ fontSize: '0.78rem', fontWeight: '600', color: '#475569' }}>Attendance %</span>
-                        </div>
-                      </div>
-
-                      {/* ROW 2 - CHART 3: Attendance Overview Donut */}
-                      <div style={{
-                        background: '#ffffff',
-                        border: '1.5px solid #e2e8f0',
-                        borderRadius: '16px',
-                        padding: '24px',
-                        boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        justify: 'space-between'
-                      }}>
-                        <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
-                          Attendance Overview
-                        </h4>
-
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '20px', flexWrap: 'wrap' }}>
-                          <div style={{ position: 'relative', width: '150px', height: '150px', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto' }}>
-                            <svg viewBox="0 0 140 140" style={{ width: '140px', height: '140px', transform: 'rotate(-90deg)' }}>
-                              <circle cx="70" cy="70" r="52" fill="none" stroke="#f1f5f9" strokeWidth="18" />
-                              {donut3Segments.map((seg, i) => (
-                                <circle
-                                  key={i}
-                                  cx="70"
-                                  cy="70"
-                                  r="52"
-                                  fill="none"
-                                  stroke={seg.color}
-                                  strokeWidth="18"
-                                  strokeDasharray={seg.strokeDasharray}
-                                  strokeDashoffset={seg.strokeDashoffset}
-                                  style={{ transition: 'stroke-dasharray 0.5s ease' }}
-                                />
-                              ))}
-                            </svg>
-                            <div style={{ position: 'absolute', textAlign: 'center', pointerEvents: 'none' }}>
-                              <div style={{ fontSize: '1.3rem', fontWeight: '800', color: '#0f172a', lineHeight: 1 }}>
-                                {totalOverviewLogs.toLocaleString()}
-                              </div>
-                              <div style={{ fontSize: '0.72rem', fontWeight: '600', color: '#64748b', marginTop: '2px' }}>
-                                Students
-                              </div>
-                            </div>
-                          </div>
-
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', flex: 1, minWidth: '160px' }}>
-                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-                              <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#2563eb', marginTop: '5px', flexShrink: 0 }} />
-                              <div>
-                                <div style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>Present</div>
-                                <div style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a' }}>
-                                  {presentLogs.toLocaleString()} ({presentPct}%)
+                          <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
+                            Percentage Attendance
+                          </h4>
+                          <div style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justify: 'space-between',
+                            gap: '20px',
+                            flexWrap: 'wrap',
+                            width: '100%'
+                          }}>
+                            <div style={{ position: 'relative', width: '150px', height: '150px', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto' }}>
+                              <svg viewBox="0 0 140 140" style={{ width: '140px', height: '140px', transform: 'rotate(-90deg)' }}>
+                                <circle cx="70" cy="70" r="52" fill="none" stroke="#f1f5f9" strokeWidth="18" />
+                                {donut1Segments.map((seg, i) => (
+                                  <circle
+                                    key={i}
+                                    cx="70"
+                                    cy="70"
+                                    r="52"
+                                    fill="none"
+                                    stroke={seg.color}
+                                    strokeWidth="18"
+                                    strokeDasharray={seg.strokeDasharray}
+                                    strokeDashoffset={seg.strokeDashoffset}
+                                    style={{ transition: 'stroke-dasharray 0.5s ease' }}
+                                  />
+                                ))}
+                              </svg>
+                              <div style={{ position: 'absolute', textAlign: 'center', pointerEvents: 'none' }}>
+                                <div style={{ fontSize: '1.6rem', fontWeight: '800', color: '#0f172a', lineHeight: 1 }}>
+                                  {bracketTotal}
+                                </div>
+                                <div style={{ fontSize: '0.72rem', fontWeight: '600', color: '#64748b', marginTop: '2px' }}>
+                                  Total students
                                 </div>
                               </div>
                             </div>
 
-                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-                              <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#ef4444', marginTop: '5px', flexShrink: 0 }} />
-                              <div>
-                                <div style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>Absent</div>
-                                <div style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a' }}>
-                                  {absentLogs.toLocaleString()} ({absentPct}%)
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', flex: 1, minWidth: '170px' }}>
+                              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                                <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: '#3b82f6', marginTop: '5px', flexShrink: 0 }} />
+                                <div>
+                                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>90% - 100% Attendance</div>
+                                  <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a' }}>{b90to100} Students</div>
+                                </div>
+                              </div>
+
+                              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                                <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: '#22c55e', marginTop: '5px', flexShrink: 0 }} />
+                                <div>
+                                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>70% - 90% Attendance</div>
+                                  <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a' }}>{b70to90} Students</div>
+                                </div>
+                              </div>
+
+                              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                                <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: '#f59e0b', marginTop: '5px', flexShrink: 0 }} />
+                                <div>
+                                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>50% - 70% Attendance</div>
+                                  <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a' }}>{b50to70} Students</div>
+                                </div>
+                              </div>
+
+                              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                                <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: '#ef4444', marginTop: '5px', flexShrink: 0 }} />
+                                <div>
+                                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>Below 50% Attendance</div>
+                                  <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a' }}>{bBelow50} Students</div>
                                 </div>
                               </div>
                             </div>
                           </div>
                         </div>
-                      </div>
 
-                      {/* ROW 2 - CHART 4: Class-wise Attendance Table */}
-                      <div style={{
-                        background: '#ffffff',
-                        border: '1.5px solid #e2e8f0',
-                        borderRadius: '16px',
-                        padding: '24px',
-                        boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
-                        display: 'flex',
-                        flexDirection: 'column'
-                      }}>
-                        <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
-                          Class-wise Attendance
-                        </h4>
+                        {/* ROW 1 - CHART 2: Weekly Attendance Trend Bar Chart */}
+                        <div style={{
+                          background: '#ffffff',
+                          border: '1.5px solid #e2e8f0',
+                          borderRadius: '16px',
+                          padding: '24px',
+                          boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justify: 'space-between'
+                        }}>
+                          <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
+                            Weekly Attendance Trend
+                          </h4>
 
-                        <div style={{ border: '1px solid #edf2f7', borderRadius: '10px', overflow: 'hidden' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
-                            <thead>
-                              <tr style={{ background: '#f8fafc', borderBottom: '1.5px solid #e2e8f0' }}>
-                                <th style={{ textAlign: 'left', padding: '10px 14px', fontWeight: '700', color: '#475569' }}>Class</th>
-                                <th style={{ textAlign: 'center', padding: '10px 14px', fontWeight: '700', color: '#475569' }}>Total Students</th>
-                                <th style={{ textAlign: 'right', padding: '10px 14px', fontWeight: '700', color: '#475569' }}>Attendance Rate</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {classData.map((cls, idx) => (
-                                <tr key={cls.name} style={{ borderBottom: idx < classData.length - 1 ? '1px solid #f1f5f9' : 'none' }}>
-                                  <td style={{ padding: '10px 14px', fontWeight: '600', color: '#1e293b' }}>{cls.name}</td>
-                                  <td style={{ padding: '10px 14px', textAlign: 'center', fontWeight: '600', color: '#475569' }}>{cls.count}</td>
-                                  <td style={{ padding: '10px 14px', textAlign: 'right' }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' }}>
-                                      <span style={{ fontWeight: '700', color: '#0f172a' }}>{cls.rate.toFixed(2)}%</span>
-                                      <div style={{ width: '60px', height: '6px', background: '#e2e8f0', borderRadius: '999px', overflow: 'hidden' }}>
-                                        <div style={{ width: `${cls.rate}%`, height: '100%', background: '#2563eb', borderRadius: '999px' }} />
-                                      </div>
-                                    </div>
-                                  </td>
+                          <div style={{ position: 'relative', height: '170px', display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', paddingLeft: '35px', paddingBottom: '24px' }}>
+                            {['100%', '75%', '50%', '25%', '0%'].map((lvl, idx) => (
+                              <div key={lvl} style={{ position: 'absolute', left: '0', right: '0', top: `${idx * 25}%`, display: 'flex', alignItems: 'center' }}>
+                                <span style={{ fontSize: '0.7rem', color: '#94a3b8', width: '30px', textAlign: 'right', paddingRight: '8px' }}>{lvl}</span>
+                                <div style={{ flex: 1, borderTop: '1px dashed #e2e8f0' }} />
+                              </div>
+                            ))}
+
+                            {weeklyData.map((d) => (
+                              <div key={d.day} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', zIndex: 1, width: '32px' }}>
+                                <span style={{ fontSize: '0.72rem', fontWeight: '700', color: '#1e293b', marginBottom: '4px' }}>
+                                  {d.pct}%
+                                </span>
+                                <div style={{
+                                  width: '24px',
+                                  height: `${(d.pct / 100) * 115}px`,
+                                  background: '#2563eb',
+                                  borderRadius: '4px 4px 0 0',
+                                  transition: 'height 0.4s ease'
+                                }} />
+                                <span style={{ fontSize: '0.75rem', fontWeight: '600', color: '#64748b', marginTop: '6px', position: 'absolute', bottom: '0' }}>
+                                  {d.day}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', marginTop: '10px' }}>
+                            <span style={{ width: '10px', height: '10px', background: '#2563eb', borderRadius: '2px' }} />
+                            <span style={{ fontSize: '0.78rem', fontWeight: '600', color: '#475569' }}>Attendance %</span>
+                          </div>
+                        </div>
+
+                        {/* ROW 2 - CHART 3: Attendance Overview Donut */}
+                        <div style={{
+                          background: '#ffffff',
+                          border: '1.5px solid #e2e8f0',
+                          borderRadius: '16px',
+                          padding: '24px',
+                          boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justify: 'space-between'
+                        }}>
+                          <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
+                            Attendance Overview
+                          </h4>
+
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '20px', flexWrap: 'wrap' }}>
+                            <div style={{ position: 'relative', width: '150px', height: '150px', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto' }}>
+                              <svg viewBox="0 0 140 140" style={{ width: '140px', height: '140px', transform: 'rotate(-90deg)' }}>
+                                <circle cx="70" cy="70" r="52" fill="none" stroke="#f1f5f9" strokeWidth="18" />
+                                {donut3Segments.map((seg, i) => (
+                                  <circle
+                                    key={i}
+                                    cx="70"
+                                    cy="70"
+                                    r="52"
+                                    fill="none"
+                                    stroke={seg.color}
+                                    strokeWidth="18"
+                                    strokeDasharray={seg.strokeDasharray}
+                                    strokeDashoffset={seg.strokeDashoffset}
+                                    style={{ transition: 'stroke-dasharray 0.5s ease' }}
+                                  />
+                                ))}
+                              </svg>
+                              <div style={{ position: 'absolute', textAlign: 'center', pointerEvents: 'none' }}>
+                                <div style={{ fontSize: '1.3rem', fontWeight: '800', color: '#0f172a', lineHeight: 1 }}>
+                                  {totalOverviewLogs.toLocaleString()}
+                                </div>
+                                <div style={{ fontSize: '0.72rem', fontWeight: '600', color: '#64748b', marginTop: '2px' }}>
+                                  Students
+                                </div>
+                              </div>
+                            </div>
+
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', flex: 1, minWidth: '160px' }}>
+                              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                                <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#2563eb', marginTop: '5px', flexShrink: 0 }} />
+                                <div>
+                                  <div style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>Present</div>
+                                  <div style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a' }}>
+                                    {presentLogs.toLocaleString()} ({presentPct}%)
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                                <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#ef4444', marginTop: '5px', flexShrink: 0 }} />
+                                <div>
+                                  <div style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>Absent</div>
+                                  <div style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a' }}>
+                                    {absentLogs.toLocaleString()} ({absentPct}%)
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* ROW 2 - CHART 4: Class-wise Attendance Table */}
+                        <div style={{
+                          background: '#ffffff',
+                          border: '1.5px solid #e2e8f0',
+                          borderRadius: '16px',
+                          padding: '24px',
+                          boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
+                          display: 'flex',
+                          flexDirection: 'column'
+                        }}>
+                          <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
+                            Class-wise Attendance
+                          </h4>
+
+                          <div style={{ border: '1px solid #edf2f7', borderRadius: '10px', overflow: 'hidden' }}>
+                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+                              <thead>
+                                <tr style={{ background: '#f8fafc', borderBottom: '1.5px solid #e2e8f0' }}>
+                                  <th style={{ textAlign: 'left', padding: '10px 14px', fontWeight: '700', color: '#475569' }}>Class</th>
+                                  <th style={{ textAlign: 'center', padding: '10px 14px', fontWeight: '700', color: '#475569' }}>Total Students</th>
+                                  <th style={{ textAlign: 'right', padding: '10px 14px', fontWeight: '700', color: '#475569' }}>Attendance Rate</th>
                                 </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                              </thead>
+                              <tbody>
+                                {classData.map((cls, idx) => (
+                                  <tr key={cls.name} style={{ borderBottom: idx < classData.length - 1 ? '1px solid #f1f5f9' : 'none' }}>
+                                    <td style={{ padding: '10px 14px', fontWeight: '600', color: '#1e293b' }}>{cls.name}</td>
+                                    <td style={{ padding: '10px 14px', textAlign: 'center', fontWeight: '600', color: '#475569' }}>{cls.count}</td>
+                                    <td style={{ padding: '10px 14px', textAlign: 'right' }}>
+                                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' }}>
+                                        <span style={{ fontWeight: '700', color: '#0f172a' }}>{cls.rate.toFixed(2)}%</span>
+                                        <div style={{ width: '60px', height: '6px', background: '#e2e8f0', borderRadius: '999px', overflow: 'hidden' }}>
+                                          <div style={{ width: `${cls.rate}%`, height: '100%', background: '#2563eb', borderRadius: '999px' }} />
+                                        </div>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    {/* SUMMARY REPORT CARDS (BELOW CHARTS) */}
+                      {/* SUMMARY REPORT CARDS (BELOW CHARTS) */}
                       <div className="admin-reports-summary-cards-container" style={{
                         display: 'grid',
                         gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
@@ -16511,274 +16585,274 @@ export default function AdminDashboard({
                     </button>
                   </div>
                 ) : (
-                    <form onSubmit={handleStudentSubmit} style={styles.modalForm}>
+                  <form onSubmit={handleStudentSubmit} style={styles.modalForm}>
                     <div style={styles.modalFormBody}>
                       <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Enrollment Number *</label>
-                      <input
-                        ref={firstStudentInputRef}
-                        type="text"
-                        className="glass-input"
-                        placeholder="e.g. 2100201190"
-                        value={studentForm.enrollment_no}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (/\D/.test(val)) {
-                            showToast('Enrollment number should contain digits only', 'warning', 2000);
-                          }
-                          const cleanVal = val.replace(/\D/g, '').slice(0, 10);
-                          setStudentForm({ ...studentForm, enrollment_no: cleanVal });
-                        }}
-                        onBlur={() => {
-                          setEnrollmentTouched(true);
-                        }}
-                        required
-                        pattern="^\d{10}$"
-                        title="Please enter valid enrollment number"
-                        disabled={modalMode === 'edit'}
-                        autoFocus
-                        tabIndex={1}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Tab' && e.shiftKey) {
-                            e.preventDefault();
-                            addStudentSaveBtnRef.current?.focus();
-                          }
-                        }}
-                        style={enrollmentTouched && !/^\d{10}$/.test(studentForm.enrollment_no || '') ? { borderColor: '#ff4d4f', boxShadow: '0 0 0 2px rgba(255, 77, 79, 0.2)' } : {}}
-                      />
-                      {enrollmentTouched && !/^\d{10}$/.test(studentForm.enrollment_no || '') && (
-                        <div style={{ color: '#ff4d4f', fontSize: '0.82rem', marginTop: '6px', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: 'rgba(255, 77, 79, 0.08)', padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(255, 77, 79, 0.25)' }}>
-                          ⚠️ Enrollment Number is required (Must be 10 digits)
-                        </div>
-                      )}
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Student Full Name *</label>
-                      <input
-                        type="text"
-                        className="glass-input"
-                        placeholder="e.g. Amit Patel"
-                        value={studentForm.name}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (/\d/.test(val)) {
-                            showToast('Student Name should contain letters only (No numbers allowed)', 'warning', 2500);
-                          }
-                          const cleanVal = val.replace(/\d/g, '');
-                          setStudentForm({ ...studentForm, name: cleanVal });
-                        }}
-                        onBlur={() => {
-                          setNameTouched(true);
-                        }}
-                        required
-                        tabIndex={2}
-                        style={nameTouched && (!studentForm.name || !studentForm.name.trim() || !/^[A-Za-z\s.'-]+$/.test(studentForm.name.trim())) ? { borderColor: '#ff4d4f', boxShadow: '0 0 0 2px rgba(255, 77, 79, 0.2)' } : {}}
-                      />
-                      {nameTouched && (!studentForm.name || !studentForm.name.trim()) && (
-                        <div style={{ color: '#ff4d4f', fontSize: '0.82rem', marginTop: '6px', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: 'rgba(255, 77, 79, 0.08)', padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(255, 77, 79, 0.25)' }}>
-                          ⚠️ Student Full Name is required
-                        </div>
-                      )}
-                      {nameTouched && studentForm.name && !/^[A-Za-z\s.'-]+$/.test(studentForm.name.trim()) && (
-                        <div style={{ color: '#ff4d4f', fontSize: '0.82rem', marginTop: '6px', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: 'rgba(255, 77, 79, 0.08)', padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(255, 77, 79, 0.25)' }}>
-                          ⚠️ Student Name should contain letters only (No numbers allowed)
-                        </div>
-                      )}
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Email ID (Gmail) *</label>
-                      <input
-                        type="email"
-                        className="glass-input"
-                        placeholder="e.g. student@college.com"
-                        value={studentForm.email || ''}
-                        onChange={(e) => setStudentForm({ ...studentForm, email: e.target.value.toLowerCase() })}
-                        required
-                        tabIndex={3}
-                        onBlur={(e) => {
-                          const val = e.target.value.trim();
-                          if (val && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
-                            showToast('Please enter a valid email address (e.g. student@college.com)', 'warning', 3000);
-                          }
-                        }}
-                      />
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Mobile Number *</label>
-                      <input
-                        type="text"
-                        className="glass-input"
-                        placeholder="e.g. 9876543210"
-                        value={studentForm.mobile}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (/\D/.test(val)) {
-                            showToast('Mobile number should contain digits only', 'warning', 2000);
-                          }
-                          const cleanVal = val.replace(/\D/g, '').slice(0, 10);
-                          setStudentForm({ ...studentForm, mobile: cleanVal });
-                        }}
-                        onBlur={() => {
-                          setMobileTouched(true);
-                        }}
-                        required
-                        pattern="^\d{10}$"
-                        title="Please enter valid 10-digit mobile number"
-                        tabIndex={4}
-                        style={mobileTouched && !/^\d{10}$/.test(studentForm.mobile || '') ? { borderColor: '#ff4d4f', boxShadow: '0 0 0 2px rgba(255, 77, 79, 0.2)' } : {}}
-                      />
-                      {mobileTouched && !/^\d{10}$/.test(studentForm.mobile || '') && (
-                        <div style={{ color: '#ff4d4f', fontSize: '0.82rem', marginTop: '6px', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: 'rgba(255, 77, 79, 0.08)', padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(255, 77, 79, 0.25)' }}>
-                          ⚠️ Mobile number is required (Must be 10 digits)
-                        </div>
-                      )}
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Department / Course *</label>
-                      <SearchableDepartmentSelect
-                        value={studentForm.course || ''}
-                        onChange={(val) => setStudentForm({ ...studentForm, course: val })}
-                        placeholder="Select Department"
-                        options={departmentSelectOptions}
-                        isDark={false}
-                        tabIndex={5}
-                      />
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Semester *</label>
-                      <SearchableSemesterSelect
-                        value={studentForm.semester}
-                        onChange={(val) => setStudentForm({ ...studentForm, semester: val })}
-                        placeholder="Select Semester"
-                        options={allSemestersList.map(s => ({ id: String(s.semNumber || s.id), label: s.name || `Semester ${s.semNumber || s.id}` }))}
-                        isDark={false}
-                        tabIndex={6}
-                      />
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Division / Section (Optional)</label>
-                      <input
-                        type="text"
-                        className="glass-input"
-                        placeholder="e.g. A, B, Div-1 (Leave blank if no division)"
-                        value={studentForm.division || ''}
-                        onChange={(e) => setStudentForm({ ...studentForm, division: e.target.value })}
-                        tabIndex={7}
-                      />
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Roll Number (Optional)</label>
-                      <input
-                        type="text"
-                        className="glass-input"
-                        placeholder="e.g. 101"
-                        value={studentForm.roll_no || ''}
-                        onChange={(e) => setStudentForm({ ...studentForm, roll_no: e.target.value })}
-                        tabIndex={8}
-                      />
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Gender</label>
-                      <select
-                        className="glass-input"
-                        value={studentForm.gender || ''}
-                        onChange={(e) => setStudentForm({ ...studentForm, gender: e.target.value })}
-                        tabIndex={9}
-                        style={{ width: '100%', padding: '10px 12px', boxSizing: 'border-box' }}
-                      >
-                        <option value="">-- Select Gender --</option>
-                        <option value="Male">Male</option>
-                        <option value="Female">Female</option>
-                        <option value="Other">Other</option>
-                        {studentForm.gender && !['Male', 'Female', 'Other'].includes(studentForm.gender) && (
-                          <option value={studentForm.gender}>{studentForm.gender}</option>
-                        )}
-                      </select>
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Date of Birth</label>
-                      <input
-                        type="date"
-                        className="glass-input"
-                        value={studentForm.dob || ''}
-                        onChange={(e) => setStudentForm({ ...studentForm, dob: e.target.value })}
-                        max={new Date().toISOString().split('T')[0]}
-                        tabIndex={10}
-                      />
-                    </div>
-
-
-
-                    {modalMode === 'edit' && (
-                      <div style={styles.formGroup}>
-                        <label style={styles.formLabel}>
-                          Device Binding Status (Device ID)
-                        </label>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                          <input
-                            type="text"
-                            className="glass-input"
-                            value={studentForm.device_id ? `Bound (${studentForm.device_id})` : 'Not Bound (Unlocked - Ready for First Login)'}
-                            readOnly
-                            style={{
-                              flex: 1,
-                              background: studentForm.device_id ? 'rgba(230, 244, 234, 0.6)' : 'rgba(255, 247, 237, 0.6)',
-                              color: studentForm.device_id ? '#137333' : '#c2410c',
-                              fontWeight: '600'
-                            }}
-                          />
-                          {studentForm.device_id && (
-                            <button
-                              type="button"
-                              onClick={() => handleResetDeviceId(studentForm.id, studentForm.name, studentForm.device_id)}
-                              style={{
-                                background: '#fee2e2',
-                                color: '#dc2626',
-                                border: '1px solid #fca5a5',
-                                fontWeight: '700',
-                                whiteSpace: 'nowrap',
-                                padding: '8px 14px',
-                                borderRadius: '8px',
-                                cursor: 'pointer',
-                                fontSize: '0.85rem'
-                              }}
-                            >
-                              🔓 Reset Device ID
-                            </button>
-                          )}
-                        </div>
-                        <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                          {studentForm.device_id
-                            ? 'Account is locked to this registered device. Click Reset Device ID to allow login from a new device.'
-                            : 'Account is unlocked. When the student logs in next time, their new device will be bound automatically.'}
-                        </span>
-                      </div>
-                    )}
-
-                    {modalMode === 'edit' && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '10px' }}>
+                        <label style={styles.formLabel}>Enrollment Number *</label>
                         <input
-                          type="checkbox"
-                          id="resetPass"
-                          checked={studentForm.resetPassword || false}
-                          onChange={(e) => setStudentForm({ ...studentForm, resetPassword: e.target.checked })}
-                          tabIndex={11}
-                          style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+                          ref={firstStudentInputRef}
+                          type="text"
+                          className="glass-input"
+                          placeholder="e.g. 2100201190"
+                          value={studentForm.enrollment_no}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (/\D/.test(val)) {
+                              showToast('Enrollment number should contain digits only', 'warning', 2000);
+                            }
+                            const cleanVal = val.replace(/\D/g, '').slice(0, 10);
+                            setStudentForm({ ...studentForm, enrollment_no: cleanVal });
+                          }}
+                          onBlur={() => {
+                            setEnrollmentTouched(true);
+                          }}
+                          required
+                          pattern="^\d{10}$"
+                          title="Please enter valid enrollment number"
+                          disabled={modalMode === 'edit'}
+                          autoFocus
+                          tabIndex={1}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Tab' && e.shiftKey) {
+                              e.preventDefault();
+                              addStudentSaveBtnRef.current?.focus();
+                            }
+                          }}
+                          style={enrollmentTouched && !/^\d{10}$/.test(studentForm.enrollment_no || '') ? { borderColor: '#ff4d4f', boxShadow: '0 0 0 2px rgba(255, 77, 79, 0.2)' } : {}}
                         />
-                        <label htmlFor="resetPass" style={{ fontSize: '0.85rem', cursor: 'pointer', color: 'var(--text-secondary)' }}>
-                          Regenerate password for this student
-                        </label>
+                        {enrollmentTouched && !/^\d{10}$/.test(studentForm.enrollment_no || '') && (
+                          <div style={{ color: '#ff4d4f', fontSize: '0.82rem', marginTop: '6px', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: 'rgba(255, 77, 79, 0.08)', padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(255, 77, 79, 0.25)' }}>
+                            ⚠️ Enrollment Number is required (Must be 10 digits)
+                          </div>
+                        )}
                       </div>
-                    )}
+
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Student Full Name *</label>
+                        <input
+                          type="text"
+                          className="glass-input"
+                          placeholder="e.g. Amit Patel"
+                          value={studentForm.name}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (/\d/.test(val)) {
+                              showToast('Student Name should contain letters only (No numbers allowed)', 'warning', 2500);
+                            }
+                            const cleanVal = val.replace(/\d/g, '');
+                            setStudentForm({ ...studentForm, name: cleanVal });
+                          }}
+                          onBlur={() => {
+                            setNameTouched(true);
+                          }}
+                          required
+                          tabIndex={2}
+                          style={nameTouched && (!studentForm.name || !studentForm.name.trim() || !/^[A-Za-z\s.'-]+$/.test(studentForm.name.trim())) ? { borderColor: '#ff4d4f', boxShadow: '0 0 0 2px rgba(255, 77, 79, 0.2)' } : {}}
+                        />
+                        {nameTouched && (!studentForm.name || !studentForm.name.trim()) && (
+                          <div style={{ color: '#ff4d4f', fontSize: '0.82rem', marginTop: '6px', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: 'rgba(255, 77, 79, 0.08)', padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(255, 77, 79, 0.25)' }}>
+                            ⚠️ Student Full Name is required
+                          </div>
+                        )}
+                        {nameTouched && studentForm.name && !/^[A-Za-z\s.'-]+$/.test(studentForm.name.trim()) && (
+                          <div style={{ color: '#ff4d4f', fontSize: '0.82rem', marginTop: '6px', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: 'rgba(255, 77, 79, 0.08)', padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(255, 77, 79, 0.25)' }}>
+                            ⚠️ Student Name should contain letters only (No numbers allowed)
+                          </div>
+                        )}
+                      </div>
+
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Email ID (Gmail) *</label>
+                        <input
+                          type="email"
+                          className="glass-input"
+                          placeholder="e.g. student@college.com"
+                          value={studentForm.email || ''}
+                          onChange={(e) => setStudentForm({ ...studentForm, email: e.target.value.toLowerCase() })}
+                          required
+                          tabIndex={3}
+                          onBlur={(e) => {
+                            const val = e.target.value.trim();
+                            if (val && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
+                              showToast('Please enter a valid email address (e.g. student@college.com)', 'warning', 3000);
+                            }
+                          }}
+                        />
+                      </div>
+
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Mobile Number *</label>
+                        <input
+                          type="text"
+                          className="glass-input"
+                          placeholder="e.g. 9876543210"
+                          value={studentForm.mobile}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (/\D/.test(val)) {
+                              showToast('Mobile number should contain digits only', 'warning', 2000);
+                            }
+                            const cleanVal = val.replace(/\D/g, '').slice(0, 10);
+                            setStudentForm({ ...studentForm, mobile: cleanVal });
+                          }}
+                          onBlur={() => {
+                            setMobileTouched(true);
+                          }}
+                          required
+                          pattern="^\d{10}$"
+                          title="Please enter valid 10-digit mobile number"
+                          tabIndex={4}
+                          style={mobileTouched && !/^\d{10}$/.test(studentForm.mobile || '') ? { borderColor: '#ff4d4f', boxShadow: '0 0 0 2px rgba(255, 77, 79, 0.2)' } : {}}
+                        />
+                        {mobileTouched && !/^\d{10}$/.test(studentForm.mobile || '') && (
+                          <div style={{ color: '#ff4d4f', fontSize: '0.82rem', marginTop: '6px', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: 'rgba(255, 77, 79, 0.08)', padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(255, 77, 79, 0.25)' }}>
+                            ⚠️ Mobile number is required (Must be 10 digits)
+                          </div>
+                        )}
+                      </div>
+
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Department / Course *</label>
+                        <SearchableDepartmentSelect
+                          value={studentForm.course || ''}
+                          onChange={(val) => setStudentForm({ ...studentForm, course: val })}
+                          placeholder="Select Department"
+                          options={departmentSelectOptions}
+                          isDark={false}
+                          tabIndex={5}
+                        />
+                      </div>
+
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Semester *</label>
+                        <SearchableSemesterSelect
+                          value={studentForm.semester}
+                          onChange={(val) => setStudentForm({ ...studentForm, semester: val })}
+                          placeholder="Select Semester"
+                          options={allSemestersList.map(s => ({ id: String(s.semNumber || s.id), label: s.name || `Semester ${s.semNumber || s.id}` }))}
+                          isDark={false}
+                          tabIndex={6}
+                        />
+                      </div>
+
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Division / Section (Optional)</label>
+                        <input
+                          type="text"
+                          className="glass-input"
+                          placeholder="e.g. A, B, Div-1 (Leave blank if no division)"
+                          value={studentForm.division || ''}
+                          onChange={(e) => setStudentForm({ ...studentForm, division: e.target.value })}
+                          tabIndex={7}
+                        />
+                      </div>
+
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Roll Number (Optional)</label>
+                        <input
+                          type="text"
+                          className="glass-input"
+                          placeholder="e.g. 101"
+                          value={studentForm.roll_no || ''}
+                          onChange={(e) => setStudentForm({ ...studentForm, roll_no: e.target.value })}
+                          tabIndex={8}
+                        />
+                      </div>
+
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Gender</label>
+                        <select
+                          className="glass-input"
+                          value={studentForm.gender || ''}
+                          onChange={(e) => setStudentForm({ ...studentForm, gender: e.target.value })}
+                          tabIndex={9}
+                          style={{ width: '100%', padding: '10px 12px', boxSizing: 'border-box' }}
+                        >
+                          <option value="">-- Select Gender --</option>
+                          <option value="Male">Male</option>
+                          <option value="Female">Female</option>
+                          <option value="Other">Other</option>
+                          {studentForm.gender && !['Male', 'Female', 'Other'].includes(studentForm.gender) && (
+                            <option value={studentForm.gender}>{studentForm.gender}</option>
+                          )}
+                        </select>
+                      </div>
+
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Date of Birth</label>
+                        <input
+                          type="date"
+                          className="glass-input"
+                          value={studentForm.dob || ''}
+                          onChange={(e) => setStudentForm({ ...studentForm, dob: e.target.value })}
+                          max={new Date().toISOString().split('T')[0]}
+                          tabIndex={10}
+                        />
+                      </div>
+
+
+
+                      {modalMode === 'edit' && (
+                        <div style={styles.formGroup}>
+                          <label style={styles.formLabel}>
+                            Device Binding Status (Device ID)
+                          </label>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                            <input
+                              type="text"
+                              className="glass-input"
+                              value={studentForm.device_id ? `Bound (${studentForm.device_id})` : 'Not Bound (Unlocked - Ready for First Login)'}
+                              readOnly
+                              style={{
+                                flex: 1,
+                                background: studentForm.device_id ? 'rgba(230, 244, 234, 0.6)' : 'rgba(255, 247, 237, 0.6)',
+                                color: studentForm.device_id ? '#137333' : '#c2410c',
+                                fontWeight: '600'
+                              }}
+                            />
+                            {studentForm.device_id && (
+                              <button
+                                type="button"
+                                onClick={() => handleResetDeviceId(studentForm.id, studentForm.name, studentForm.device_id)}
+                                style={{
+                                  background: '#fee2e2',
+                                  color: '#dc2626',
+                                  border: '1px solid #fca5a5',
+                                  fontWeight: '700',
+                                  whiteSpace: 'nowrap',
+                                  padding: '8px 14px',
+                                  borderRadius: '8px',
+                                  cursor: 'pointer',
+                                  fontSize: '0.85rem'
+                                }}
+                              >
+                                🔓 Reset Device ID
+                              </button>
+                            )}
+                          </div>
+                          <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                            {studentForm.device_id
+                              ? 'Account is locked to this registered device. Click Reset Device ID to allow login from a new device.'
+                              : 'Account is unlocked. When the student logs in next time, their new device will be bound automatically.'}
+                          </span>
+                        </div>
+                      )}
+
+                      {modalMode === 'edit' && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '10px' }}>
+                          <input
+                            type="checkbox"
+                            id="resetPass"
+                            checked={studentForm.resetPassword || false}
+                            onChange={(e) => setStudentForm({ ...studentForm, resetPassword: e.target.checked })}
+                            tabIndex={11}
+                            style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+                          />
+                          <label htmlFor="resetPass" style={{ fontSize: '0.85rem', cursor: 'pointer', color: 'var(--text-secondary)' }}>
+                            Regenerate password for this student
+                          </label>
+                        </div>
+                      )}
                     </div>
 
                     <div style={{ ...styles.modalActions, display: 'flex', gap: '12px', width: '100%', boxSizing: 'border-box' }}>
@@ -16924,250 +16998,250 @@ export default function AdminDashboard({
                   <form onSubmit={handleSaveFaculty} style={styles.modalForm}>
                     <div style={styles.modalFormBody}>
                       <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Faculty Full Name *</label>
-                      <input
-                        ref={firstFacultyInputRef}
-                        type="text"
-                        className="glass-input"
-                        placeholder="e.g. Dr. Sarah Connor"
-                        value={facultyForm.name}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (/\d/.test(val)) {
-                            showToast('Faculty Name should contain letters only (No numbers allowed)', 'warning', 2500);
-                          }
-                          const cleanVal = val.replace(/\d/g, '');
-                          setFacultyForm({ ...facultyForm, name: cleanVal });
-                        }}
-                        required
-                        autoFocus
-                        tabIndex={1}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Tab' && e.shiftKey) {
-                            e.preventDefault();
-                            addFacultySaveBtnRef.current?.focus();
-                          }
-                        }}
-                      />
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Email ID</label>
-                      <input
-                        type="email"
-                        className="glass-input"
-                        placeholder="e.g. faculty@college.com"
-                        value={facultyForm.email || ''}
-                        onChange={(e) => setFacultyForm({ ...facultyForm, email: e.target.value.toLowerCase() })}
-                        tabIndex={2}
-                        onBlur={(e) => {
-                          const val = e.target.value.trim();
-                          if (val && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
-                            showToast('Please enter a valid email address (e.g. faculty@college.com)', 'warning', 3000);
-                          }
-                        }}
-                        required
-                      />
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Department *</label>
-                      <SearchableDepartmentSelect
-                        value={facultyForm.department || ''}
-                        onChange={(val) => setFacultyForm({ ...facultyForm, department: val })}
-                        placeholder="Select Department"
-                        options={departmentSelectOptions}
-                        isDark={false}
-                        tabIndex={3}
-                      />
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Mobile Number</label>
-                      <input
-                        type="text"
-                        className="glass-input"
-                        placeholder="e.g. 9876543210"
-                        value={facultyForm.mobile}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (/\D/.test(val)) {
-                            showToast('Mobile number should contain digits only', 'warning', 2000);
-                          }
-                          const cleanVal = val.replace(/\D/g, '').slice(0, 10);
-                          setFacultyForm({ ...facultyForm, mobile: cleanVal });
-                        }}
-                        tabIndex={4}
-                        onBlur={(e) => {
-                          const val = e.target.value.trim();
-                          if (val && !/^\d{10}$/.test(val)) {
-                            showToast('Please enter valid 10-digit mobile number', 'warning', 3000);
-                          }
-                        }}
-                        required
-                      />
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>
-                        Password {facultyForm.isPrimaryAdmin ? '(Managed by Admin Account)' : facultyModalMode === 'add' ? '(Optional - Auto-generated if blank)' : '(Optional - Set custom)'}
-                      </label>
-                      {facultyForm.isPrimaryAdmin ? (
-                        <div style={{
-                          padding: '12px 16px',
-                          borderRadius: '10px',
-                          background: 'rgba(245, 158, 11, 0.08)',
-                          border: '1px solid rgba(245, 158, 11, 0.25)',
-                          color: '#d97706',
-                          fontSize: '0.88rem',
-                          fontWeight: 500,
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '10px'
-                        }}>
-                          <Shield size={18} color="#d97706" />
-                          <span>Admin credentials are used for login. No separate ID or password is required.</span>
-                        </div>
-                      ) : (
+                        <label style={styles.formLabel}>Faculty Full Name *</label>
                         <input
+                          ref={firstFacultyInputRef}
                           type="text"
                           className="glass-input"
-                          placeholder={facultyModalMode === 'add' ? 'Set custom password (e.g. Pass@123)' : 'Keep current or set new (e.g. Pass@123)'}
-                          value={facultyForm.password || ''}
-                          onChange={(e) => setFacultyForm({ ...facultyForm, password: e.target.value })}
-                          tabIndex={5}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              handleSaveFaculty(e);
-                            }
-                          }}
-                          onBlur={(e) => {
+                          placeholder="e.g. Dr. Sarah Connor"
+                          value={facultyForm.name}
+                          onChange={(e) => {
                             const val = e.target.value;
-                            if (val && val.trim()) {
-                              const check = validateStrongPassword(val);
-                              if (!check.isValid) {
-                                showToast(`⚠️ ${check.message}`, 'warning', 4000);
-                              }
+                            if (/\d/.test(val)) {
+                              showToast('Faculty Name should contain letters only (No numbers allowed)', 'warning', 2500);
+                            }
+                            const cleanVal = val.replace(/\d/g, '');
+                            setFacultyForm({ ...facultyForm, name: cleanVal });
+                          }}
+                          required
+                          autoFocus
+                          tabIndex={1}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Tab' && e.shiftKey) {
+                              e.preventDefault();
+                              addFacultySaveBtnRef.current?.focus();
                             }
                           }}
                         />
-                      )}
-                    </div>
-
-                    {/* Roles Checkboxes (Roles * -> Faculty & Admin) */}
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>
-                        Roles <span style={{ color: '#f59e0b' }}>*</span>
-                      </label>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '24px', marginTop: '6px', padding: '2px 0' }}>
-                        <label style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          cursor: 'pointer',
-                          fontSize: '0.96rem',
-                          fontWeight: '600',
-                          color: 'var(--text-primary)',
-                          userSelect: 'none'
-                        }}>
-                          <input
-                            type="checkbox"
-                            checked={(facultyForm.roles || ['faculty']).includes('faculty')}
-                            onChange={(e) => {
-                              const currentRoles = facultyForm.roles || ['faculty'];
-                              let updated;
-                              if (e.target.checked) {
-                                updated = Array.from(new Set([...currentRoles, 'faculty']));
-                              } else {
-                                updated = currentRoles.filter(r => r !== 'faculty');
-                              }
-                              // If not primary admin and all unchecked, prevent empty roles
-                              if (!facultyForm.isPrimaryAdmin && updated.length === 0) {
-                                showToast('At least one role must be selected (Faculty or Admin)', 'warning', 2500);
-                                return;
-                              }
-                              // For primary admin, ensure 'admin' role is always kept
-                              if (facultyForm.isPrimaryAdmin) {
-                                updated = Array.from(new Set([...updated, 'admin']));
-                              }
-                              setFacultyForm({ ...facultyForm, roles: updated });
-                            }}
-                            style={{
-                              width: '18px',
-                              height: '18px',
-                              cursor: 'pointer',
-                              accentColor: '#0066ff'
-                            }}
-                          />
-                          <span>Faculty</span>
-                        </label>
-
-                        <label style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          cursor: facultyForm.isPrimaryAdmin ? 'not-allowed' : 'pointer',
-                          fontSize: '0.96rem',
-                          fontWeight: '600',
-                          color: 'var(--text-primary)',
-                          userSelect: 'none',
-                          opacity: facultyForm.isPrimaryAdmin ? 0.9 : 1
-                        }}
-                        title={facultyForm.isPrimaryAdmin ? 'Primary Admin role cannot be removed' : ''}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={facultyForm.isPrimaryAdmin ? true : (facultyForm.roles || ['faculty']).includes('admin')}
-                            disabled={facultyForm.isPrimaryAdmin}
-                            onChange={(e) => {
-                              if (facultyForm.isPrimaryAdmin) return;
-                              const currentRoles = facultyForm.roles || ['faculty'];
-                              let updated;
-                              if (e.target.checked) {
-                                updated = Array.from(new Set([...currentRoles, 'admin']));
-                              } else {
-                                updated = currentRoles.filter(r => r !== 'admin');
-                              }
-                              if (updated.length === 0) {
-                                showToast('At least one role must be selected (Faculty or Admin)', 'warning', 2500);
-                                return;
-                              }
-                              setFacultyForm({ ...facultyForm, roles: updated });
-                            }}
-                            style={{
-                              width: '18px',
-                              height: '18px',
-                              cursor: facultyForm.isPrimaryAdmin ? 'not-allowed' : 'pointer',
-                              accentColor: '#0066ff'
-                            }}
-                          />
-                          <span>Admin</span>
-                          {facultyForm.isPrimaryAdmin && (
-                            <span style={{
-                              fontSize: '0.7rem',
-                              fontWeight: 700,
-                              background: '#fef3c7',
-                              color: '#92400e',
-                              border: '1px solid #fde68a',
-                              padding: '1px 6px',
-                              borderRadius: '4px'
-                            }}>
-                              Locked
-                            </span>
-                          )}
-                        </label>
                       </div>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px', display: 'block' }}>
-                        {facultyForm.isPrimaryAdmin
-                          ? (facultyForm.roles || []).includes('faculty')
-                            ? 'Admin + Faculty access active. You can manage tasks in Admin Panel and switch to Faculty Dashboard.'
-                            : 'Admin access only. Faculty Dashboard access is paused, but your account remains visible here in the faculty list.'
-                          : (facultyForm.roles || ['faculty']).includes('admin')
-                            ? 'This faculty member will have full access to the Admin Panel to manage tasks on your behalf.'
-                            : 'Standard faculty access to conduct lectures and mark attendance.'}
-                      </span>
-                    </div>
+
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Email ID</label>
+                        <input
+                          type="email"
+                          className="glass-input"
+                          placeholder="e.g. faculty@college.com"
+                          value={facultyForm.email || ''}
+                          onChange={(e) => setFacultyForm({ ...facultyForm, email: e.target.value.toLowerCase() })}
+                          tabIndex={2}
+                          onBlur={(e) => {
+                            const val = e.target.value.trim();
+                            if (val && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
+                              showToast('Please enter a valid email address (e.g. faculty@college.com)', 'warning', 3000);
+                            }
+                          }}
+                          required
+                        />
+                      </div>
+
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Department *</label>
+                        <SearchableDepartmentSelect
+                          value={facultyForm.department || ''}
+                          onChange={(val) => setFacultyForm({ ...facultyForm, department: val })}
+                          placeholder="Select Department"
+                          options={departmentSelectOptions}
+                          isDark={false}
+                          tabIndex={3}
+                        />
+                      </div>
+
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Mobile Number</label>
+                        <input
+                          type="text"
+                          className="glass-input"
+                          placeholder="e.g. 9876543210"
+                          value={facultyForm.mobile}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (/\D/.test(val)) {
+                              showToast('Mobile number should contain digits only', 'warning', 2000);
+                            }
+                            const cleanVal = val.replace(/\D/g, '').slice(0, 10);
+                            setFacultyForm({ ...facultyForm, mobile: cleanVal });
+                          }}
+                          tabIndex={4}
+                          onBlur={(e) => {
+                            const val = e.target.value.trim();
+                            if (val && !/^\d{10}$/.test(val)) {
+                              showToast('Please enter valid 10-digit mobile number', 'warning', 3000);
+                            }
+                          }}
+                          required
+                        />
+                      </div>
+
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>
+                          Password {facultyForm.isPrimaryAdmin ? '(Managed by Admin Account)' : facultyModalMode === 'add' ? '(Optional - Auto-generated if blank)' : '(Optional - Set custom)'}
+                        </label>
+                        {facultyForm.isPrimaryAdmin ? (
+                          <div style={{
+                            padding: '12px 16px',
+                            borderRadius: '10px',
+                            background: 'rgba(245, 158, 11, 0.08)',
+                            border: '1px solid rgba(245, 158, 11, 0.25)',
+                            color: '#d97706',
+                            fontSize: '0.88rem',
+                            fontWeight: 500,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '10px'
+                          }}>
+                            <Shield size={18} color="#d97706" />
+                            <span>Admin credentials are used for login. No separate ID or password is required.</span>
+                          </div>
+                        ) : (
+                          <input
+                            type="text"
+                            className="glass-input"
+                            placeholder={facultyModalMode === 'add' ? 'Set custom password (e.g. Pass@123)' : 'Keep current or set new (e.g. Pass@123)'}
+                            value={facultyForm.password || ''}
+                            onChange={(e) => setFacultyForm({ ...facultyForm, password: e.target.value })}
+                            tabIndex={5}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleSaveFaculty(e);
+                              }
+                            }}
+                            onBlur={(e) => {
+                              const val = e.target.value;
+                              if (val && val.trim()) {
+                                const check = validateStrongPassword(val);
+                                if (!check.isValid) {
+                                  showToast(`⚠️ ${check.message}`, 'warning', 4000);
+                                }
+                              }
+                            }}
+                          />
+                        )}
+                      </div>
+
+                      {/* Roles Checkboxes (Roles * -> Faculty & Admin) */}
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>
+                          Roles <span style={{ color: '#f59e0b' }}>*</span>
+                        </label>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '24px', marginTop: '6px', padding: '2px 0' }}>
+                          <label style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            cursor: 'pointer',
+                            fontSize: '0.96rem',
+                            fontWeight: '600',
+                            color: 'var(--text-primary)',
+                            userSelect: 'none'
+                          }}>
+                            <input
+                              type="checkbox"
+                              checked={(facultyForm.roles || ['faculty']).includes('faculty')}
+                              onChange={(e) => {
+                                const currentRoles = facultyForm.roles || ['faculty'];
+                                let updated;
+                                if (e.target.checked) {
+                                  updated = Array.from(new Set([...currentRoles, 'faculty']));
+                                } else {
+                                  updated = currentRoles.filter(r => r !== 'faculty');
+                                }
+                                // If not primary admin and all unchecked, prevent empty roles
+                                if (!facultyForm.isPrimaryAdmin && updated.length === 0) {
+                                  showToast('At least one role must be selected (Faculty or Admin)', 'warning', 2500);
+                                  return;
+                                }
+                                // For primary admin, ensure 'admin' role is always kept
+                                if (facultyForm.isPrimaryAdmin) {
+                                  updated = Array.from(new Set([...updated, 'admin']));
+                                }
+                                setFacultyForm({ ...facultyForm, roles: updated });
+                              }}
+                              style={{
+                                width: '18px',
+                                height: '18px',
+                                cursor: 'pointer',
+                                accentColor: '#0066ff'
+                              }}
+                            />
+                            <span>Faculty</span>
+                          </label>
+
+                          <label style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            cursor: facultyForm.isPrimaryAdmin ? 'not-allowed' : 'pointer',
+                            fontSize: '0.96rem',
+                            fontWeight: '600',
+                            color: 'var(--text-primary)',
+                            userSelect: 'none',
+                            opacity: facultyForm.isPrimaryAdmin ? 0.9 : 1
+                          }}
+                            title={facultyForm.isPrimaryAdmin ? 'Primary Admin role cannot be removed' : ''}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={facultyForm.isPrimaryAdmin ? true : (facultyForm.roles || ['faculty']).includes('admin')}
+                              disabled={facultyForm.isPrimaryAdmin}
+                              onChange={(e) => {
+                                if (facultyForm.isPrimaryAdmin) return;
+                                const currentRoles = facultyForm.roles || ['faculty'];
+                                let updated;
+                                if (e.target.checked) {
+                                  updated = Array.from(new Set([...currentRoles, 'admin']));
+                                } else {
+                                  updated = currentRoles.filter(r => r !== 'admin');
+                                }
+                                if (updated.length === 0) {
+                                  showToast('At least one role must be selected (Faculty or Admin)', 'warning', 2500);
+                                  return;
+                                }
+                                setFacultyForm({ ...facultyForm, roles: updated });
+                              }}
+                              style={{
+                                width: '18px',
+                                height: '18px',
+                                cursor: facultyForm.isPrimaryAdmin ? 'not-allowed' : 'pointer',
+                                accentColor: '#0066ff'
+                              }}
+                            />
+                            <span>Admin</span>
+                            {facultyForm.isPrimaryAdmin && (
+                              <span style={{
+                                fontSize: '0.7rem',
+                                fontWeight: 700,
+                                background: '#fef3c7',
+                                color: '#92400e',
+                                border: '1px solid #fde68a',
+                                padding: '1px 6px',
+                                borderRadius: '4px'
+                              }}>
+                                Locked
+                              </span>
+                            )}
+                          </label>
+                        </div>
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px', display: 'block' }}>
+                          {facultyForm.isPrimaryAdmin
+                            ? (facultyForm.roles || []).includes('faculty')
+                              ? 'Admin + Faculty access active. You can manage tasks in Admin Panel and switch to Faculty Dashboard.'
+                              : 'Admin access only. Faculty Dashboard access is paused, but your account remains visible here in the faculty list.'
+                            : (facultyForm.roles || ['faculty']).includes('admin')
+                              ? 'This faculty member will have full access to the Admin Panel to manage tasks on your behalf.'
+                              : 'Standard faculty access to conduct lectures and mark attendance.'}
+                        </span>
+                      </div>
 
                     </div>
 
@@ -17307,9 +17381,9 @@ export default function AdminDashboard({
                   <div>
                     <h3 style={{ margin: 0, fontSize: '1.2rem', color: '#0f172a', fontWeight: '800' }}>
                       {deleteConfirmState.entityType === 'department' ? 'Confirm Department Deletion' :
-                       deleteConfirmState.entityType === 'faculty' ? 'Confirm Faculty Deletion' :
-                       deleteConfirmState.entityType === 'semester' ? 'Confirm Semester Deletion' :
-                       'Confirm Student Deletion'}
+                        deleteConfirmState.entityType === 'faculty' ? 'Confirm Faculty Deletion' :
+                          deleteConfirmState.entityType === 'semester' ? 'Confirm Semester Deletion' :
+                            'Confirm Student Deletion'}
                     </h3>
                     <span style={{ fontSize: '0.78rem', color: '#dc2626', fontWeight: '700' }}>
                       ⚠️ Permanent System Action
@@ -17320,9 +17394,9 @@ export default function AdminDashboard({
                 <p style={{ fontSize: '0.94rem', color: '#334155', margin: 0, lineHeight: 1.55 }}>
                   Are you sure you want to delete <strong style={{ color: '#0f172a', fontWeight: '800' }}>{deleteConfirmState.studentName}</strong>? {
                     deleteConfirmState.entityType === 'department' ? 'This department will be permanently deleted from the system.' :
-                    deleteConfirmState.entityType === 'faculty' ? 'This faculty account will be permanently deleted from the system.' :
-                    deleteConfirmState.entityType === 'semester' ? 'All associated semester data will also be permanently removed.' :
-                    'All associated attendance history will also be permanently deleted.'
+                      deleteConfirmState.entityType === 'faculty' ? 'This faculty account will be permanently deleted from the system.' :
+                        deleteConfirmState.entityType === 'semester' ? 'All associated semester data will also be permanently removed.' :
+                          'All associated attendance history will also be permanently deleted.'
                   }
                 </p>
 

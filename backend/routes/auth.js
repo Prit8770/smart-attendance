@@ -7,21 +7,15 @@ const fs = require('fs');
 const path = require('path');
 const { notifyChange } = require('../syncEmitter');
 const { getPendingDeletedIdSet } = require('../utils/pendingDeletedStudents');
+const {
+  getAdminOverrideSync,
+  fetchAdminOverride,
+  saveAdminOverride,
+  isPrimaryAdminFacultyRow,
+  findAndSyncSingleAdminFacultyRow
+} = require('../utils/adminProfileStore');
 
-const overrideFile = path.join(__dirname, '../admin_profile_override.json');
-const getAdminOverride = () => {
-  try {
-    if (fs.existsSync(overrideFile)) {
-      return JSON.parse(fs.readFileSync(overrideFile, 'utf8'));
-    }
-  } catch (e) {}
-  return null;
-};
-const setAdminOverride = (data) => {
-  try {
-    fs.writeFileSync(overrideFile, JSON.stringify(data, null, 2));
-  } catch (e) {}
-};
+const getAdminOverride = () => getAdminOverrideSync();
 
 const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_college_attendance_key_123!';
 
@@ -152,35 +146,49 @@ router.post('/login', async (req, res) => {
       }
     };
 
-    // Query admin, faculty, and student tables concurrently in parallel for maximum speed
-    const [adminRes, facultyRes, studentRes] = await Promise.all([
+    // Query admin, faculty, student tables and admin override concurrently for maximum speed
+    const [adminRes, facultyRes, studentRes, override] = await Promise.all([
       queryWithRetry(() => supabase.from('admin').select('*').eq('email', cleanId).maybeSingle()),
       queryWithRetry(() => supabase.from('faculty').select('*').or(`email.eq.${cleanId},username.eq.${rawId}`).maybeSingle()),
-      queryWithRetry(() => supabase.from('students').select('*').or(`email.eq.${cleanId},username.eq.${rawId},enrollment_no.eq.${rawId}`).maybeSingle())
+      queryWithRetry(() => supabase.from('students').select('*').or(`email.eq.${cleanId},username.eq.${rawId},enrollment_no.eq.${rawId}`).maybeSingle()),
+      fetchAdminOverride()
     ]);
 
-    const admin = adminRes?.data;
+    let admin = adminRes?.data;
+    const overrideEmail = override?.email ? String(override.email).trim().toLowerCase() : '';
+
+    // If admin email was changed in override (e.g. RLS prevented updating admin table directly), resolve primary admin row
+    if (!admin && overrideEmail && cleanId === overrideEmail) {
+      const { data: primaryAdminRow } = await supabase.from('admin').select('*').limit(1).maybeSingle();
+      if (primaryAdminRow) admin = primaryAdminRow;
+    }
+
+    // If admin email was explicitly overridden to a new email, ignore the old discarded email on the admin table
+    if (admin && overrideEmail && cleanId !== overrideEmail) {
+      admin = null;
+    }
+
     const faculty = facultyRes?.data;
     const student = studentRes?.data;
 
-    // 1. Check Admin Table
+    // 1. Check Admin Table (or Overridden Primary Admin Email)
     if (admin) {
-      const isMatch = bcrypt.compareSync(password, admin.password);
+      const storedAdminHash = override?.passwordHash || admin.password;
+      const isMatch = storedAdminHash ? bcrypt.compareSync(password, storedAdminHash) : false;
       if (isMatch) {
-        const override = getAdminOverride();
-        const adminEmail = (override && override.email ? override.email : admin.email) || 'admin@ljcca.edu';
+        const adminEmail = (overrideEmail || admin.email || 'admin@ljcca.edu').toLowerCase();
         let fileSubjects = [];
         try {
           const p = path.join(__dirname, '../data/faculty_subjects.json');
           if (fs.existsSync(p)) {
             const map = JSON.parse(fs.readFileSync(p, 'utf8'));
-            fileSubjects = map['admin_primary'] || map[adminEmail.toLowerCase()] || map[admin.id] || [];
+            fileSubjects = map['admin_primary'] || map[adminEmail] || map[admin.id] || [];
           }
         } catch(e) {}
 
         const { data: facMatch } = await supabase.from('faculty')
           .select('id')
-          .or(`email.eq.${adminEmail.toLowerCase()},username.eq.${adminEmail.toLowerCase()}`)
+          .or(`email.eq.${adminEmail},username.eq.${adminEmail}`)
           .maybeSingle();
         const facultyId = facMatch ? facMatch.id : admin.id;
 
@@ -210,32 +218,62 @@ router.post('/login', async (req, res) => {
 
     // 2. Check Faculty Table
     if (faculty) {
-      const isMatch = bcrypt.compareSync(password, faculty.password);
-      if (isMatch) {
-        const assignedRoles = getFacultyRoles(faculty.id, faculty.email, faculty.username, faculty.employee_no);
-        const hasAdminAccess = assignedRoles.includes('admin');
-        const hasFacultyAccess = assignedRoles.includes('faculty') || !hasAdminAccess;
+      const isPrimaryFac = isPrimaryAdminFacultyRow(faculty, override);
+      // Do not allow an old discarded primary admin faculty row to log in under old email after override changed
+      if (isPrimaryFac && overrideEmail && cleanId !== overrideEmail) {
+        // Ignore stale admin email in faculty table
+      } else {
+        const effectiveHash = isPrimaryFac && override?.passwordHash ? override.passwordHash : faculty.password;
+        const isMatch = effectiveHash ? bcrypt.compareSync(password, effectiveHash) : false;
+        if (isMatch) {
+          if (isPrimaryFac) {
+            const { data: primaryAdminRow } = await supabase.from('admin').select('id, name, mobile, email').limit(1).maybeSingle();
+            const adminEmail = (overrideEmail || faculty.email || primaryAdminRow?.email || 'admin@ljcca.edu').toLowerCase();
+            const assignedAdminRoles = getFacultyRoles(faculty.id || 'admin_primary', adminEmail, adminEmail, 'ADMIN-01');
+            const cleanAdminRoles = Array.from(new Set([...(assignedAdminRoles || ['admin', 'faculty']), 'admin']));
+            const finalAdmin = {
+              id: primaryAdminRow ? primaryAdminRow.id : faculty.id,
+              faculty_id: faculty.id,
+              name: override?.name || primaryAdminRow?.name || faculty.name,
+              email: adminEmail,
+              mobile: override?.mobile !== undefined ? override.mobile : (primaryAdminRow?.mobile || faculty.mobile || ''),
+              department: 'BCA',
+              role: 'admin',
+              roles: cleanAdminRoles,
+              hasAdminAccess: true,
+              hasFacultyAccess: cleanAdminRoles.includes('faculty'),
+              isPrimaryAdmin: true,
+              originalRole: 'admin'
+            };
+            const token = jwt.sign(finalAdmin, JWT_SECRET, { expiresIn: '24h' });
+            return res.json({ token, user: finalAdmin });
+          }
 
-        // If faculty has admin access, primary role is 'admin' so they have admin rights
-        const effectiveRole = hasAdminAccess ? 'admin' : 'faculty';
+          const assignedRoles = getFacultyRoles(faculty.id, faculty.email, faculty.username, faculty.employee_no);
+          const hasAdminAccess = assignedRoles.includes('admin');
+          const hasFacultyAccess = assignedRoles.includes('faculty') || !hasAdminAccess;
 
-        const facUser = {
-          id: faculty.id,
-          name: faculty.name,
-          username: faculty.username,
-          employee_no: faculty.employee_no,
-          department: faculty.department,
-          mobile: faculty.mobile,
-          email: faculty.email,
-          role: effectiveRole,
-          roles: assignedRoles,
-          hasAdminAccess,
-          hasFacultyAccess,
-          isFacultyUser: true,
-          originalRole: hasAdminAccess ? 'admin' : 'faculty'
-        };
-        const token = jwt.sign({ ...facUser }, JWT_SECRET, { expiresIn: '24h' });
-        return res.json({ token, user: facUser });
+          // If faculty has admin access, primary role is 'admin' so they have admin rights
+          const effectiveRole = hasAdminAccess ? 'admin' : 'faculty';
+
+          const facUser = {
+            id: faculty.id,
+            name: faculty.name,
+            username: faculty.username,
+            employee_no: faculty.employee_no,
+            department: faculty.department,
+            mobile: faculty.mobile,
+            email: faculty.email,
+            role: effectiveRole,
+            roles: assignedRoles,
+            hasAdminAccess,
+            hasFacultyAccess,
+            isFacultyUser: true,
+            originalRole: hasAdminAccess ? 'admin' : 'faculty'
+          };
+          const token = jwt.sign({ ...facUser }, JWT_SECRET, { expiresIn: '24h' });
+          return res.json({ token, user: facUser });
+        }
       }
     }
 
@@ -399,18 +437,30 @@ router.post('/admin/login', async (req, res) => {
   }
 
   try {
-    const { data: admin, error } = await supabase.from('admin').select('*').eq('email', email).maybeSingle();
+    const cleanEmailInput = String(email).trim().toLowerCase();
+    const override = await fetchAdminOverride();
+    const overrideEmail = override?.email ? String(override.email).trim().toLowerCase() : '';
+
+    let { data: admin, error } = await supabase.from('admin').select('*').eq('email', cleanEmailInput).maybeSingle();
+    if (!admin && overrideEmail && cleanEmailInput === overrideEmail) {
+      const fallbackRes = await supabase.from('admin').select('*').limit(1).maybeSingle();
+      admin = fallbackRes.data;
+      error = fallbackRes.error;
+    }
+    if (admin && overrideEmail && cleanEmailInput !== overrideEmail) {
+      admin = null;
+    }
     if (error || !admin) {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
 
-    const isMatch = bcrypt.compareSync(password, admin.password);
+    const effectiveHash = override?.passwordHash || admin.password;
+    const isMatch = effectiveHash ? bcrypt.compareSync(password, effectiveHash) : false;
     if (!isMatch) {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
 
-    const override = getAdminOverride();
-    const adminEmail = (override && override.email ? override.email : admin.email) || 'admin@ljcca.edu';
+    const adminEmail = (overrideEmail || admin.email || 'admin@ljcca.edu').toLowerCase();
     let fileSubjects = [];
     try {
       const p = path.join(__dirname, '../data/faculty_subjects.json');
@@ -704,24 +754,60 @@ router.post('/change-password', authenticateJWT, async (req, res) => {
   }
 
   try {
-    if (req.user.role === 'admin') {
-      const { data: admin } = await supabase.from('admin').select('*').eq('id', req.user.id).maybeSingle();
+    const override = await fetchAdminOverride();
+
+    if (req.user.role === 'admin' && (!req.user.isFacultyUser || req.user.isPrimaryAdmin)) {
+      let { data: admin } = await supabase.from('admin').select('*').eq('id', req.user.id).maybeSingle();
+      if (!admin && req.user.email) {
+        const byEmail = await supabase.from('admin').select('*').eq('email', String(req.user.email).trim().toLowerCase()).maybeSingle();
+        admin = byEmail.data;
+      }
+      if (!admin && override?.email) {
+        const byOverride = await supabase.from('admin').select('*').eq('email', String(override.email).trim().toLowerCase()).maybeSingle();
+        admin = byOverride.data;
+      }
       if (!admin) {
+        const firstAdmin = await supabase.from('admin').select('*').limit(1).maybeSingle();
+        admin = firstAdmin.data;
+      }
+
+      const storedHash = override?.passwordHash || admin?.password;
+      if (!storedHash) {
         return res.status(404).json({ error: 'Admin account not found' });
       }
 
-      const isMatch = bcrypt.compareSync(currentPassword, admin.password);
+      const isMatch = bcrypt.compareSync(currentPassword, storedHash);
       if (!isMatch) {
         return res.status(400).json({ error: 'Incorrect current password' });
       }
 
       const hashedNewPassword = bcrypt.hashSync(newPassword, 10);
-      await supabase.from('admin').update({ password: hashedNewPassword }).eq('id', req.user.id);
-      
+      if (admin && admin.id) {
+        await supabase.from('admin').update({ password: hashedNewPassword }).eq('id', admin.id);
+      }
+      await saveAdminOverride({ passwordHash: hashedNewPassword });
+      await findAndSyncSingleAdminFacultyRow({
+        adminEmail: override?.email || admin?.email || req.user.email || 'admin@ljcca.edu',
+        name: override?.name || admin?.name || req.user.name,
+        mobile: override?.mobile !== undefined ? override.mobile : (admin?.mobile || req.user.mobile || ''),
+        passwordHash: hashedNewPassword,
+        preferredId: req.user.faculty_id,
+        override
+      });
+
       res.json({ message: 'Password updated successfully' });
-      
-    } else if (req.user.role === 'faculty') {
-      const { data: faculty } = await supabase.from('faculty').select('*').eq('id', req.user.id).maybeSingle();
+
+    } else if (req.user.role === 'faculty' || (req.user.role === 'admin' && req.user.isFacultyUser)) {
+      let { data: faculty } = await supabase.from('faculty').select('*').eq('id', req.user.id).maybeSingle();
+      if (!faculty && req.user.faculty_id) {
+        const byFacId = await supabase.from('faculty').select('*').eq('id', req.user.faculty_id).maybeSingle();
+        faculty = byFacId.data;
+      }
+      if (!faculty && req.user.email) {
+        const cleanEmail = String(req.user.email).trim().toLowerCase();
+        const byEmail = await supabase.from('faculty').select('*').or(`email.eq.${cleanEmail},username.eq.${cleanEmail}`).maybeSingle();
+        faculty = byEmail.data;
+      }
       if (!faculty) {
         return res.status(404).json({ error: 'Faculty account not found' });
       }
@@ -732,12 +818,12 @@ router.post('/change-password', authenticateJWT, async (req, res) => {
       }
 
       const hashedNewPassword = bcrypt.hashSync(newPassword, 10);
-      await supabase.from('faculty').update({ 
-        password: hashedNewPassword, 
-        plain_password: newPassword 
-      }).eq('id', req.user.id);
-      
-      notifyChange('FACULTY_CHANGED', { action: 'password_update', facultyId: req.user.id });
+      await supabase.from('faculty').update({
+        password: hashedNewPassword,
+        plain_password: newPassword
+      }).eq('id', faculty.id);
+
+      notifyChange('FACULTY_CHANGED', { action: 'password_update', facultyId: faculty.id });
 
       res.json({ message: 'Password updated successfully' });
 
@@ -779,74 +865,133 @@ router.post('/update-profile', authenticateJWT, async (req, res) => {
   }
 
   try {
-    if (req.user.role === 'admin' && !req.user.isFacultyUser) {
+    const override = await fetchAdminOverride();
+
+    if (req.user.role === 'admin' && (!req.user.isFacultyUser || req.user.isPrimaryAdmin)) {
       if (!email || !email.trim()) {
         return res.status(400).json({ error: 'Email is required' });
       }
 
-      // Check if email is being changed and if it already exists in another admin record
-      if (email.trim().toLowerCase() !== (req.user.email || '').toLowerCase()) {
+      const cleanAdminEmail = email.trim().toLowerCase();
+      const previousEmail = String(override?.email || req.user.email || 'admin@ljcca.edu').trim().toLowerCase();
+
+      // Resolve primary admin row reliably
+      let { data: adminRow } = await supabase.from('admin').select('*').eq('id', req.user.id).maybeSingle();
+      if (!adminRow) {
+        const byPrev = await supabase.from('admin').select('*').eq('email', previousEmail).maybeSingle();
+        adminRow = byPrev.data;
+      }
+      if (!adminRow) {
+        const firstAdmin = await supabase.from('admin').select('*').limit(1).maybeSingle();
+        adminRow = firstAdmin.data;
+      }
+
+      if (cleanAdminEmail !== previousEmail) {
         const { data: existingAdmin } = await supabase
           .from('admin')
           .select('id')
-          .eq('email', email.trim())
+          .eq('email', cleanAdminEmail)
           .maybeSingle();
 
-        if (existingAdmin && existingAdmin.id !== req.user.id) {
-          return res.status(400).json({ error: 'Email address is already in use by another account' });
+        if (existingAdmin && (!adminRow || String(existingAdmin.id) !== String(adminRow.id))) {
+          return res.status(400).json({ error: 'Email address is already in use by another admin account' });
+        }
+
+        const { data: matchingFacs } = await supabase
+          .from('faculty')
+          .select('*')
+          .or(`email.eq.${cleanAdminEmail},username.eq.${cleanAdminEmail}`);
+        const conflictingFac = (matchingFacs || []).find(f => !isPrimaryAdminFacultyRow(f, override));
+        if (conflictingFac) {
+          return res.status(400).json({ error: 'Email address is already in use by another faculty account' });
         }
       }
 
       const updatedData = {
         name: name.trim(),
-        email: email.trim(),
+        email: cleanAdminEmail,
         mobile: mobile ? mobile.trim() : ''
       };
 
-      const { error } = await supabase
-        .from('admin')
-        .update(updatedData)
-        .eq('id', req.user.id);
+      if (adminRow && adminRow.id) {
+        const adminDbUpdate = {
+          name: updatedData.name,
+          email: updatedData.email
+        };
+        if (Object.prototype.hasOwnProperty.call(adminRow, 'mobile')) {
+          adminDbUpdate.mobile = updatedData.mobile;
+        }
+        const { error } = await supabase
+          .from('admin')
+          .update(adminDbUpdate)
+          .eq('id', adminRow.id);
 
-      if (error) {
-        console.warn('Notice: Supabase update warning (might be RLS):', error.message);
+        if (error) {
+          console.warn('Notice: Supabase admin update warning:', error.message);
+        }
       }
 
-      // Save to persistent file storage to guarantee permanence even if Supabase RLS is restricted
-      setAdminOverride(updatedData);
+      // Persist to both Supabase settings and local JSON override so email survives restarts and RLS
+      const savedOverride = await saveAdminOverride({
+        ...updatedData,
+        previousEmail
+      });
 
-      // Also sync linked faculty table entry in Supabase database
-      try {
-        const cleanAdminEmail = updatedData.email.toLowerCase();
-        const { data: existingFac } = await supabase.from('faculty').select('id').or(`email.eq.${cleanAdminEmail},username.eq.${cleanAdminEmail}`).maybeSingle();
-        if (existingFac) {
-          await supabase.from('faculty').update({
-            name: updatedData.name,
-            mobile: updatedData.mobile,
-            email: cleanAdminEmail
-          }).eq('id', existingFac.id);
-        } else {
-          await supabase.from('faculty').insert([{
-            name: updatedData.name,
-            department: 'BCA',
-            mobile: updatedData.mobile,
-            username: cleanAdminEmail,
-            password: '$2a$10$0pxQ8vu0Bi/hnUQ7hW/HhOxCR.pFyVpaogs8rgL9S2W8EFITQTqTW',
-            plain_password: 'Uses Admin Account (No separate password needed)',
-            email: cleanAdminEmail
-          }]);
-        }
-      } catch (e) {}
+      // Update the SINGLE linked primary admin row in faculty & clean up any duplicate primary admin rows
+      const syncedFac = await findAndSyncSingleAdminFacultyRow({
+        adminEmail: cleanAdminEmail,
+        name: updatedData.name,
+        mobile: updatedData.mobile,
+        passwordHash: savedOverride?.passwordHash || adminRow?.password || null,
+        preferredId: req.user.faculty_id,
+        override: savedOverride
+      });
+
+      // Migrate subject & role map email keys if email changed
+      if (cleanAdminEmail !== previousEmail) {
+        try {
+          const subPath = path.join(__dirname, '../data/faculty_subjects.json');
+          if (fs.existsSync(subPath)) {
+            const subMap = JSON.parse(fs.readFileSync(subPath, 'utf8')) || {};
+            if (subMap[previousEmail] && !subMap[cleanAdminEmail]) {
+              subMap[cleanAdminEmail] = subMap[previousEmail];
+              delete subMap[previousEmail];
+              fs.writeFileSync(subPath, JSON.stringify(subMap, null, 2), 'utf8');
+            }
+          }
+        } catch (e) {}
+        try {
+          const rolePath = path.join(__dirname, '../data/faculty_roles.json');
+          if (fs.existsSync(rolePath)) {
+            const roleMap = JSON.parse(fs.readFileSync(rolePath, 'utf8')) || {};
+            if (roleMap[previousEmail] && !roleMap[cleanAdminEmail]) {
+              roleMap[cleanAdminEmail] = roleMap[previousEmail];
+              delete roleMap[previousEmail];
+              fs.writeFileSync(rolePath, JSON.stringify(roleMap, null, 2), 'utf8');
+            }
+          }
+        } catch (e) {}
+      }
+
+      const resolvedFacultyId = (syncedFac && syncedFac.id) ? syncedFac.id : (req.user.faculty_id || (adminRow ? adminRow.id : req.user.id));
+      const assignedAdminRoles = getFacultyRoles(resolvedFacultyId || 'admin_primary', cleanAdminEmail, cleanAdminEmail, 'ADMIN-01');
+      const cleanAdminRoles = Array.from(new Set([...(assignedAdminRoles || ['admin', 'faculty']), 'admin']));
 
       const newAdminUser = {
-        id: req.user.id,
+        id: adminRow ? adminRow.id : req.user.id,
+        faculty_id: resolvedFacultyId,
         name: updatedData.name,
         email: updatedData.email,
         mobile: updatedData.mobile,
-        role: 'admin'
+        department: 'BCA',
+        role: 'admin',
+        roles: cleanAdminRoles,
+        hasAdminAccess: true,
+        hasFacultyAccess: cleanAdminRoles.includes('faculty'),
+        isPrimaryAdmin: true,
+        originalRole: 'admin'
       };
 
-      // Issue a fresh JWT token with updated profile claims
       const token = jwt.sign(
         newAdminUser,
         JWT_SECRET,
@@ -854,6 +999,7 @@ router.post('/update-profile', authenticateJWT, async (req, res) => {
       );
 
       notifyChange('FACULTY_CHANGED', { action: 'admin_profile_update' });
+      notifyChange('DATA_CHANGED', { entity: 'faculty', action: 'admin_profile_update' });
 
       return res.json({
         message: 'Profile updated successfully',
@@ -1144,7 +1290,7 @@ router.get('/me', authenticateJWT, async (req, res) => {
         });
       }
     } else if (req.user.role === 'admin') {
-      const override = getAdminOverride();
+      const override = await fetchAdminOverride();
       const adminEmail = (override && override.email ? override.email : req.user.email) || 'admin@ljcca.edu';
       const adminId = req.user.id;
 

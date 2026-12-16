@@ -546,9 +546,26 @@ export default function FacultyDashboard({
       });
       if (resActiveQr.ok) {
         const activeData = await resActiveQr.json();
-        if (activeData.active) {
-          setActiveQrSessionDetails(activeData.session);
-          setQrSessionTimer(activeData.secondsLeft);
+        if (activeData.active && activeData.session) {
+          const sess = activeData.session;
+          const clockOffsetMs = sess.serverNow ? (sess.serverNow - Date.now()) : 0;
+          const rotInt = sess.qr_time || qrCodeTime || 10;
+          const nowApprox = Date.now() + clockOffsetMs;
+          const createdMs = new Date(sess.createdAt).getTime();
+          const expiresMs = new Date(sess.expiresAt).getTime();
+          const elapsedMs = !isNaN(createdMs) ? Math.max(0, nowApprox - createdMs) : 0;
+          const totalTokens = sess.tokens?.length || 12;
+          const syncIdx = Math.min(totalTokens - 1, Math.floor(elapsedMs / (rotInt * 1000)));
+          const syncRotateSec = rotInt - (Math.floor(elapsedMs / 1000) % rotInt);
+          const syncRemSec = !isNaN(expiresMs) ? Math.max(0, Math.ceil((expiresMs - nowApprox) / 1000)) : (activeData.secondsLeft || 0);
+
+          setActiveQrSessionDetails(prev => {
+            if (prev && prev.id === sess.id) return prev;
+            return { ...sess, clockOffsetMs };
+          });
+          setTokenIndex(syncIdx);
+          setQrCodeTimer(syncRotateSec);
+          setQrSessionTimer(syncRemSec);
         } else {
           setActiveQrSessionDetails(null);
           setQrSessionTimer(0);
@@ -1169,29 +1186,42 @@ export default function FacultyDashboard({
     });
   };
 
-  // Timers for QR and OTP
+  // Timers for QR and OTP (wall-clock synced with server createdAt so rotating QR matches backend strictly)
   useEffect(() => {
-    let qrTimerInterval;
-    if (activeQrSessionDetails && qrSessionTimer > 0) {
-      qrTimerInterval = setInterval(() => {
-        setQrSessionTimer(prev => {
-          if (prev <= 1) {
-            setActiveQrSessionDetails(null);
-            fetchStats();
-            return 0;
-          }
-          const totalTokens = activeQrSessionDetails?.tokens?.length || 20;
-          const ROTATE_INTERVAL = activeQrSessionDetails?.qr_time || qrCodeTime || 10;
-          const elapsed = 120 - (prev - 1);
-          const idx = Math.min(totalTokens - 1, Math.floor(elapsed / ROTATE_INTERVAL));
-          setTokenIndex(idx);
-          setQrCodeTimer(ROTATE_INTERVAL - (elapsed % ROTATE_INTERVAL));
-          return prev - 1;
-        });
-      }, 1000);
-    }
+    if (!activeQrSessionDetails) return;
+
+    const syncQrTimers = () => {
+      const ROTATE_INTERVAL = activeQrSessionDetails?.qr_time || qrCodeTime || 10;
+      const totalTokens = activeQrSessionDetails?.tokens?.length || 12;
+      const clockOffsetMs = activeQrSessionDetails?.clockOffsetMs || 0;
+      const approxNow = Date.now() + clockOffsetMs;
+      const createdMs = new Date(activeQrSessionDetails.createdAt).getTime();
+      const expiresMs = new Date(activeQrSessionDetails.expiresAt).getTime();
+
+      if (isNaN(createdMs) || isNaN(expiresMs)) return;
+
+      if (approxNow >= expiresMs) {
+        setActiveQrSessionDetails(null);
+        setQrSessionTimer(0);
+        setQrCodeTimer(0);
+        fetchStats();
+        return;
+      }
+
+      const elapsedMs = Math.max(0, approxNow - createdMs);
+      const idx = Math.min(totalTokens - 1, Math.floor(elapsedMs / (ROTATE_INTERVAL * 1000)));
+      const nextRotateSec = ROTATE_INTERVAL - (Math.floor(elapsedMs / 1000) % ROTATE_INTERVAL);
+      const nextSessionSec = Math.max(0, Math.ceil((expiresMs - approxNow) / 1000));
+
+      setTokenIndex(prev => (prev === idx ? prev : idx));
+      setQrCodeTimer(prev => (prev === nextRotateSec ? prev : nextRotateSec));
+      setQrSessionTimer(prev => (prev === nextSessionSec ? prev : nextSessionSec));
+    };
+
+    syncQrTimers();
+    const qrTimerInterval = setInterval(syncQrTimers, 250);
     return () => clearInterval(qrTimerInterval);
-  }, [activeQrSessionDetails, qrSessionTimer, qrCodeTime]);
+  }, [activeQrSessionDetails, qrCodeTime]);
 
   useEffect(() => {
     let otpTimerInterval;
@@ -2162,10 +2192,12 @@ export default function FacultyDashboard({
       const data = await res.json();
       if (res.ok) {
         try { localStorage.setItem(`qr_target_${data.session.id}`, JSON.stringify({ semester: sem, division: div, subject: subj })); } catch(e){}
-        setActiveQrSessionDetails({ ...data.session, semester: sem, division: div, subject: subj });
-        setQrSessionTimer(120);
+        const clockOffsetMs = data.session.serverNow ? (data.session.serverNow - Date.now()) : 0;
+        const rotTime = data.session.qr_time || qrCodeTime || 10;
+        setActiveQrSessionDetails({ ...data.session, clockOffsetMs, semester: sem, division: div, subject: subj });
+        setQrSessionTimer(data.session.secondsLeft || 120);
         setTokenIndex(0);
-        setQrCodeTimer(15);
+        setQrCodeTimer(rotTime);
         setStats(prev => ({
           ...prev,
           qrSessionsGenerated: Math.max((prev?.qrSessionsGenerated || 0) + 1, qrSessionsRunCount + 1)

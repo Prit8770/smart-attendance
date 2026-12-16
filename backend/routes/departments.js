@@ -76,14 +76,14 @@ function getLocalShortNameMap() {
       const parsed = JSON.parse(fs.readFileSync(departmentShortNamesFilePath, 'utf8'));
       if (parsed && typeof parsed === 'object') return parsed;
     }
-  } catch (e) {}
+  } catch (e) { }
   return {};
 }
 
 function saveLocalShortNameMap(map) {
   try {
     fs.writeFileSync(departmentShortNamesFilePath, JSON.stringify(map || {}, null, 2), 'utf8');
-  } catch (e) {}
+  } catch (e) { }
 }
 
 async function fetchShortNameMap() {
@@ -103,7 +103,7 @@ async function fetchShortNameMap() {
         return merged;
       }
     }
-  } catch (e) {}
+  } catch (e) { }
   return localMap;
 }
 
@@ -113,7 +113,7 @@ async function persistShortNameMap(map) {
     await supabase
       .from('settings')
       .upsert({ key: 'college_department_short_names', value: JSON.stringify(map || {}) }, { onConflict: 'key' });
-  } catch (e) {}
+  } catch (e) { }
 }
 
 function normalizeDepartments(list, shortNameMap = {}) {
@@ -167,7 +167,7 @@ async function syncSettingsBackup(departments) {
     await supabase
       .from('settings')
       .upsert({ key: 'college_departments', value: JSON.stringify(departments) }, { onConflict: 'key' });
-  } catch (e) {}
+  } catch (e) { }
 }
 
 /**
@@ -207,7 +207,7 @@ async function fetchDbDepartments() {
         const mapped = String(shortNameMap[`id:${String(row.id)}`] || (codeKey ? shortNameMap[codeKey] : '') || '').trim();
         return supabase.from('departments').update({ short_name: mapped }).eq('id', row.id);
       })
-    ).catch(() => {});
+    ).catch(() => { });
   }
 
   return { tableExists: true, departments: normalized, shortNameMap };
@@ -293,7 +293,7 @@ router.get('/', async (req, res) => {
           return res.json(normalized);
         }
       }
-    } catch (e) {}
+    } catch (e) { }
 
     // 3. Fallback to local departments.json
     res.json(getLocalDepartments());

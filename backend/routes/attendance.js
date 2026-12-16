@@ -127,11 +127,12 @@ router.get('/check-session', authenticateJWT, async (req, res) => {
         const expireTime = new Date(sess.expires_at).getTime();
         if (nowMs < expireTime) {
           const qrMeta = metaMap[`qr_${sess.id}`] || {};
+          const resolvedSem = sess.semester || qrMeta.semester || null;
           const resolvedDiv = (sess.division !== undefined && sess.division !== null && String(sess.division).trim() !== '')
             ? sess.division
             : qrMeta.division;
 
-          const sessSem = sess.semester ? parseInt(sess.semester, 10) : null;
+          const sessSem = resolvedSem ? parseInt(String(resolvedSem).replace(/\D/g, ''), 10) : null;
           const sessDiv = resolvedDiv ? String(resolvedDiv).trim().toUpperCase() : null;
           const normSessDiv = normalizeDiv(sessDiv);
 
@@ -254,24 +255,39 @@ router.post('/submit', authenticateJWT, async (req, res) => {
         }
       } catch (e) {}
 
+      const submitMetaMap = getLocalSessionMetaMap();
+      const qrMeta = submitMetaMap[`qr_${sessionId}`] || {};
+      const resolvedSessSem = qrSessionRecord.semester || qrMeta.semester || null;
+      const resolvedSessDiv = (qrSessionRecord.division !== undefined && qrSessionRecord.division !== null && String(qrSessionRecord.division).trim() !== '')
+        ? qrSessionRecord.division
+        : qrMeta.division;
+
+      const normalizeDiv = (str) => {
+        if (!str) return '';
+        return String(str).replace(/DIV(ISION)?/gi, '').replace(/[^A-Z0-9]/gi, '').trim().toUpperCase();
+      };
+
       // Check semester match for QR
-      if (qrSessionRecord.semester && studentSem) {
-        if (parseInt(qrSessionRecord.semester, 10) !== studentSem) {
-          return res.status(400).json({ error: `Attendance Rejected. This QR session is for Semester ${qrSessionRecord.semester}, but your profile is Semester ${studentSem}.` });
+      const sessSemInt = resolvedSessSem ? parseInt(String(resolvedSessSem).replace(/\D/g, ''), 10) : null;
+      if (sessSemInt && studentSem) {
+        if (sessSemInt !== studentSem) {
+          return res.status(400).json({ error: `Attendance Rejected. This QR session is for Semester ${sessSemInt}, but your profile is Semester ${studentSem}.` });
         }
       }
 
       // Check division match for QR
-      if (qrSessionRecord.division && String(qrSessionRecord.division).trim().toUpperCase() !== 'ALL') {
-        const sessDiv = String(qrSessionRecord.division).trim().toUpperCase();
-        if (studentDiv && sessDiv !== studentDiv) {
-          return res.status(400).json({ error: `Attendance Rejected. This QR session is for Division ${sessDiv}, but your profile is Division ${studentDiv}.` });
+      if (resolvedSessDiv && String(resolvedSessDiv).trim().toUpperCase() !== 'ALL') {
+        const sessDiv = String(resolvedSessDiv).trim().toUpperCase();
+        const normSessDiv = normalizeDiv(sessDiv);
+        const normStuDiv = normalizeDiv(studentDiv);
+        if (normSessDiv && normSessDiv !== normStuDiv) {
+          return res.status(400).json({ error: `Attendance Rejected. This QR session is for Division ${sessDiv}, but your profile is Division ${studentDiv || 'None'}.` });
         }
       }
 
-      // Check if session has expired (allow 30s grace period for scan transmission)
+      // Check if session has expired or was ended by faculty
       const expiresTime = new Date(qrSessionRecord.expires_at).getTime();
-      if (nowMs > expiresTime + 30000) {
+      if (nowMs > expiresTime) {
         return res.status(400).json({ error: 'This QR attendance session has expired. Please ask faculty to start a new session.' });
       }
 
@@ -291,27 +307,28 @@ router.post('/submit', authenticateJWT, async (req, res) => {
         return res.status(400).json({ error: 'Invalid QR code. Scanned QR code does not match this attendance session.' });
       }
 
-      // Verify dynamic rotation: Fetch configured rotation time (default 10s)
-      let qrTime = 10;
-      try {
-        const { data: timeSetting } = await supabase.from('settings').select('value').eq('key', 'qr_code_time').maybeSingle();
-        if (timeSetting && timeSetting.value) qrTime = parseInt(timeSetting.value, 10) || 10;
-      } catch (e) {}
+      // Verify strict dynamic rotation: use exact session qr_time (or configured qr_code_time, default 10s)
+      let qrTime = qrMeta.qr_time ? parseInt(qrMeta.qr_time, 10) : 0;
+      if (!qrTime) {
+        try {
+          const { data: timeSetting } = await supabase.from('settings').select('value').eq('key', 'qr_code_time').maybeSingle();
+          if (timeSetting && timeSetting.value) qrTime = parseInt(timeSetting.value, 10) || 10;
+        } catch (e) {}
+      }
+      if (!qrTime || qrTime < 1) qrTime = 10;
 
       const sessionStartMs = new Date(qrSessionRecord.created_at).getTime();
-      const elapsedSeconds = Math.max(0, Math.floor((nowMs - sessionStartMs) / 1000));
-      const currentExpectedIndex = Math.min(cleanTokens.length - 1, Math.floor(elapsedSeconds / qrTime));
+      const elapsedMs = Math.max(0, nowMs - sessionStartMs);
+      const currentExpectedIndex = Math.min(cleanTokens.length - 1, Math.floor(elapsedMs / (qrTime * 1000)));
+      const parsedPayloadIdx = Number(tokenIndex);
 
-      // Tight rotation check: allow current token or ±1 window for camera focus & network latency
-      const minValidIndex = Math.max(0, currentExpectedIndex - 1);
-      const maxValidIndex = Math.min(cleanTokens.length - 1, currentExpectedIndex + 1);
-
-      if (scannedTokenIndex < minValidIndex) {
-        return res.status(400).json({ error: 'Invalid QR code. This QR has already refreshed and expired. Please scan the current live QR code on screen.' });
+      // Strict check: ONLY the current active QR token is accepted; any previous/old QR is rejected as invalid
+      if (scannedTokenIndex < currentExpectedIndex) {
+        return res.status(400).json({ error: 'Invalid QR code! This QR code is old and has expired. Please scan the current live QR code on screen.' });
       }
 
-      if (scannedTokenIndex > maxValidIndex + 1) {
-        return res.status(400).json({ error: 'Invalid QR code. Please scan the current live QR code on screen.' });
+      if (scannedTokenIndex !== currentExpectedIndex || (!isNaN(parsedPayloadIdx) && parsedPayloadIdx !== currentExpectedIndex)) {
+        return res.status(400).json({ error: 'Invalid QR code! Please scan the current live QR code on screen.' });
       }
 
       // Check duplicate submission for student in this QR session

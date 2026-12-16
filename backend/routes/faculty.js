@@ -4,6 +4,13 @@ const bcrypt = require('bcryptjs');
 const { supabase } = require('../db');
 const { authenticateJWT } = require('./auth');
 const { notifyChange } = require('../syncEmitter');
+const {
+  getAdminOverrideSync,
+  fetchAdminOverride,
+  saveAdminOverride,
+  isPrimaryAdminFacultyRow,
+  findAndSyncSingleAdminFacultyRow
+} = require('../utils/adminProfileStore');
 
 // Helper to generate a strong password meeting policy (min 8 chars, 1 uppercase, 1 digit, 1 special character)
 function generatePassword() {
@@ -93,74 +100,21 @@ const saveFacultyRolesMap = (map) => {
   fs.writeFileSync(rolesFilePath, JSON.stringify(map, null, 2), 'utf8');
 };
 
-const overrideFile = path.join(__dirname, '../admin_profile_override.json');
-const getAdminOverride = () => {
-  try {
-    if (fs.existsSync(overrideFile)) {
-      return JSON.parse(fs.readFileSync(overrideFile, 'utf8'));
-    }
-  } catch (e) {}
-  return null;
-};
+const getAdminOverride = () => getAdminOverrideSync();
 
-const setAdminOverride = (data) => {
-  try {
-    fs.writeFileSync(overrideFile, JSON.stringify(data, null, 2));
-  } catch (e) {}
-};
-
-// Helper function to ensure Admin user is physically created/synced in Supabase faculty table
 let adminSynced = false;
 async function ensureAdminInSupabaseFaculty(adminEmail, adminName, adminMobile, force = false) {
   if (adminSynced && !force) return null;
-  try {
-    const cleanEmail = String(adminEmail || 'admin@ljcca.edu').trim().toLowerCase();
-    const { data: existingRows } = await supabase
-      .from('faculty')
-      .select('*')
-      .or(`email.eq.${cleanEmail},username.eq.${cleanEmail}`);
-
-    if (!existingRows || existingRows.length === 0) {
-      let adminPasswordHash = '$2a$10$0pxQ8vu0Bi/hnUQ7hW/HhOxCR.pFyVpaogs8rgL9S2W8EFITQTqTW';
-      try {
-        const { data: adminRow } = await supabase.from('admin').select('password').eq('email', cleanEmail).maybeSingle();
-        if (adminRow && adminRow.password) adminPasswordHash = adminRow.password;
-      } catch (e) {}
-
-      const insertAdminObj = {
-        name: adminName || 'Administrative',
-        department: 'BCA',
-        mobile: adminMobile || '9510479002',
-        username: cleanEmail,
-        password: adminPasswordHash,
-        plain_password: 'Uses Admin Account (No separate password needed)',
-        email: cleanEmail
-      };
-
-      const { data: inserted, error } = await supabase
-        .from('faculty')
-        .insert([insertAdminObj])
-        .select()
-        .single();
-
-      if (!error) adminSynced = true;
-      return inserted;
-    } else {
-      // Purge any extra duplicate admin rows from Supabase DB to guarantee exactly 1 Primary Admin row
-      if (existingRows.length > 1) {
-        const primaryAdmin = existingRows.find(r => String(r.id) === '78' || r.isPrimaryAdmin) || existingRows[0];
-        const extraIds = existingRows.filter(r => r.id !== primaryAdmin.id).map(r => r.id);
-        if (extraIds.length > 0) {
-          await supabase.from('faculty').delete().in('id', extraIds);
-        }
-      }
-      adminSynced = true;
-      return existingRows[0];
-    }
-  } catch (err) {
-    console.warn('Error in ensureAdminInSupabaseFaculty:', err.message);
-  }
-  return null;
+  const override = await fetchAdminOverride();
+  const synced = await findAndSyncSingleAdminFacultyRow({
+    adminEmail,
+    name: adminName,
+    mobile: adminMobile,
+    passwordHash: override?.passwordHash || null,
+    override
+  });
+  if (synced) adminSynced = true;
+  return synced;
 }
 
 // GET all faculty
@@ -168,17 +122,30 @@ router.get('/', authenticateJWT, requireAdmin, async (req, res) => {
   try {
     const subjectsMap = loadFacultySubjectsMap();
     const rolesMap = loadFacultyRolesMap();
-    const override = getAdminOverride();
+    const override = await fetchAdminOverride();
 
     const adminEmail = (override?.email || 'admin@ljcca.edu').toLowerCase();
-    const adminName = override?.name || 'Administrative';
+    const adminName = override?.name || 'Administrator';
     const adminMobile = override?.mobile || '9510479002';
 
-    // Non-blocking sync for admin in faculty table
-    ensureAdminInSupabaseFaculty(adminEmail, adminName, adminMobile).catch(() => {});
-
-    const { data: faculty, error } = await supabase.from('faculty').select('*');
+    const { data: initialFaculty, error } = await supabase.from('faculty').select('*');
     if (error) throw error;
+
+    let faculty = initialFaculty || [];
+    const adminRowMatches = faculty.filter(f => isPrimaryAdminFacultyRow(f, override));
+
+    // If primary admin row is missing or duplicated in Supabase faculty table, sync & deduplicate immediately
+    if (adminRowMatches.length !== 1 || String(adminRowMatches[0].email || '').toLowerCase() !== adminEmail) {
+      await findAndSyncSingleAdminFacultyRow({
+        adminEmail,
+        name: adminName,
+        mobile: adminMobile,
+        passwordHash: override?.passwordHash || null,
+        override
+      });
+      const { data: refreshedFaculty } = await supabase.from('faculty').select('*');
+      if (refreshedFaculty) faculty = refreshedFaculty;
+    }
 
     const formatted = (faculty || []).map(f => {
       let deptName = f.department || '';
@@ -236,12 +203,14 @@ router.get('/', authenticateJWT, requireAdmin, async (req, res) => {
       const finalSubjects = Array.from(subMap.values());
       const fRoles = rolesMap[f.id] || rolesMap[String(f.id)] || (f.email ? rolesMap[f.email.toLowerCase()] : null) || (f.username ? rolesMap[f.username.toLowerCase()] : null) || (f.employee_no ? rolesMap[f.employee_no] : null) || (f.role === 'admin' ? ['admin', 'faculty'] : ['faculty']);
 
-      const isThisAdmin = (f.email && f.email.toLowerCase() === adminEmail) || (f.username && f.username.toLowerCase() === adminEmail) || String(f.id) === '78' || String(f.id) === '86';
+      const isThisAdmin = isPrimaryAdminFacultyRow(f, override);
       const assignedAdminRoles = rolesMap['admin_primary'] || rolesMap[adminEmail] || rolesMap['78'] || rolesMap['86'] || (Array.isArray(fRoles) ? fRoles : ['admin', 'faculty']);
 
       return {
         ...f,
         name: isThisAdmin ? adminName : f.name,
+        email: isThisAdmin ? adminEmail : f.email,
+        username: isThisAdmin ? adminEmail : f.username,
         department: deptName || 'BCA',
         mobile: isThisAdmin ? adminMobile : f.mobile,
         subjects: Array.isArray(finalSubjects) ? finalSubjects : [],
@@ -253,14 +222,14 @@ router.get('/', authenticateJWT, requireAdmin, async (req, res) => {
 
     // Deduplicate response to guarantee only 1 Primary Admin row and no duplicate IDs
     const uniqueFormatted = [];
-    const seenAdminEmails = new Set();
+    let seenPrimaryAdmin = false;
     const seenIds = new Set();
 
     for (const item of formatted) {
       if (seenIds.has(item.id)) continue;
       if (item.isPrimaryAdmin) {
-        if (seenAdminEmails.has(adminEmail)) continue; // Skip extra primary admin duplicates
-        seenAdminEmails.add(adminEmail);
+        if (seenPrimaryAdmin) continue;
+        seenPrimaryAdmin = true;
       }
       seenIds.add(item.id);
       uniqueFormatted.push(item);
@@ -490,9 +459,9 @@ router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
   const { name, email, department, mobile, subjects, roles, resetPassword, password } = req.body;
 
   // Handle Admin's faculty details update
-  const override = getAdminOverride() || {};
+  const override = (await fetchAdminOverride()) || {};
   const adminEmail = (override.email || 'admin@ljcca.edu').toLowerCase();
-  const isAdminTarget = id === 'admin_primary' || String(id).startsWith('admin') || String(id) === '78' || (req.body && req.body.isPrimaryAdmin) || (email && String(email).toLowerCase() === adminEmail);
+  const isAdminTarget = id === 'admin_primary' || String(id).startsWith('admin') || String(id) === '78' || String(id) === '86' || (req.body && req.body.isPrimaryAdmin) || (email && String(email).toLowerCase() === adminEmail) || isPrimaryAdminFacultyRow({ id, email }, override);
 
   if (isAdminTarget) {
     const cleanDeptName = department ? String(department).split('||SUB:')[0].trim() : 'BCA';
@@ -512,9 +481,10 @@ router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
           })
       : [];
 
-    if (name && name.trim()) override.name = name.trim();
-    if (mobile && mobile.trim()) override.mobile = mobile.trim();
-    setAdminOverride(override);
+    const overridePatch = {};
+    if (name && name.trim()) overridePatch.name = name.trim();
+    if (mobile && mobile.trim()) overridePatch.mobile = mobile.trim();
+    const updatedOverride = Object.keys(overridePatch).length > 0 ? await saveAdminOverride(overridePatch) : override;
 
     const map = loadFacultySubjectsMap();
     map['admin_primary'] = cleanSubjects;
@@ -532,8 +502,8 @@ router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
     rolesMap['78'] = finalRoles;
     saveFacultyRolesMap(rolesMap);
 
-    // Also update/upsert row in Supabase faculty table
-    await ensureAdminInSupabaseFaculty(adminEmail, override.name || 'Administrative', override.mobile || '9510479002');
+    // Also update/upsert single row in Supabase faculty table
+    await ensureAdminInSupabaseFaculty(adminEmail, updatedOverride.name || 'Administrator', updatedOverride.mobile || '9510479002', true);
 
     // Emit real-time synchronization event
     notifyChange('FACULTY_CHANGED', { action: 'admin_faculty_update' });
@@ -542,10 +512,10 @@ router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
       message: 'Admin faculty details updated successfully',
       faculty: {
         id: id === 'admin_primary' ? 'admin_primary' : (id || '78'),
-        name: override.name || 'Administrative',
+        name: updatedOverride.name || 'Administrator',
         email: adminEmail,
         department: cleanDeptName,
-        mobile: override.mobile || '9510479002',
+        mobile: updatedOverride.mobile || '9510479002',
         username: adminEmail,
         subjects: cleanSubjects,
         roles: finalRoles,
@@ -717,9 +687,9 @@ router.post('/:id/delete-subject', authenticateJWT, requireAdmin, async (req, re
   }
 
   try {
-    const override = getAdminOverride() || {};
+    const override = (await fetchAdminOverride()) || {};
     const adminEmail = (override.email || 'admin@ljcca.edu').toLowerCase();
-    const isAdminTarget = id === 'admin_primary' || String(id).startsWith('admin') || String(id) === '78' || (req.body && req.body.isPrimaryAdmin);
+    const isAdminTarget = id === 'admin_primary' || String(id).startsWith('admin') || String(id) === '78' || String(id) === '86' || (req.body && req.body.isPrimaryAdmin);
 
     const map = loadFacultySubjectsMap();
     let currentSubs = [];
@@ -819,18 +789,17 @@ router.post('/bulk-delete', authenticateJWT, requireAdmin, async (req, res) => {
   }
 
   try {
-    const override = getAdminOverride();
+    const override = await fetchAdminOverride();
     const adminEmail = (override?.email || 'admin@ljcca.edu').toLowerCase();
 
     // Query primary admin DB row IDs to guarantee protection
     const { data: adminFacs } = await supabase
       .from('faculty')
-      .select('id, email, username')
-      .or(`email.eq.${adminEmail},username.eq.${adminEmail}`);
+      .select('id, email, username, plain_password');
 
-    const protectedAdminIds = new Set(['admin_primary', '78']);
+    const protectedAdminIds = new Set(['admin_primary', '78', '86']);
     (adminFacs || []).forEach(af => {
-      if (af.id) {
+      if (isPrimaryAdminFacultyRow(af, override) && af.id) {
         protectedAdminIds.add(af.id);
         protectedAdminIds.add(String(af.id));
       }
@@ -923,15 +892,15 @@ router.delete('/:id', authenticateJWT, requireAdmin, async (req, res) => {
     return res.status(400).json({ error: 'Faculty ID is required.' });
   }
 
-  const override = getAdminOverride();
+  const override = await fetchAdminOverride();
   const adminEmail = (override?.email || 'admin@ljcca.edu').toLowerCase();
-  const { data: adminFac } = await supabase
+  const { data: targetFacRow } = await supabase
     .from('faculty')
-    .select('id')
-    .or(`email.eq.${adminEmail},username.eq.${adminEmail}`)
+    .select('id, email, username, plain_password')
+    .eq('id', id)
     .maybeSingle();
 
-  if (id === 'admin_primary' || String(id).startsWith('admin') || String(id) === '78' || (adminFac && String(adminFac.id) === String(id))) {
+  if (id === 'admin_primary' || String(id).startsWith('admin') || String(id) === '78' || String(id) === '86' || isPrimaryAdminFacultyRow(targetFacRow, override)) {
     return res.status(400).json({ error: 'Primary Admin account cannot be deleted.' });
   }
 
@@ -1035,7 +1004,7 @@ router.post('/import', authenticateJWT, requireAdmin, async (req, res) => {
     const validRows = hashedRows.filter(Boolean);
 
     // 2. Fetch existing faculty in ONE batch query for fast in-memory matching
-    const override = getAdminOverride();
+    const override = await fetchAdminOverride();
     const adminEmail = (override?.email || 'admin@ljcca.edu').toLowerCase();
 
     const { data: existingFaculties } = await supabase.from('faculty').select('id, email, mobile, department, username');

@@ -8,7 +8,7 @@ const { authenticateJWT } = require('./auth');
 const { notifyChange } = require('../syncEmitter');
 
 const sessionMetaPath = path.join(__dirname, '../data/session_meta.json');
-function saveLocalSessionMeta(type, id, subject, division) {
+function saveLocalSessionMeta(type, id, subject, division, qrTime = null, semester = null) {
   try {
     let meta = {};
     if (fs.existsSync(sessionMetaPath)) {
@@ -17,6 +17,8 @@ function saveLocalSessionMeta(type, id, subject, division) {
     meta[`${type}_${id}`] = {
       subject: subject || null,
       division: division || null,
+      semester: semester || null,
+      qr_time: qrTime || null,
       updated_at: new Date().toISOString()
     };
     if (!fs.existsSync(path.dirname(sessionMetaPath))) fs.mkdirSync(path.dirname(sessionMetaPath), { recursive: true });
@@ -255,7 +257,7 @@ router.post('/start-session', authenticateJWT, requireFacultyOnly, async (req, r
     }
 
     if (result && result.id) {
-      saveLocalSessionMeta('qr', result.id, subject, division);
+      saveLocalSessionMeta('qr', result.id, subject, division, qrTime, semester);
     }
 
     try {
@@ -273,6 +275,7 @@ router.post('/start-session', authenticateJWT, requireFacultyOnly, async (req, r
         id: result.id,
         createdAt,
         expiresAt,
+        serverNow: Date.now(),
         tokens,
         qr_time: qrTime,
         secondsLeft: 120,
@@ -300,7 +303,12 @@ router.get('/active', authenticateJWT, async (req, res) => {
       .limit(1);
     if (req.user && (req.user.role === 'faculty' || req.user.originalRole === 'admin')) {
       const activeFacId = req.user.faculty_id || req.user.id;
-      sessionQuery = sessionQuery.or(`created_by_faculty_id.eq.${req.user.id},created_by_faculty_id.eq.${activeFacId}`);
+      const resolvedFacId = await resolveValidFacultyId(req.user);
+      const facIdSet = new Set([req.user.id, activeFacId, resolvedFacId].filter(Boolean).map(String));
+      const orClause = Array.from(facIdSet).map(id => `created_by_faculty_id.eq.${id}`).join(',');
+      if (orClause) {
+        sessionQuery = sessionQuery.or(orClause);
+      }
     }
     const { data: latestSession } = await sessionQuery.maybeSingle();
 
@@ -313,17 +321,30 @@ router.get('/active', authenticateJWT, async (req, res) => {
 
     if (now < expireTime) {
       const facultyName = facMap.get(String(latestSession.created_by_faculty_id)) || 'Faculty';
+      let localMeta = {};
+      if (fs.existsSync(sessionMetaPath)) {
+        try { localMeta = JSON.parse(fs.readFileSync(sessionMetaPath, 'utf8')) || {}; } catch(e) {}
+      }
+      const meta = localMeta[`qr_${latestSession.id}`] || {};
+      let qrTime = meta.qr_time ? parseInt(meta.qr_time, 10) : 0;
+      if (!qrTime) {
+        const { data: timeSetting } = await supabase.from('settings').select('value').eq('key', 'qr_code_time').maybeSingle();
+        qrTime = timeSetting ? (parseInt(timeSetting.value, 10) || 10) : 10;
+      }
+
       res.json({
         active: true,
         session: {
           id: latestSession.id,
           createdAt: latestSession.created_at,
           expiresAt: latestSession.expires_at,
+          serverNow: now,
+          qr_time: qrTime,
           tokens: JSON.parse(latestSession.tokens),
           facultyName: facultyName,
-          semester: latestSession.semester || null,
-          division: latestSession.division || null,
-          subject: latestSession.subject || null
+          semester: latestSession.semester || meta.semester || null,
+          division: latestSession.division || meta.division || null,
+          subject: latestSession.subject || meta.subject || null
         },
         secondsLeft: Math.max(0, Math.floor((expireTime - now) / 1000))
       });

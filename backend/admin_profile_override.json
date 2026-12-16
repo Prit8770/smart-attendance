@@ -1,5 +1,8 @@
 {
   "name": "Administrator",
-  "email": "admin@ljcca.edu",
-  "mobile": "9510479002"
+  "email": "info_ljcca@institutes.edu.in",
+  "mobile": "9510479002",
+  "updated_at": "2026-12-16T11:18:57.351Z",
+  "previousEmail": "admin@ljcca.edu",
+  "passwordHash": "$2a$10$CsR6PzXwlsQT4k7d2PweG.ci5wTSboa9Req6YDrFQRh2yuLbx.9HO"
 }
