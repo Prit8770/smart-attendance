@@ -131,6 +131,8 @@ export default function App() {
               return prev;
             });
           }
+        } else if (res.status === 401 || res.status === 403) {
+          handleLogout();
         }
       } catch (e) {
         console.error('Error refreshing user role in App:', e);

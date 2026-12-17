@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { supabase } = require('../db');
 const { authenticateJWT } = require('./auth');
+const { notifyChange } = require('../syncEmitter');
 
 // Path for local fallback storage when Supabase table is not configured yet
 const leavesFilePath = path.join(__dirname, '../data/leaves.json');
@@ -326,6 +327,15 @@ router.put('/:id/status', authenticateJWT, async (req, res) => {
     });
     saveLocalLeaves(updatedLocalLeaves);
 
+    try {
+      const attendanceRouter = require('./attendance');
+      if (attendanceRouter && typeof attendanceRouter.invalidateMatrixCache === 'function') {
+        attendanceRouter.invalidateMatrixCache();
+      }
+    } catch (cacheErr) {}
+    notifyChange('ATTENDANCE_CHANGED', { action: 'leave_status_updated', leaveId: id, status });
+    notifyChange('DATA_CHANGED', { entity: 'leaves', action: 'leave_status_updated', leaveId: id, status });
+
     return res.json({
       message: `Leave application status updated to ${status}`,
       leave: updatedRecord || { id: leaveId, ...updatePayload }
@@ -354,6 +364,15 @@ router.delete('/:id', authenticateJWT, async (req, res) => {
     const localLeaves = getLocalLeaves();
     const updatedLocalLeaves = localLeaves.filter(l => String(l.id) !== String(id));
     saveLocalLeaves(updatedLocalLeaves);
+
+    try {
+      const attendanceRouter = require('./attendance');
+      if (attendanceRouter && typeof attendanceRouter.invalidateMatrixCache === 'function') {
+        attendanceRouter.invalidateMatrixCache();
+      }
+    } catch (cacheErr) {}
+    notifyChange('ATTENDANCE_CHANGED', { action: 'leave_deleted', leaveId: id });
+    notifyChange('DATA_CHANGED', { entity: 'leaves', action: 'leave_deleted', leaveId: id });
 
     return res.json({ message: 'Leave application deleted successfully.' });
   } catch (err) {

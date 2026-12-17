@@ -1443,6 +1443,14 @@ export default function SemesterAttendanceMatrix({
                               >
                                 P
                               </span>
+                            ) : status === 'L' ? (
+                              <span
+                                className="matrix-badge-l"
+                                onClick={() => setSelectedCellInfo({ student: st, column: col, status: 'On Leave', cell })}
+                                title={`On Leave (Approved): ${st.name}\nSubject: ${col.subject}\nDate: ${col.date}${cell?.leaveType ? `\nLeave Type: ${cell.leaveType}` : ''}${cell?.leaveReason ? `\nReason: ${cell.leaveReason}` : ''}`}
+                              >
+                                L
+                              </span>
                             ) : status === 'NA' ? (
                               <span
                                 className="matrix-badge-na"
@@ -1762,6 +1770,10 @@ export default function SemesterAttendanceMatrix({
                 {selectedCellInfo.status === 'Present' ? (
                   <span style={{ padding: '4px 12px', borderRadius: '12px', background: '#dcfce7', color: '#15803d', fontWeight: '800', fontSize: '0.85rem' }}>
                     ✓ PRESENT
+                  </span>
+                ) : selectedCellInfo.status === 'On Leave' ? (
+                  <span style={{ padding: '4px 12px', borderRadius: '12px', background: '#fef3c7', color: '#b45309', fontWeight: '800', fontSize: '0.85rem', border: '1px solid #fcd34d' }}>
+                    ON LEAVE (Approved)
                   </span>
                 ) : selectedCellInfo.status === 'Not Applicable' ? (
                   <span style={{ padding: '4px 12px', borderRadius: '12px', background: '#f1f5f9', color: '#64748b', fontWeight: '800', fontSize: '0.82rem', border: '1px solid #cbd5e1' }}>

@@ -500,6 +500,7 @@ router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
     rolesMap['admin_primary'] = finalRoles;
     rolesMap[adminEmail] = finalRoles;
     rolesMap['78'] = finalRoles;
+    if (id) rolesMap[String(id)] = finalRoles;
     saveFacultyRolesMap(rolesMap);
 
     // Also update/upsert single row in Supabase faculty table

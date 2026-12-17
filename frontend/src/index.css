@@ -5265,6 +5265,38 @@ button.compact-date-btn {
   background: #e2e8f0 !important;
 }
 
+.matrix-badge-l {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 6px;
+  font-weight: 800;
+  font-size: 0.80rem;
+  background: #fef3c7 !important;
+  color: #b45309 !important;
+  border: 1px solid #fcd34d !important;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  user-select: none;
+}
+
+.matrix-badge-l:hover {
+  transform: scale(1.12);
+  background: #fde68a !important;
+}
+
+.light-theme .matrix-badge-l {
+  background: #fef3c7 !important;
+  color: #b45309 !important;
+  border: 1px solid #fcd34d !important;
+}
+
+.light-theme .matrix-badge-l:hover {
+  background: #fde68a !important;
+}
+
 /* Footer Total Row */
 .matrix-table tfoot {
   position: sticky;

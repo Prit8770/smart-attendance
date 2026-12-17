@@ -95,7 +95,7 @@ export default function FacultyDashboard({
     try {
       const cached = sessionStorage.getItem('cached_faculty_stats') || localStorage.getItem('cached_faculty_stats');
       if (cached) return JSON.parse(cached);
-    } catch(e) {}
+    } catch (e) { }
     return {
       totalStudents: 0,
       presentToday: 0,
@@ -109,7 +109,7 @@ export default function FacultyDashboard({
     try {
       const cached = sessionStorage.getItem('cached_faculty_stats') || localStorage.getItem('cached_faculty_stats');
       return !cached;
-    } catch(e) {
+    } catch (e) {
       return true;
     }
   });
@@ -135,6 +135,7 @@ export default function FacultyDashboard({
   const [folderSearchEnroll, setFolderSearchEnroll] = useState('');
   const [folderSearchDate, setFolderSearchDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [selectedSessionFolder, setSelectedSessionFolder] = useState(null);
+  const [showEndSessionConfirmModal, setShowEndSessionConfirmModal] = useState(false);
 
   // Floating Mobile Hamburger Toggle Setting (ON/OFF)
   const [showFloatingMobileMenu, setShowFloatingMobileMenu] = useState(() => {
@@ -143,7 +144,7 @@ export default function FacultyDashboard({
       if (saved !== null && saved !== 'undefined' && saved !== '') {
         return JSON.parse(saved);
       }
-    } catch (e) {}
+    } catch (e) { }
     return true;
   });
 
@@ -152,7 +153,7 @@ export default function FacultyDashboard({
       const nextVal = !prev;
       try {
         localStorage.setItem('faculty_show_floating_mobile_menu', JSON.stringify(nextVal));
-      } catch (e) {}
+      } catch (e) { }
       return nextVal;
     });
   };
@@ -223,6 +224,7 @@ export default function FacultyDashboard({
       if (res.ok) {
         showToast(`Leave request updated to ${newStatus}`, 'success');
         fetchAllLeaves();
+        try { window.dispatchEvent(new CustomEvent('matrix_sync_reset', { detail: { action: 'leave_status_updated', status: newStatus } })); } catch (e) { }
       } else {
         const data = await res.json();
         showToast(data.error || 'Failed to update leave status', 'error');
@@ -276,6 +278,7 @@ export default function FacultyDashboard({
               color: '#ffffff'
             });
             fetchAllLeaves();
+            try { window.dispatchEvent(new CustomEvent('matrix_sync_reset', { detail: { action: 'leave_deleted' } })); } catch (e) { }
           } else {
             const data = await res.json();
             showToast(data.error || 'Failed to delete leave application', 'error');
@@ -335,7 +338,7 @@ export default function FacultyDashboard({
     try {
       const cached = sessionStorage.getItem('cached_faculty_livelogs');
       if (cached) return JSON.parse(cached);
-    } catch(e) {}
+    } catch (e) { }
     return [];
   });
   const [reportType, setReportType] = useState('subject_wise'); // 'subject_wise' | 'subject_date_wise' | 'semester_date_wise'
@@ -351,7 +354,7 @@ export default function FacultyDashboard({
     try {
       const cached = sessionStorage.getItem('cached_faculty_students');
       if (cached) return JSON.parse(cached);
-    } catch(e) {}
+    } catch (e) { }
     return [];
   });
 
@@ -366,7 +369,7 @@ export default function FacultyDashboard({
     try {
       const cached = sessionStorage.getItem('cached_faculty_sessions');
       if (cached) return JSON.parse(cached);
-    } catch(e) {}
+    } catch (e) { }
     return [];
   });
   const [dashModalSession, setDashModalSession] = useState('ALL');
@@ -400,12 +403,12 @@ export default function FacultyDashboard({
             if (data.user.id || data.user.username) {
               localStorage.setItem(`cached_faculty_${data.user.id || data.user.username}`, JSON.stringify(data.user));
             }
-          } catch (e) {}
+          } catch (e) { }
         }
       } else if (res.status === 401 || res.status === 404) {
         if (onLogout) onLogout();
       }
-    } catch(err) {
+    } catch (err) {
       console.error('Error fetching faculty profile:', err);
     }
   };
@@ -431,13 +434,13 @@ export default function FacultyDashboard({
         const jsonStr = rawDept.split('||SUB:')[1].split('||')[0];
         const parsed = JSON.parse(jsonStr);
         if (Array.isArray(parsed)) userSubs = parsed;
-      } catch(e) {}
+      } catch (e) { }
     }
     if (userSubs.length > 0) {
       if (user?.id || user?.username) {
         try {
           localStorage.setItem(`cached_faculty_${user.id || user.username}`, JSON.stringify(user));
-        } catch (e) {}
+        } catch (e) { }
       }
       return user;
     }
@@ -451,7 +454,7 @@ export default function FacultyDashboard({
             return { ...user, ...cached };
           }
         }
-      } catch(e) {}
+      } catch (e) { }
     }
 
     try {
@@ -462,7 +465,7 @@ export default function FacultyDashboard({
           return { ...user, ...gUser };
         }
       }
-    } catch(e) {}
+    } catch (e) { }
 
     return user;
   })();
@@ -519,7 +522,7 @@ export default function FacultyDashboard({
         try {
           sessionStorage.setItem('cached_faculty_stats', JSON.stringify(data));
           localStorage.setItem('cached_faculty_stats', JSON.stringify(data));
-        } catch(e) {}
+        } catch (e) { }
       }
     } catch (err) {
       console.error('Error fetching stats:', err);
@@ -612,7 +615,7 @@ export default function FacultyDashboard({
       if (res.ok) {
         const data = await res.json();
         setLiveLogs(data);
-        try { sessionStorage.setItem('cached_faculty_livelogs', JSON.stringify(data)); } catch(e) {}
+        try { sessionStorage.setItem('cached_faculty_livelogs', JSON.stringify(data)); } catch (e) { }
       }
     } catch (err) {
       console.error('Error fetching live logs:', err);
@@ -628,7 +631,7 @@ export default function FacultyDashboard({
       if (res.ok) {
         const data = await res.json();
         setStudentsList(data);
-        try { sessionStorage.setItem('cached_faculty_students', JSON.stringify(data)); } catch(e) {}
+        try { sessionStorage.setItem('cached_faculty_students', JSON.stringify(data)); } catch (e) { }
       }
     } catch (err) {
       console.error('Error fetching students:', err);
@@ -706,7 +709,7 @@ export default function FacultyDashboard({
 
         setManualTodayLogs(prev => {
           const safePrev = Array.isArray(prev) ? prev : [];
-          
+
           const getLogKey = (l) => {
             const sId = String(l.student_id || l.enrollment_no || '').trim().toLowerCase();
             const qId = l.qr_session_id ? `qr_${l.qr_session_id}` : '';
@@ -805,7 +808,7 @@ export default function FacultyDashboard({
             if (!div) div = parsed.division;
             if (!subj) subj = parsed.subject;
           }
-        } catch (e) {}
+        } catch (e) { }
         return {
           id: `qr_${s.id}`,
           qr_session_id: s.id,
@@ -830,7 +833,7 @@ export default function FacultyDashboard({
             if (!div) div = parsed.division;
             if (!subj) subj = parsed.subject;
           }
-        } catch (e) {}
+        } catch (e) { }
         return {
           id: `otp_${s.id}`,
           qr_session_id: null,
@@ -860,7 +863,7 @@ export default function FacultyDashboard({
       });
 
       setFacultySessionsToday(finalSessions);
-      try { sessionStorage.setItem('cached_faculty_sessions', JSON.stringify(finalSessions)); } catch(e) {}
+      try { sessionStorage.setItem('cached_faculty_sessions', JSON.stringify(finalSessions)); } catch (e) { }
     } catch (err) {
       console.error('Error fetching sessions:', err);
     }
@@ -915,7 +918,7 @@ export default function FacultyDashboard({
   // Mark student Present manually for a specific session (Instant 0ms Optimistic Update)
   const handleManualMark = async (student, session) => {
     setManualActionMsg({ id: null, text: '', type: '' });
-    
+
     // Clear any pending unmarks for this student
     pendingUnmarksRef.current = (pendingUnmarksRef.current || []).filter(u => {
       const matchStudent = (u.student_id && String(u.student_id) === String(student.id)) ||
@@ -1079,7 +1082,7 @@ export default function FacultyDashboard({
             localStorage.removeItem(k);
           }
         });
-      } catch (e) {}
+      } catch (e) { }
     };
 
     const debouncedRefreshAll = (eventOrPayload) => {
@@ -1114,7 +1117,7 @@ export default function FacultyDashboard({
             debouncedRefreshAll(msg.data);
           }
         };
-      } catch (e) {}
+      } catch (e) { }
     }
 
     // 2. Cross-Device / Cross-Browser Real-Time Server-Sent Events (SSE)
@@ -1126,64 +1129,41 @@ export default function FacultyDashboard({
           try {
             const data = JSON.parse(e.data);
             if (data && (data.type === 'DATA_CHANGED' || data.type === 'FACULTY_CHANGED')) {
-              try { window.dispatchEvent(new CustomEvent('matrix_sync_reset', { detail: data })); } catch (err2) {}
+              try { window.dispatchEvent(new CustomEvent('matrix_sync_reset', { detail: data })); } catch (err2) { }
               debouncedRefreshAll(data);
             }
-          } catch (err) {}
+          } catch (err) { }
         };
-      } catch (e) {}
+      } catch (e) { }
     }
 
     return () => {
       if (refreshTimer) clearTimeout(refreshTimer);
       window.removeEventListener('app_data_changed', debouncedRefreshAll);
       window.removeEventListener('focus', onWindowFocus);
-      if (bc) try { bc.close(); } catch(e) {}
-      if (eventSource) try { eventSource.close(); } catch(e) {}
+      if (bc) try { bc.close(); } catch (e) { }
+      if (eventSource) try { eventSource.close(); } catch (e) { }
     };
   }, []);
 
   const handleEndCurrentQrSession = () => {
-    Swal.fire({
-      title: 'End Current Session?',
-      text: 'Are you sure you want to end this live attendance session? Students will no longer be able to mark attendance for this session.',
-      icon: 'warning',
-      showCancelButton: true,
-      confirmButtonColor: '#ef4444',
-      cancelButtonColor: '#64748b',
-      confirmButtonText: 'Yes, End Session',
-      cancelButtonText: 'Cancel',
-      background: '#0f172a',
-      color: '#ffffff',
-      customClass: {
-        popup: 'swal2-custom-dark'
-      }
-    }).then(async (result) => {
-      if (result.isConfirmed) {
-        try {
-          await fetch('/api/qr/end', {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${token}` }
-          });
-        } catch (e) {}
-        setActiveQrSessionDetails(null);
-        setActiveOtpDetails(null);
-        setQrSessionTimer(0);
-        setOtpCountdown(0);
+    setShowEndSessionConfirmModal(true);
+  };
 
-        Swal.fire({
-          title: 'Session Ended!',
-          text: 'The live attendance session has been ended successfully.',
-          icon: 'success',
-          timer: 2000,
-          showConfirmButton: false,
-          background: '#0f172a',
-          color: '#ffffff'
-        });
-
-        fetchStats();
-      }
-    });
+  const executeEndCurrentQrSession = async () => {
+    setShowEndSessionConfirmModal(false);
+    try {
+      await fetch('/api/qr/end', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+    } catch (e) { }
+    setActiveQrSessionDetails(null);
+    setActiveOtpDetails(null);
+    setQrSessionTimer(0);
+    setOtpCountdown(0);
+    showToast('The live attendance session has been ended successfully.', 'success');
+    fetchStats();
   };
 
   // Timers for QR and OTP (wall-clock synced with server createdAt so rotating QR matches backend strictly)
@@ -1317,7 +1297,7 @@ export default function FacultyDashboard({
         const jsonStr = rawDept.split('||SUB:')[1].split('||')[0];
         const parsed = JSON.parse(jsonStr);
         if (Array.isArray(parsed)) addSubs(parsed);
-      } catch(e) {}
+      } catch (e) { }
     }
 
     return Array.from(subMap.values());
@@ -1487,10 +1467,10 @@ export default function FacultyDashboard({
           const sName = (sess.subject_name || sess.subject || '').trim().toLowerCase();
           if (sName && sName !== targetSubName.toLowerCase()) return;
 
-          const sKey = sess.qr_session_id ? `qr_${sess.qr_session_id}` : 
-                       sess.otp_id ? `otp_${sess.otp_id}` : 
-                       sess.id ? `sess_${sess.id}` : 
-                       (sess.date && sess.time ? `${normDateStr(sess.date)}_${sess.time}` : (sess.date ? normDateStr(sess.date) : null));
+          const sKey = sess.qr_session_id ? `qr_${sess.qr_session_id}` :
+            sess.otp_id ? `otp_${sess.otp_id}` :
+              sess.id ? `sess_${sess.id}` :
+                (sess.date && sess.time ? `${normDateStr(sess.date)}_${sess.time}` : (sess.date ? normDateStr(sess.date) : null));
 
           if (sKey) {
             conductedSessionKeys.add(sKey);
@@ -1802,11 +1782,11 @@ export default function FacultyDashboard({
       } else {
         const semClean = String(semStr).replace(/\D/g, '').trim();
         const semSubs = (allFacultySubjects || []).filter(s => String(s.semester || '').replace(/\D/g, '').trim() === semClean);
-        
+
         const names = [];
         const codes = [];
         const seenName = new Set();
-        
+
         semSubs.forEach(s => {
           const n = (s.subjectName || s.name || '').trim();
           const c = (s.code || s.subjectCode || s.shortName || '').trim();
@@ -2191,7 +2171,7 @@ export default function FacultyDashboard({
       });
       const data = await res.json();
       if (res.ok) {
-        try { localStorage.setItem(`qr_target_${data.session.id}`, JSON.stringify({ semester: sem, division: div, subject: subj })); } catch(e){}
+        try { localStorage.setItem(`qr_target_${data.session.id}`, JSON.stringify({ semester: sem, division: div, subject: subj })); } catch (e) { }
         const clockOffsetMs = data.session.serverNow ? (data.session.serverNow - Date.now()) : 0;
         const rotTime = data.session.qr_time || qrCodeTime || 10;
         setActiveQrSessionDetails({ ...data.session, clockOffsetMs, semester: sem, division: div, subject: subj });
@@ -2222,7 +2202,7 @@ export default function FacultyDashboard({
       });
       const data = await res.json();
       if (res.ok) {
-        try { localStorage.setItem(`otp_target_${data.otp.id}`, JSON.stringify({ semester: sem, division: div, subject: subj })); } catch(e){}
+        try { localStorage.setItem(`otp_target_${data.otp.id}`, JSON.stringify({ semester: sem, division: div, subject: subj })); } catch (e) { }
         setActiveOtpDetails({ ...data.otp, semester: sem, division: div, subject: subj });
         setOtpCountdown(120);
         setOtpRemaining(prev => Math.max(0, prev - 1));
@@ -2342,7 +2322,7 @@ export default function FacultyDashboard({
     const sem = selectedSemester;
     const div = (selectedDivision && selectedDivision !== 'ALL') ? selectedDivision : null;
     const subj = selectedSubject;
-    
+
     setSemesterModal(null);
     setSelectedSemester('');
     setSelectedDivision('');
@@ -2767,487 +2747,487 @@ export default function FacultyDashboard({
 
       <div className="admin-layout">
 
-      {/* ===== MODAL OVERLAY ===== */}
-      {dashModal && (
-        <div
-          style={{
-            position: 'fixed', top: 0, left: 0,
-            width: '100dvw', height: '100dvh', minHeight: '100%',
-            zIndex: 999999,
-            background: 'rgba(15, 23, 42, 0.75)',
-            backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            padding: '16px', boxSizing: 'border-box'
-          }}
-          onClick={() => setDashModal(null)}
-        >
+        {/* ===== MODAL OVERLAY ===== */}
+        {dashModal && (
           <div
             style={{
-              width: '100%', maxWidth: '520px',
-              borderRadius: '24px',
-              background: '#ffffff',
-              border: '1px solid #e2e8f0',
-              padding: isMobile ? '20px 16px' : '28px',
-              maxHeight: '90dvh',
-              display: 'flex',
-              flexDirection: 'column',
-              overflow: 'hidden', position: 'relative',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-              color: '#0f172a'
+              position: 'fixed', top: 0, left: 0,
+              width: '100dvw', height: '100dvh', minHeight: '100%',
+              zIndex: 999999,
+              background: 'rgba(15, 23, 42, 0.75)',
+              backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              padding: '16px', boxSizing: 'border-box'
             }}
-            onClick={e => e.stopPropagation()}
+            onClick={() => setDashModal(null)}
           >
-            {/* Close Button */}
-            <button
-              onClick={() => setDashModal(null)}
+            <div
               style={{
-                position: 'absolute', top: '16px', right: '16px', background: '#f1f5f9',
-                border: 'none', color: '#64748b', cursor: 'pointer', fontSize: '1.1rem',
-                width: '34px', height: '34px', borderRadius: '50%', display: 'flex',
-                alignItems: 'center', justifyContent: 'center', transition: 'all 0.2s ease'
+                width: '100%', maxWidth: '520px',
+                borderRadius: '24px',
+                background: '#ffffff',
+                border: '1px solid #e2e8f0',
+                padding: isMobile ? '20px 16px' : '28px',
+                maxHeight: '90dvh',
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden', position: 'relative',
+                boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+                color: '#0f172a'
               }}
-            >✕</button>
+              onClick={e => e.stopPropagation()}
+            >
+              {/* Close Button */}
+              <button
+                onClick={() => setDashModal(null)}
+                style={{
+                  position: 'absolute', top: '16px', right: '16px', background: '#f1f5f9',
+                  border: 'none', color: '#64748b', cursor: 'pointer', fontSize: '1.1rem',
+                  width: '34px', height: '34px', borderRadius: '50%', display: 'flex',
+                  alignItems: 'center', justifyContent: 'center', transition: 'all 0.2s ease'
+                }}
+              >✕</button>
 
-            {/* Present Today Modal */}
-            {dashModal === 'present' && (() => {
-              const hasStartedSessions = facultySessionsToday.length > 0;
-              const activeSessionId = (dashModalSession && dashModalSession !== 'ALL' && facultySessionsToday.some(s => s.id === dashModalSession))
-                ? dashModalSession
-                : (facultySessionsToday[facultySessionsToday.length - 1]?.id || facultySessionsToday[0]?.id || null);
+              {/* Present Today Modal */}
+              {dashModal === 'present' && (() => {
+                const hasStartedSessions = facultySessionsToday.length > 0;
+                const activeSessionId = (dashModalSession && dashModalSession !== 'ALL' && facultySessionsToday.some(s => s.id === dashModalSession))
+                  ? dashModalSession
+                  : (facultySessionsToday[facultySessionsToday.length - 1]?.id || facultySessionsToday[0]?.id || null);
 
-              const selectedSess = facultySessionsToday.find(s => s.id === activeSessionId);
-              const displaySem = selectedSess?.semester;
+                const selectedSess = facultySessionsToday.find(s => s.id === activeSessionId);
+                const displaySem = selectedSess?.semester;
 
-              let filteredPresent = [];
-              if (hasStartedSessions && selectedSess) {
-                if (selectedSess.qr_session_id) {
-                  filteredPresent = liveLogs.filter(l => l.status === 'Success' && String(l.qr_session_id) === String(selectedSess.qr_session_id));
-                } else if (selectedSess.otp_id) {
-                  filteredPresent = liveLogs.filter(l => l.status === 'Success' && String(l.otp_id) === String(selectedSess.otp_id));
+                let filteredPresent = [];
+                if (hasStartedSessions && selectedSess) {
+                  if (selectedSess.qr_session_id) {
+                    filteredPresent = liveLogs.filter(l => l.status === 'Success' && String(l.qr_session_id) === String(selectedSess.qr_session_id));
+                  } else if (selectedSess.otp_id) {
+                    filteredPresent = liveLogs.filter(l => l.status === 'Success' && String(l.otp_id) === String(selectedSess.otp_id));
+                  }
+
+                  if (selectedSess.semester) {
+                    filteredPresent = filteredPresent.filter(l => String(l.semester) === String(selectedSess.semester));
+                  }
+                  if (selectedSess.division && String(selectedSess.division).trim().toUpperCase() !== 'ALL') {
+                    filteredPresent = filteredPresent.filter(l => String(l.division || '').trim().toUpperCase() === String(selectedSess.division).trim().toUpperCase());
+                  }
                 }
 
-                if (selectedSess.semester) {
-                  filteredPresent = filteredPresent.filter(l => String(l.semester) === String(selectedSess.semester));
-                }
-                if (selectedSess.division && String(selectedSess.division).trim().toUpperCase() !== 'ALL') {
-                  filteredPresent = filteredPresent.filter(l => String(l.division || '').trim().toUpperCase() === String(selectedSess.division).trim().toUpperCase());
-                }
-              }
-
-              return (
-                <>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
-                    <CheckCircle size={24} color="#2563eb" />
-                    <h2 style={{ fontSize: '1.35rem', fontWeight: '800', color: '#0f172a', margin: 0 }}>Present Today</h2>
-                    <span style={{ marginLeft: 'auto', marginRight: '36px', fontSize: '0.82rem', fontWeight: '700', color: '#2563eb', background: '#eff6ff', border: '1px solid #bfdbfe', padding: '4px 10px', borderRadius: '12px' }}>
-                      {hasStartedSessions ? `${filteredPresent.length} students` : '0 students'}
-                    </span>
-                  </div>
-
-                  {/* Session-wise Filter Buttons */}
-                  {hasStartedSessions ? (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
-                      {facultySessionsToday.map(sess => (
-                        <button
-                          key={sess.id}
-                          onClick={() => setDashModalSession(sess.id)}
-                          style={{
-                            padding: '6px 14px', fontSize: '0.8rem', borderRadius: '8px',
-                            border: activeSessionId === sess.id ? '1px solid #09355c' : '1px solid #cbd5e1',
-                            background: activeSessionId === sess.id ? 'linear-gradient(135deg, #09355c, #0f4c81)' : '#f8fafc',
-                            color: activeSessionId === sess.id ? '#ffffff' : '#334155', fontWeight: '700', cursor: 'pointer',
-                            display: 'flex', alignItems: 'center', gap: '6px',
-                            boxShadow: activeSessionId === sess.id ? '0 2px 6px rgba(9,53,92,0.2)' : 'none'
-                          }}
-                        >
-                          <Folder size={14} /> {sess.displayText}
-                        </button>
-                      ))}
+                return (
+                  <>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
+                      <CheckCircle size={24} color="#2563eb" />
+                      <h2 style={{ fontSize: '1.35rem', fontWeight: '800', color: '#0f172a', margin: 0 }}>Present Today</h2>
+                      <span style={{ marginLeft: 'auto', marginRight: '36px', fontSize: '0.82rem', fontWeight: '700', color: '#2563eb', background: '#eff6ff', border: '1px solid #bfdbfe', padding: '4px 10px', borderRadius: '12px' }}>
+                        {hasStartedSessions ? `${filteredPresent.length} students` : '0 students'}
+                      </span>
                     </div>
-                  ) : (
-                    <div style={{ fontSize: '0.85rem', color: '#64748b', marginBottom: '16px', fontStyle: 'italic', textAlign: 'center', background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                      ℹ️ No sessions started today yet.
-                    </div>
-                  )}
 
-                  {/* Target Session Banner Info */}
-                  {selectedSess && (
-                    <div style={{
-                      background: '#eff6ff',
-                      border: '1px solid #bfdbfe',
-                      borderRadius: '10px',
-                      padding: '10px 14px',
-                      marginBottom: '16px',
-                      fontSize: '0.85rem',
-                      color: '#1e3a8a',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '10px'
-                    }}>
-                      <div>
-                        <strong style={{ color: '#1e3a8a' }}>Targeted Class:</strong> Sem {displaySem || 'N/A'}{' '}
-                        {selectedSess.division && String(selectedSess.division).trim().toUpperCase() !== 'ALL'
-                          ? `(Division ${selectedSess.division})`
-                          : '(All Divisions)'}
+                    {/* Session-wise Filter Buttons */}
+                    {hasStartedSessions ? (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
+                        {facultySessionsToday.map(sess => (
+                          <button
+                            key={sess.id}
+                            onClick={() => setDashModalSession(sess.id)}
+                            style={{
+                              padding: '6px 14px', fontSize: '0.8rem', borderRadius: '8px',
+                              border: activeSessionId === sess.id ? '1px solid #09355c' : '1px solid #cbd5e1',
+                              background: activeSessionId === sess.id ? 'linear-gradient(135deg, #09355c, #0f4c81)' : '#f8fafc',
+                              color: activeSessionId === sess.id ? '#ffffff' : '#334155', fontWeight: '700', cursor: 'pointer',
+                              display: 'flex', alignItems: 'center', gap: '6px',
+                              boxShadow: activeSessionId === sess.id ? '0 2px 6px rgba(9,53,92,0.2)' : 'none'
+                            }}
+                          >
+                            <Folder size={14} /> {sess.displayText}
+                          </button>
+                        ))}
                       </div>
-                      {selectedSess.subject && (
-                        <div style={{ fontWeight: '800', color: '#2563eb', display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap', marginLeft: 'auto' }}>
-                          📚 {selectedSess.subject}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {!hasStartedSessions ? (
-                    <div style={{ color: '#64748b', textAlign: 'center', padding: '40px 0' }}>
-                      <p style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '6px', color: '#0f172a' }}>No session started today yet.</p>
-                      <p style={{ fontSize: '0.85rem', color: '#64748b' }}>Start a QR Code or OTP session from the dashboard to view present students.</p>
-                    </div>
-                  ) : filteredPresent.length === 0 ? (
-                    <p style={{ color: '#2563eb', textAlign: 'center', padding: '30px 0', fontWeight: '600', fontSize: '0.95rem' }}>
-                      No present students found for this session.
-                    </p>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '55vh', overflowY: 'auto', paddingRight: '4px' }}>
-                      {filteredPresent.map((l, i) => (
-                        <div key={l.id} style={{
-                          display: 'flex', alignItems: 'center', gap: '12px',
-                          padding: '12px 14px', borderRadius: '12px',
-                          background: '#f0f9ff', border: '1px solid #bae6fd'
-                        }}>
-                          <div style={{
-                            width: '32px', height: '32px', borderRadius: '50%',
-                            background: '#0284c7', display: 'flex',
-                            alignItems: 'center', justifyContent: 'center',
-                            fontSize: '0.8rem', fontWeight: '800', color: '#ffffff', flexShrink: 0
-                          }}>{i + 1}</div>
-                          <div style={{ flex: 1 }}>
-                            <div style={{ fontWeight: '700', color: '#0f172a', fontSize: '0.9rem' }}>{l.name}</div>
-                            <div style={{ fontSize: '0.78rem', color: '#475569' }}>
-                              {l.roll_no ? `Roll: ${l.roll_no} • ` : ''}{l.course} Sem {l.semester}{l.division ? ` (Div ${l.division})` : ''}
-                            </div>
-                          </div>
-                          <div style={{ textAlign: 'right' }}>
-                            <div style={{ fontSize: '0.78rem', color: '#16a34a', fontWeight: '700' }}>✓ Present</div>
-                            <div style={{ fontSize: '0.72rem', color: '#64748b' }}>{l.time}</div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </>
-              );
-            })()}
-
-            {/* Absent Today Modal */}
-            {dashModal === 'absent' && (() => {
-              const hasStartedSessions = facultySessionsToday.length > 0;
-              const activeSessionId = (dashModalSession && dashModalSession !== 'ALL' && facultySessionsToday.some(s => s.id === dashModalSession))
-                ? dashModalSession
-                : (facultySessionsToday[facultySessionsToday.length - 1]?.id || facultySessionsToday[0]?.id || null);
-
-              const selectedSess = facultySessionsToday.find(s => s.id === activeSessionId);
-
-              let absentList = [];
-              let targetSem = null;
-              let targetDiv = null;
-              let displaySem = 'N/A';
-              const rejectedLogsMap = new Map();
-
-              if (hasStartedSessions && selectedSess) {
-                targetSem = selectedSess?.semester;
-                targetDiv = selectedSess?.division;
-
-                if (!targetSem && activeQrSessionDetails && String(activeQrSessionDetails.id) === String(selectedSess.qr_session_id)) {
-                  targetSem = activeQrSessionDetails.semester;
-                  targetDiv = activeQrSessionDetails.division;
-                } else if (!targetSem && activeOtpDetails && String(activeOtpDetails.id) === String(selectedSess.otp_id)) {
-                  targetSem = activeOtpDetails.semester;
-                  targetDiv = activeOtpDetails.division;
-                }
-
-                if (!targetSem) {
-                  const sampleLog = (liveLogs || []).find(l => 
-                    (selectedSess.qr_session_id && String(l.qr_session_id) === String(selectedSess.qr_session_id)) ||
-                    (selectedSess.otp_id && String(l.otp_id) === String(selectedSess.otp_id))
-                  );
-                  if (sampleLog?.semester) {
-                    targetSem = sampleLog.semester;
-                    if (!targetDiv) targetDiv = sampleLog.division;
-                  }
-                }
-
-                let targetStudents = [];
-                if (targetSem) {
-                  const targetSemNum = String(targetSem).replace(/\D/g, '');
-                  targetStudents = (studentsList || []).filter(s => {
-                    const sSemNum = String(s.semester || '').replace(/\D/g, '');
-                    if (sSemNum !== targetSemNum) return false;
-                    return isDivMatch(s.division, targetDiv);
-                  });
-                } else {
-                  targetStudents = (studentsList || []).filter(s => isDivMatch(s.division, targetDiv));
-                }
-
-                displaySem = targetSem || (targetStudents.length > 0 ? targetStudents[0].semester : 'N/A');
-
-                const presentEnrollments = new Set();
-
-                (liveLogs || []).forEach(l => {
-                  if (
-                    (selectedSess.qr_session_id && String(l.qr_session_id) === String(selectedSess.qr_session_id)) ||
-                    (selectedSess.otp_id && String(l.otp_id) === String(selectedSess.otp_id))
-                  ) {
-                    const key = String(l.enrollment_no || '').trim().toLowerCase();
-                    if (l.status === 'Success') {
-                      presentEnrollments.add(key);
-                    } else if (l.status === 'Rejected' || l.status === 'Location Mismatch') {
-                      if (!rejectedLogsMap.has(key)) rejectedLogsMap.set(key, l);
-                    }
-                  }
-                });
-
-                const absentMap = new Map();
-                targetStudents.forEach(st => {
-                  const enrollKey = String(st.enrollment_no || '').trim().toLowerCase();
-                  if (!presentEnrollments.has(enrollKey)) {
-                    absentMap.set(enrollKey, st);
-                  }
-                });
-
-                rejectedLogsMap.forEach((rejLog, enrollKey) => {
-                  if (!presentEnrollments.has(enrollKey) && !absentMap.has(enrollKey)) {
-                    const rejSem = String(rejLog.semester || '').replace(/\D/g, '');
-                    const targetSemNum = String(displaySem || '').replace(/\D/g, '');
-                    const semMatches = !targetSemNum || !rejSem || rejSem === targetSemNum;
-                    const divMatches = isDivMatch(rejLog.division, targetDiv);
-                    if (semMatches && divMatches) {
-                      absentMap.set(enrollKey, {
-                        id: rejLog.id || enrollKey,
-                        name: rejLog.name || 'Student',
-                        enrollment_no: rejLog.enrollment_no || enrollKey,
-                        roll_no: rejLog.roll_no || '',
-                        course: rejLog.course || '',
-                        semester: rejLog.semester || displaySem || '',
-                        division: rejLog.division || targetDiv || '',
-                        mobile: '',
-                        rejLog: rejLog
-                      });
-                    }
-                  }
-                });
-
-                absentList = Array.from(absentMap.values());
-              }
-
-              return (
-                <>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
-                    <XCircle size={24} color="#dc2626" />
-                    <h2 style={{ fontSize: '1.35rem', fontWeight: '800', color: '#0f172a', margin: 0 }}>Absent Students Today</h2>
-                    <span style={{ marginLeft: 'auto', marginRight: '36px', fontSize: '0.82rem', fontWeight: '700', color: '#dc2626', background: '#fef2f2', border: '1px solid #fecaca', padding: '4px 10px', borderRadius: '12px' }}>
-                      {hasStartedSessions ? `${absentList.length} students` : '0 students'}
-                    </span>
-                  </div>
-
-                  {/* Session-wise Filter Buttons */}
-                  {hasStartedSessions ? (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
-                      {facultySessionsToday.map(sess => (
-                        <button
-                          key={sess.id}
-                          onClick={() => setDashModalSession(sess.id)}
-                          style={{
-                            padding: '6px 14px', fontSize: '0.8rem', borderRadius: '8px',
-                            border: activeSessionId === sess.id ? '1px solid #991b1b' : '1px solid #cbd5e1',
-                            background: activeSessionId === sess.id ? 'linear-gradient(135deg, #991b1b, #dc2626)' : '#f8fafc',
-                            color: activeSessionId === sess.id ? '#ffffff' : '#334155', fontWeight: '700', cursor: 'pointer',
-                            display: 'flex', alignItems: 'center', gap: '6px',
-                            boxShadow: activeSessionId === sess.id ? '0 2px 6px rgba(153,27,27,0.2)' : 'none'
-                          }}
-                        >
-                          <Folder size={14} /> {sess.displayText}
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <div style={{ fontSize: '0.85rem', color: '#64748b', marginBottom: '16px', fontStyle: 'italic', textAlign: 'center', background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                      ℹ️ No sessions started today yet.
-                    </div>
-                  )}
-
-                  {/* Target Session Banner Info */}
-                  {selectedSess && (
-                    <div style={{
-                      background: '#fef2f2',
-                      border: '1px solid #fecaca',
-                      borderRadius: '10px',
-                      padding: '10px 14px',
-                      marginBottom: '16px',
-                      fontSize: '0.85rem',
-                      color: '#991b1b',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '10px'
-                    }}>
-                      <div>
-                        <strong style={{ color: '#991b1b' }}>Targeted Class:</strong> Sem {displaySem || 'N/A'}{' '}
-                        {selectedSess.division && String(selectedSess.division).trim().toUpperCase() !== 'ALL'
-                          ? `(Division ${selectedSess.division})`
-                          : '(All Divisions)'}
+                    ) : (
+                      <div style={{ fontSize: '0.85rem', color: '#64748b', marginBottom: '16px', fontStyle: 'italic', textAlign: 'center', background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                        ℹ️ No sessions started today yet.
                       </div>
-                      {selectedSess.subject && (
-                        <div style={{ fontWeight: '800', color: '#dc2626', display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
-                          📚 {selectedSess.subject}
-                        </div>
-                      )}
-                    </div>
-                  )}
+                    )}
 
-                  {!hasStartedSessions ? (
-                    <div style={{ color: '#64748b', textAlign: 'center', padding: '40px 0' }}>
-                      <p style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '6px', color: '#0f172a' }}>No session started today yet.</p>
-                      <p style={{ fontSize: '0.85rem', color: '#64748b' }}>Start a QR Code or OTP session from the dashboard to view absent students.</p>
-                    </div>
-                  ) : absentList.length === 0 ? (
-                    <p style={{ color: '#16a34a', textAlign: 'center', padding: '30px 0', fontWeight: '600', fontSize: '0.95rem' }}>
-                      {studentsList.length === 0 ? 'Loading students list...' : 'All students in targeted class are present for this session!'}
-                    </p>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '55vh', overflowY: 'auto', paddingRight: '4px' }}>
-                      {absentList.map((s, i) => {
-                        const enrollKey = String(s.enrollment_no || '').trim().toLowerCase();
-                        const rejLog = rejectedLogsMap.get(enrollKey);
-                        return (
-                          <div key={s.id || enrollKey || i} style={{
+                    {/* Target Session Banner Info */}
+                    {selectedSess && (
+                      <div style={{
+                        background: '#eff6ff',
+                        border: '1px solid #bfdbfe',
+                        borderRadius: '10px',
+                        padding: '10px 14px',
+                        marginBottom: '16px',
+                        fontSize: '0.85rem',
+                        color: '#1e3a8a',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '10px'
+                      }}>
+                        <div>
+                          <strong style={{ color: '#1e3a8a' }}>Targeted Class:</strong> Sem {displaySem || 'N/A'}{' '}
+                          {selectedSess.division && String(selectedSess.division).trim().toUpperCase() !== 'ALL'
+                            ? `(Division ${selectedSess.division})`
+                            : '(All Divisions)'}
+                        </div>
+                        {selectedSess.subject && (
+                          <div style={{ fontWeight: '800', color: '#2563eb', display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap', marginLeft: 'auto' }}>
+                            📚 {selectedSess.subject}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {!hasStartedSessions ? (
+                      <div style={{ color: '#64748b', textAlign: 'center', padding: '40px 0' }}>
+                        <p style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '6px', color: '#0f172a' }}>No session started today yet.</p>
+                        <p style={{ fontSize: '0.85rem', color: '#64748b' }}>Start a QR Code or OTP session from the dashboard to view present students.</p>
+                      </div>
+                    ) : filteredPresent.length === 0 ? (
+                      <p style={{ color: '#2563eb', textAlign: 'center', padding: '30px 0', fontWeight: '600', fontSize: '0.95rem' }}>
+                        No present students found for this session.
+                      </p>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '55vh', overflowY: 'auto', paddingRight: '4px' }}>
+                        {filteredPresent.map((l, i) => (
+                          <div key={l.id} style={{
                             display: 'flex', alignItems: 'center', gap: '12px',
                             padding: '12px 14px', borderRadius: '12px',
-                            background: '#fef2f2', border: '1px solid #fecaca'
+                            background: '#f0f9ff', border: '1px solid #bae6fd'
                           }}>
                             <div style={{
                               width: '32px', height: '32px', borderRadius: '50%',
-                              background: '#dc2626', display: 'flex',
+                              background: '#0284c7', display: 'flex',
                               alignItems: 'center', justifyContent: 'center',
                               fontSize: '0.8rem', fontWeight: '800', color: '#ffffff', flexShrink: 0
                             }}>{i + 1}</div>
                             <div style={{ flex: 1 }}>
-                              <div style={{ fontWeight: '700', color: '#0f172a', fontSize: '0.9rem' }}>{s.name}</div>
+                              <div style={{ fontWeight: '700', color: '#0f172a', fontSize: '0.9rem' }}>{l.name}</div>
                               <div style={{ fontSize: '0.78rem', color: '#475569' }}>
-                                {s.roll_no ? `Roll: ${s.roll_no} • ` : ''}{s.course} Sem {s.semester}{s.division ? ` (Div ${s.division})` : ''}
-                                {s.mobile ? ` • Ph: ${s.mobile}` : ''}
+                                {l.roll_no ? `Roll: ${l.roll_no} • ` : ''}{l.course} Sem {l.semester}{l.division ? ` (Div ${l.division})` : ''}
                               </div>
                             </div>
                             <div style={{ textAlign: 'right' }}>
-                              <div style={{ fontSize: '0.78rem', color: '#dc2626', fontWeight: '700' }}>
-                                {rejLog ? `✗ Rejected (${rejLog.status || 'Failed'})` : '✗ Absent'}
-                              </div>
-                              {rejLog?.time && (
-                                <div style={{ fontSize: '0.72rem', color: '#64748b' }}>Attempt: {rejLog.time}</div>
-                              )}
+                              <div style={{ fontSize: '0.78rem', color: '#16a34a', fontWeight: '700' }}>✓ Present</div>
+                              <div style={{ fontSize: '0.72rem', color: '#64748b' }}>{l.time}</div>
                             </div>
                           </div>
-                        );
-                      })}
+                        ))}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+
+              {/* Absent Today Modal */}
+              {dashModal === 'absent' && (() => {
+                const hasStartedSessions = facultySessionsToday.length > 0;
+                const activeSessionId = (dashModalSession && dashModalSession !== 'ALL' && facultySessionsToday.some(s => s.id === dashModalSession))
+                  ? dashModalSession
+                  : (facultySessionsToday[facultySessionsToday.length - 1]?.id || facultySessionsToday[0]?.id || null);
+
+                const selectedSess = facultySessionsToday.find(s => s.id === activeSessionId);
+
+                let absentList = [];
+                let targetSem = null;
+                let targetDiv = null;
+                let displaySem = 'N/A';
+                const rejectedLogsMap = new Map();
+
+                if (hasStartedSessions && selectedSess) {
+                  targetSem = selectedSess?.semester;
+                  targetDiv = selectedSess?.division;
+
+                  if (!targetSem && activeQrSessionDetails && String(activeQrSessionDetails.id) === String(selectedSess.qr_session_id)) {
+                    targetSem = activeQrSessionDetails.semester;
+                    targetDiv = activeQrSessionDetails.division;
+                  } else if (!targetSem && activeOtpDetails && String(activeOtpDetails.id) === String(selectedSess.otp_id)) {
+                    targetSem = activeOtpDetails.semester;
+                    targetDiv = activeOtpDetails.division;
+                  }
+
+                  if (!targetSem) {
+                    const sampleLog = (liveLogs || []).find(l =>
+                      (selectedSess.qr_session_id && String(l.qr_session_id) === String(selectedSess.qr_session_id)) ||
+                      (selectedSess.otp_id && String(l.otp_id) === String(selectedSess.otp_id))
+                    );
+                    if (sampleLog?.semester) {
+                      targetSem = sampleLog.semester;
+                      if (!targetDiv) targetDiv = sampleLog.division;
+                    }
+                  }
+
+                  let targetStudents = [];
+                  if (targetSem) {
+                    const targetSemNum = String(targetSem).replace(/\D/g, '');
+                    targetStudents = (studentsList || []).filter(s => {
+                      const sSemNum = String(s.semester || '').replace(/\D/g, '');
+                      if (sSemNum !== targetSemNum) return false;
+                      return isDivMatch(s.division, targetDiv);
+                    });
+                  } else {
+                    targetStudents = (studentsList || []).filter(s => isDivMatch(s.division, targetDiv));
+                  }
+
+                  displaySem = targetSem || (targetStudents.length > 0 ? targetStudents[0].semester : 'N/A');
+
+                  const presentEnrollments = new Set();
+
+                  (liveLogs || []).forEach(l => {
+                    if (
+                      (selectedSess.qr_session_id && String(l.qr_session_id) === String(selectedSess.qr_session_id)) ||
+                      (selectedSess.otp_id && String(l.otp_id) === String(selectedSess.otp_id))
+                    ) {
+                      const key = String(l.enrollment_no || '').trim().toLowerCase();
+                      if (l.status === 'Success') {
+                        presentEnrollments.add(key);
+                      } else if (l.status === 'Rejected' || l.status === 'Location Mismatch') {
+                        if (!rejectedLogsMap.has(key)) rejectedLogsMap.set(key, l);
+                      }
+                    }
+                  });
+
+                  const absentMap = new Map();
+                  targetStudents.forEach(st => {
+                    const enrollKey = String(st.enrollment_no || '').trim().toLowerCase();
+                    if (!presentEnrollments.has(enrollKey)) {
+                      absentMap.set(enrollKey, st);
+                    }
+                  });
+
+                  rejectedLogsMap.forEach((rejLog, enrollKey) => {
+                    if (!presentEnrollments.has(enrollKey) && !absentMap.has(enrollKey)) {
+                      const rejSem = String(rejLog.semester || '').replace(/\D/g, '');
+                      const targetSemNum = String(displaySem || '').replace(/\D/g, '');
+                      const semMatches = !targetSemNum || !rejSem || rejSem === targetSemNum;
+                      const divMatches = isDivMatch(rejLog.division, targetDiv);
+                      if (semMatches && divMatches) {
+                        absentMap.set(enrollKey, {
+                          id: rejLog.id || enrollKey,
+                          name: rejLog.name || 'Student',
+                          enrollment_no: rejLog.enrollment_no || enrollKey,
+                          roll_no: rejLog.roll_no || '',
+                          course: rejLog.course || '',
+                          semester: rejLog.semester || displaySem || '',
+                          division: rejLog.division || targetDiv || '',
+                          mobile: '',
+                          rejLog: rejLog
+                        });
+                      }
+                    }
+                  });
+
+                  absentList = Array.from(absentMap.values());
+                }
+
+                return (
+                  <>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
+                      <XCircle size={24} color="#dc2626" />
+                      <h2 style={{ fontSize: '1.35rem', fontWeight: '800', color: '#0f172a', margin: 0 }}>Absent Students Today</h2>
+                      <span style={{ marginLeft: 'auto', marginRight: '36px', fontSize: '0.82rem', fontWeight: '700', color: '#dc2626', background: '#fef2f2', border: '1px solid #fecaca', padding: '4px 10px', borderRadius: '12px' }}>
+                        {hasStartedSessions ? `${absentList.length} students` : '0 students'}
+                      </span>
+                    </div>
+
+                    {/* Session-wise Filter Buttons */}
+                    {hasStartedSessions ? (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
+                        {facultySessionsToday.map(sess => (
+                          <button
+                            key={sess.id}
+                            onClick={() => setDashModalSession(sess.id)}
+                            style={{
+                              padding: '6px 14px', fontSize: '0.8rem', borderRadius: '8px',
+                              border: activeSessionId === sess.id ? '1px solid #991b1b' : '1px solid #cbd5e1',
+                              background: activeSessionId === sess.id ? 'linear-gradient(135deg, #991b1b, #dc2626)' : '#f8fafc',
+                              color: activeSessionId === sess.id ? '#ffffff' : '#334155', fontWeight: '700', cursor: 'pointer',
+                              display: 'flex', alignItems: 'center', gap: '6px',
+                              boxShadow: activeSessionId === sess.id ? '0 2px 6px rgba(153,27,27,0.2)' : 'none'
+                            }}
+                          >
+                            <Folder size={14} /> {sess.displayText}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: '0.85rem', color: '#64748b', marginBottom: '16px', fontStyle: 'italic', textAlign: 'center', background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                        ℹ️ No sessions started today yet.
+                      </div>
+                    )}
+
+                    {/* Target Session Banner Info */}
+                    {selectedSess && (
+                      <div style={{
+                        background: '#fef2f2',
+                        border: '1px solid #fecaca',
+                        borderRadius: '10px',
+                        padding: '10px 14px',
+                        marginBottom: '16px',
+                        fontSize: '0.85rem',
+                        color: '#991b1b',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '10px'
+                      }}>
+                        <div>
+                          <strong style={{ color: '#991b1b' }}>Targeted Class:</strong> Sem {displaySem || 'N/A'}{' '}
+                          {selectedSess.division && String(selectedSess.division).trim().toUpperCase() !== 'ALL'
+                            ? `(Division ${selectedSess.division})`
+                            : '(All Divisions)'}
+                        </div>
+                        {selectedSess.subject && (
+                          <div style={{ fontWeight: '800', color: '#dc2626', display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
+                            📚 {selectedSess.subject}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {!hasStartedSessions ? (
+                      <div style={{ color: '#64748b', textAlign: 'center', padding: '40px 0' }}>
+                        <p style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '6px', color: '#0f172a' }}>No session started today yet.</p>
+                        <p style={{ fontSize: '0.85rem', color: '#64748b' }}>Start a QR Code or OTP session from the dashboard to view absent students.</p>
+                      </div>
+                    ) : absentList.length === 0 ? (
+                      <p style={{ color: '#16a34a', textAlign: 'center', padding: '30px 0', fontWeight: '600', fontSize: '0.95rem' }}>
+                        {studentsList.length === 0 ? 'Loading students list...' : 'All students in targeted class are present for this session!'}
+                      </p>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '55vh', overflowY: 'auto', paddingRight: '4px' }}>
+                        {absentList.map((s, i) => {
+                          const enrollKey = String(s.enrollment_no || '').trim().toLowerCase();
+                          const rejLog = rejectedLogsMap.get(enrollKey);
+                          return (
+                            <div key={s.id || enrollKey || i} style={{
+                              display: 'flex', alignItems: 'center', gap: '12px',
+                              padding: '12px 14px', borderRadius: '12px',
+                              background: '#fef2f2', border: '1px solid #fecaca'
+                            }}>
+                              <div style={{
+                                width: '32px', height: '32px', borderRadius: '50%',
+                                background: '#dc2626', display: 'flex',
+                                alignItems: 'center', justifyContent: 'center',
+                                fontSize: '0.8rem', fontWeight: '800', color: '#ffffff', flexShrink: 0
+                              }}>{i + 1}</div>
+                              <div style={{ flex: 1 }}>
+                                <div style={{ fontWeight: '700', color: '#0f172a', fontSize: '0.9rem' }}>{s.name}</div>
+                                <div style={{ fontSize: '0.78rem', color: '#475569' }}>
+                                  {s.roll_no ? `Roll: ${s.roll_no} • ` : ''}{s.course} Sem {s.semester}{s.division ? ` (Div ${s.division})` : ''}
+                                  {s.mobile ? ` • Ph: ${s.mobile}` : ''}
+                                </div>
+                              </div>
+                              <div style={{ textAlign: 'right' }}>
+                                <div style={{ fontSize: '0.78rem', color: '#dc2626', fontWeight: '700' }}>
+                                  {rejLog ? `✗ Rejected (${rejLog.status || 'Failed'})` : '✗ Absent'}
+                                </div>
+                                {rejLog?.time && (
+                                  <div style={{ fontSize: '0.72rem', color: '#64748b' }}>Attempt: {rejLog.time}</div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+
+              {/* Active Session Modal */}
+              {dashModal === 'session' && (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px' }}>
+                    <Clock size={24} color={activeQrSessionDetails || activeOtpDetails ? '#16a34a' : '#94a3b8'} />
+                    <h2 style={{ fontSize: '1.4rem', fontWeight: '800', color: '#0f172a', margin: 0 }}>Active Session</h2>
+                    {(activeQrSessionDetails || activeOtpDetails) && (
+                      <span style={{
+                        marginLeft: 'auto', fontSize: '0.75rem', fontWeight: '700',
+                        padding: '3px 10px', borderRadius: '20px',
+                        background: '#dcfce7', border: '1px solid #86efac', color: '#15803d'
+                      }}>● LIVE</span>
+                    )}
+                  </div>
+
+                  {!activeQrSessionDetails && !activeOtpDetails && (
+                    <div style={{ textAlign: 'center', padding: '40px 0', color: '#64748b' }}>
+                      <Clock size={40} style={{ opacity: 0.3, margin: '0 auto 16px' }} />
+                      <p style={{ fontWeight: '600', color: '#334155' }}>No active session running.</p>
+                      <p style={{ fontSize: '0.85rem', marginTop: '8px', color: '#64748b' }}>Generate a QR or OTP from Dashboard to start a session.</p>
+                    </div>
+                  )}
+
+                  {activeQrSessionDetails && (
+                    <div style={{ textAlign: 'center' }}>
+                      <div style={{
+                        display: 'inline-block', padding: '5px 16px', borderRadius: '20px',
+                        background: '#f3e8ff', border: '1px solid #d8b4fe',
+                        color: '#7e22ce', fontSize: '0.8rem', fontWeight: '800', marginBottom: '12px'
+                      }}>ROTATING QR SESSION</div>
+                      {activeQrSessionDetails.semester && (
+                        <div style={{ fontSize: '0.9rem', fontWeight: '700', color: '#334155', marginBottom: '16px' }}>
+                          Target: Sem {activeQrSessionDetails.semester} {(activeQrSessionDetails.division && activeQrSessionDetails.division !== 'ALL') ? `• Div ${activeQrSessionDetails.division}` : '• All Divisions'}
+                        </div>
+                      )}
+                      <div style={{
+                        background: '#ffffff', borderRadius: '20px', padding: '18px',
+                        display: 'inline-block', boxShadow: '0 8px 30px rgba(0,0,0,0.08)', border: '1px solid #e2e8f0', margin: '0 auto 20px'
+                      }}>
+                        <canvas ref={qrCanvasRef} className="faculty-qr-canvas" />
+                      </div>
+                      <div style={{ fontSize: '0.92rem', color: '#475569', marginBottom: '8px' }}>
+                        Token <strong style={{ color: '#0f172a' }}>{tokenIndex + 1}</strong> of {activeQrSessionDetails?.tokens?.length || 8} • Rotates every {activeQrSessionDetails?.qr_time || qrCodeTime || 10}s
+                      </div>
+                      <div style={{
+                        fontSize: '2.5rem', fontWeight: '800', color: '#9333ea',
+                        fontFamily: 'monospace', letterSpacing: '2px', marginBottom: '4px'
+                      }}>{qrSessionTimer}s</div>
+                      <div style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: '500' }}>Session time remaining</div>
+                    </div>
+                  )}
+
+                  {activeOtpDetails && (
+                    <div style={{ textAlign: 'center' }}>
+                      <div style={{
+                        display: 'inline-block', padding: '5px 16px', borderRadius: '20px',
+                        background: '#dbeafe', border: '1px solid #93c5fd',
+                        color: '#1d4ed8', fontSize: '0.8rem', fontWeight: '800', marginBottom: '12px'
+                      }}>STATIC OTP CODE</div>
+                      {activeOtpDetails.semester && (
+                        <div style={{ fontSize: '0.9rem', fontWeight: '700', color: '#334155', marginBottom: '16px' }}>
+                          Target: Sem {activeOtpDetails.semester} {(activeOtpDetails.division && activeOtpDetails.division !== 'ALL') ? `• Div ${activeOtpDetails.division}` : '• All Divisions'}
+                        </div>
+                      )}
+                      <div style={{
+                        fontSize: '3.2rem', fontWeight: '800', letterSpacing: '10px',
+                        color: '#2563eb', fontFamily: 'monospace', margin: '20px 0'
+                      }}>{activeOtpDetails.otp}</div>
+                      <div style={{ fontSize: '0.9rem', color: '#475569', marginBottom: '6px' }}>
+                        Expires in
+                      </div>
+                      <div style={{ fontSize: '2.2rem', fontWeight: '800', color: '#d97706' }}>
+                        {otpCountdown}s
+                      </div>
+                      <div style={{
+                        marginTop: '16px', height: '6px', borderRadius: '10px',
+                        background: '#e2e8f0', overflow: 'hidden'
+                      }}>
+                        <div style={{
+                          height: '100%', borderRadius: '10px',
+                          background: 'linear-gradient(90deg, #2563eb, #9333ea)',
+                          width: `${Math.min(100, (otpCountdown / 300) * 100)}%`,
+                          transition: 'width 1s linear'
+                        }} />
+                      </div>
                     </div>
                   )}
                 </>
-              );
-            })()}
-
-            {/* Active Session Modal */}
-            {dashModal === 'session' && (
-              <>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px' }}>
-                  <Clock size={24} color={activeQrSessionDetails || activeOtpDetails ? '#16a34a' : '#94a3b8'} />
-                  <h2 style={{ fontSize: '1.4rem', fontWeight: '800', color: '#0f172a', margin: 0 }}>Active Session</h2>
-                  {(activeQrSessionDetails || activeOtpDetails) && (
-                    <span style={{
-                      marginLeft: 'auto', fontSize: '0.75rem', fontWeight: '700',
-                      padding: '3px 10px', borderRadius: '20px',
-                      background: '#dcfce7', border: '1px solid #86efac', color: '#15803d'
-                    }}>● LIVE</span>
-                  )}
-                </div>
-
-                {!activeQrSessionDetails && !activeOtpDetails && (
-                  <div style={{ textAlign: 'center', padding: '40px 0', color: '#64748b' }}>
-                    <Clock size={40} style={{ opacity: 0.3, margin: '0 auto 16px' }} />
-                    <p style={{ fontWeight: '600', color: '#334155' }}>No active session running.</p>
-                    <p style={{ fontSize: '0.85rem', marginTop: '8px', color: '#64748b' }}>Generate a QR or OTP from Dashboard to start a session.</p>
-                  </div>
-                )}
-
-                {activeQrSessionDetails && (
-                  <div style={{ textAlign: 'center' }}>
-                    <div style={{
-                      display: 'inline-block', padding: '5px 16px', borderRadius: '20px',
-                      background: '#f3e8ff', border: '1px solid #d8b4fe',
-                      color: '#7e22ce', fontSize: '0.8rem', fontWeight: '800', marginBottom: '12px'
-                    }}>ROTATING QR SESSION</div>
-                    {activeQrSessionDetails.semester && (
-                      <div style={{ fontSize: '0.9rem', fontWeight: '700', color: '#334155', marginBottom: '16px' }}>
-                        Target: Sem {activeQrSessionDetails.semester} {(activeQrSessionDetails.division && activeQrSessionDetails.division !== 'ALL') ? `• Div ${activeQrSessionDetails.division}` : '• All Divisions'}
-                      </div>
-                    )}
-                    <div style={{
-                      background: '#ffffff', borderRadius: '20px', padding: '18px',
-                      display: 'inline-block', boxShadow: '0 8px 30px rgba(0,0,0,0.08)', border: '1px solid #e2e8f0', margin: '0 auto 20px'
-                    }}>
-                      <canvas ref={qrCanvasRef} className="faculty-qr-canvas" />
-                    </div>
-                    <div style={{ fontSize: '0.92rem', color: '#475569', marginBottom: '8px' }}>
-                      Token <strong style={{ color: '#0f172a' }}>{tokenIndex + 1}</strong> of {activeQrSessionDetails?.tokens?.length || 8} • Rotates every {activeQrSessionDetails?.qr_time || qrCodeTime || 10}s
-                    </div>
-                    <div style={{
-                      fontSize: '2.5rem', fontWeight: '800', color: '#9333ea',
-                      fontFamily: 'monospace', letterSpacing: '2px', marginBottom: '4px'
-                    }}>{qrSessionTimer}s</div>
-                    <div style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: '500' }}>Session time remaining</div>
-                  </div>
-                )}
-
-                {activeOtpDetails && (
-                  <div style={{ textAlign: 'center' }}>
-                    <div style={{
-                      display: 'inline-block', padding: '5px 16px', borderRadius: '20px',
-                      background: '#dbeafe', border: '1px solid #93c5fd',
-                      color: '#1d4ed8', fontSize: '0.8rem', fontWeight: '800', marginBottom: '12px'
-                    }}>STATIC OTP CODE</div>
-                    {activeOtpDetails.semester && (
-                      <div style={{ fontSize: '0.9rem', fontWeight: '700', color: '#334155', marginBottom: '16px' }}>
-                        Target: Sem {activeOtpDetails.semester} {(activeOtpDetails.division && activeOtpDetails.division !== 'ALL') ? `• Div ${activeOtpDetails.division}` : '• All Divisions'}
-                      </div>
-                    )}
-                    <div style={{
-                      fontSize: '3.2rem', fontWeight: '800', letterSpacing: '10px',
-                      color: '#2563eb', fontFamily: 'monospace', margin: '20px 0'
-                    }}>{activeOtpDetails.otp}</div>
-                    <div style={{ fontSize: '0.9rem', color: '#475569', marginBottom: '6px' }}>
-                      Expires in
-                    </div>
-                    <div style={{ fontSize: '2.2rem', fontWeight: '800', color: '#d97706' }}>
-                      {otpCountdown}s
-                    </div>
-                    <div style={{
-                      marginTop: '16px', height: '6px', borderRadius: '10px',
-                      background: '#e2e8f0', overflow: 'hidden'
-                    }}>
-                      <div style={{
-                        height: '100%', borderRadius: '10px',
-                        background: 'linear-gradient(90deg, #2563eb, #9333ea)',
-                        width: `${Math.min(100, (otpCountdown / 300) * 100)}%`,
-                        transition: 'width 1s linear'
-                      }} />
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )}
         {/* Left Sidebar (Photo 2 EduMark Style) */}
         <aside className={`admin-sidebar ${mobileMenuOpen ? 'open' : ''}`}>
           {/* Top Left Logo Box (Photo 2 Logo) */}
@@ -3263,7 +3243,7 @@ export default function FacultyDashboard({
 
           {/* Navigation Items (Photo 2 Style) */}
           <nav className="admin-sidebar-nav">
-            <button 
+            <button
               className={`admin-nav-item ${activeTab === 'dashboard' ? 'active' : ''}`}
               onClick={() => { setActiveTab('dashboard'); setMobileMenuOpen(false); }}
             >
@@ -3271,7 +3251,7 @@ export default function FacultyDashboard({
               <span>Dashboard</span>
             </button>
 
-            <button 
+            <button
               className={`admin-nav-item ${activeTab === 'otp' ? 'active' : ''}`}
               onClick={() => { setActiveTab('otp'); setMobileMenuOpen(false); }}
             >
@@ -3279,11 +3259,11 @@ export default function FacultyDashboard({
               <span>OTP/QR</span>
             </button>
 
-            <button 
+            <button
               className={`admin-nav-item ${activeTab === 'manual' ? 'active' : ''}`}
-              onClick={() => { 
-                setActiveTab('manual'); 
-                setMobileMenuOpen(false); 
+              onClick={() => {
+                setActiveTab('manual');
+                setMobileMenuOpen(false);
                 fetchTodaySessions();
                 fetchLiveLogs();
                 fetchTodayAllAttendance();
@@ -3293,7 +3273,7 @@ export default function FacultyDashboard({
               <span>Manual</span>
             </button>
 
-            <button 
+            <button
               className={`admin-nav-item ${activeTab === 'leaves' ? 'active' : ''}`}
               onClick={() => { setActiveTab('leaves'); setMobileMenuOpen(false); fetchAllLeaves(); }}
             >
@@ -3301,11 +3281,11 @@ export default function FacultyDashboard({
               <span>Leave Request</span>
             </button>
 
-            <button 
+            <button
               className={`admin-nav-item ${activeTab === 'attendance_logs' ? 'active' : ''}`}
-              onClick={() => { 
-                setActiveTab('attendance_logs'); 
-                setMobileMenuOpen(false); 
+              onClick={() => {
+                setActiveTab('attendance_logs');
+                setMobileMenuOpen(false);
                 fetchTodaySessions();
                 fetchLiveLogs();
               }}
@@ -3314,7 +3294,7 @@ export default function FacultyDashboard({
               <span>Attendance Logs</span>
             </button>
 
-            <button 
+            <button
               className={`admin-nav-item ${activeTab === 'reports' ? 'active' : ''}`}
               onClick={() => { setActiveTab('reports'); setMobileMenuOpen(false); }}
             >
@@ -3322,7 +3302,7 @@ export default function FacultyDashboard({
               <span>Reports</span>
             </button>
 
-            <button 
+            <button
               className={`admin-nav-item ${activeTab === 'settings' ? 'active' : ''}`}
               onClick={() => { setActiveTab('settings'); setMobileMenuOpen(false); }}
             >
@@ -3501,12 +3481,12 @@ export default function FacultyDashboard({
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                   <h1 className="admin-banner-title">
                     {activeTab === 'dashboard' ? 'Faculty Dashboard' :
-                     activeTab === 'otp' ? 'OTP & QR Session' :
-                     activeTab === 'manual' ? 'Manual Attendance' :
-                     activeTab === 'attendance_logs' ? 'Attendance Logs' :
-                     activeTab === 'reports' ? 'Attendance Reports' :
-                     activeTab === 'leaves' ? 'Leave Request' :
-                     activeTab === 'settings' ? 'Profile & Settings' : 'Faculty Dashboard'}
+                      activeTab === 'otp' ? 'OTP & QR Session' :
+                        activeTab === 'manual' ? 'Manual Attendance' :
+                          activeTab === 'attendance_logs' ? 'Attendance Logs' :
+                            activeTab === 'reports' ? 'Attendance Reports' :
+                              activeTab === 'leaves' ? 'Leave Request' :
+                                activeTab === 'settings' ? 'Profile & Settings' : 'Faculty Dashboard'}
                   </h1>
                   <p className="admin-banner-subtitle" style={{ margin: 0 }}>
                     Welcome back, <strong className="admin-banner-username">{activeUser?.name || 'Faculty Member'}</strong> 👋
@@ -3536,1705 +3516,1833 @@ export default function FacultyDashboard({
 
           {/* Main Scrollable Content Workspace */}
           <main className="admin-main-content">
-          {activeTab === 'dashboard' && (
-            <div style={{ ...styles.tabContent, gap: isMobile ? '16px' : '24px' }}>
-              {/* Statistics Grid */}
-              <div className="grid-4-cols" style={{ marginBottom: isMobile ? '10px' : '20px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: isMobile ? '12px' : '16px' }}>
+            {activeTab === 'dashboard' && (
+              <div style={{ ...styles.tabContent, gap: isMobile ? '16px' : '24px' }}>
+                {/* Statistics Grid */}
+                <div className="grid-4-cols" style={{ marginBottom: isMobile ? '10px' : '20px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: isMobile ? '12px' : '16px' }}>
 
-                {/* Present Today - Clickable (Styled like Photo 2) */}
-                <div
-                  className="stat-card-hover"
-                  style={{
-                    background: '#ffffff',
-                    border: '1px solid #e2e8f0',
-                    borderRadius: '20px',
-                    padding: '24px 22px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '16px',
-                    boxShadow: '0 4px 20px rgba(0, 0, 0, 0.03)',
-                    cursor: 'pointer',
-                    transition: 'all 0.2s ease-in-out',
-                    minHeight: '135px'
-                  }}
-                  onClick={() => setDashModal('present')}
-                >
-                  <div style={{
-                    background: 'linear-gradient(135deg, #09355c, #0f4c81)',
-                    color: '#ffffff',
-                    width: '58px',
-                    height: '58px',
-                    borderRadius: '18px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    boxShadow: '0 6px 14px rgba(9, 53, 92, 0.3)',
-                    flexShrink: 0
-                  }}>
-                    <Users size={28} color="#ffffff" />
-                  </div>
-                  <div>
-                    <span style={{
-                      fontSize: '1.2rem',
-                      color: '#0f172a',
-                      fontWeight: '800',
-                      display: 'block',
-                      lineHeight: 1.2,
-                      letterSpacing: '-0.01em',
-                      fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
-                    }}>
-                      Present Today
-                    </span>
-                    <div style={{
-                      fontSize: '0.82rem',
-                      color: '#2563eb',
-                      fontWeight: '600',
-                      marginTop: '6px',
+                  {/* Present Today - Clickable (Styled like Photo 2) */}
+                  <div
+                    className="stat-card-hover"
+                    style={{
+                      background: '#ffffff',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: '20px',
+                      padding: '24px 22px',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '4px'
+                      gap: '16px',
+                      boxShadow: '0 4px 20px rgba(0, 0, 0, 0.03)',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s ease-in-out',
+                      minHeight: '135px'
+                    }}
+                    onClick={() => setDashModal('present')}
+                  >
+                    <div style={{
+                      background: 'linear-gradient(135deg, #09355c, #0f4c81)',
+                      color: '#ffffff',
+                      width: '58px',
+                      height: '58px',
+                      borderRadius: '18px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      boxShadow: '0 6px 14px rgba(9, 53, 92, 0.3)',
+                      flexShrink: 0
                     }}>
+                      <Users size={28} color="#ffffff" />
+                    </div>
+                    <div>
+                      <span style={{
+                        fontSize: '1.2rem',
+                        color: '#0f172a',
+                        fontWeight: '800',
+                        display: 'block',
+                        lineHeight: 1.2,
+                        letterSpacing: '-0.01em',
+                        fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
+                      }}>
+                        Present Today
+                      </span>
+                      <div style={{
+                        fontSize: '0.82rem',
+                        color: '#2563eb',
+                        fontWeight: '600',
+                        marginTop: '6px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px'
+                      }}>
+                        Click to view session <span>→</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Absent Today - Clickable (Styled like Photo 2) */}
+                  <div
+                    className="stat-card-hover"
+                    style={{
+                      background: '#ffffff',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: '20px',
+                      padding: '24px 22px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '16px',
+                      boxShadow: '0 4px 20px rgba(0, 0, 0, 0.03)',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s ease-in-out',
+                      minHeight: '135px'
+                    }}
+                    onClick={() => setDashModal('absent')}
+                  >
+                    <div style={{
+                      background: 'linear-gradient(135deg, #991b1b, #dc2626)',
+                      color: '#ffffff',
+                      width: '58px',
+                      height: '58px',
+                      borderRadius: '18px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      boxShadow: '0 6px 14px rgba(153, 27, 27, 0.3)',
+                      flexShrink: 0
+                    }}>
+                      <UserX size={28} color="#ffffff" />
+                    </div>
+                    <div>
+                      <span style={{
+                        fontSize: '1.2rem',
+                        color: '#0f172a',
+                        fontWeight: '800',
+                        display: 'block',
+                        lineHeight: 1.2,
+                        letterSpacing: '-0.01em',
+                        fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
+                      }}>
+                        Absent Today
+                      </span>
+                      <div style={{
+                        fontSize: '0.82rem',
+                        color: '#dc2626',
+                        fontWeight: '600',
+                        marginTop: '6px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px'
+                      }}>
+                        Click to view session <span>→</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Leave Request - Clickable (3rd Card) */}
+                  <div
+                    className="stat-card-hover"
+                    style={{
+                      background: '#ffffff',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: '20px',
+                      padding: '24px 22px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '16px',
+                      boxShadow: '0 4px 20px rgba(0, 0, 0, 0.03)',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s ease-in-out',
+                      minHeight: '135px'
+                    }}
+                    onClick={() => { setActiveTab('leaves'); fetchAllLeaves(); }}
+                  >
+                    <div style={{
+                      background: 'linear-gradient(135deg, #e69500, #f59e0b)',
+                      color: '#ffffff',
+                      width: '58px',
+                      height: '58px',
+                      borderRadius: '18px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      boxShadow: '0 6px 14px rgba(230, 149, 0, 0.3)',
+                      flexShrink: 0
+                    }}>
+                      <FileText size={28} color="#ffffff" />
+                    </div>
+                    <div>
+                      <span style={{
+                        fontSize: '1.2rem',
+                        color: '#0f172a',
+                        fontWeight: '800',
+                        display: 'block',
+                        lineHeight: 1.2,
+                        letterSpacing: '-0.01em',
+                        fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
+                      }}>
+                        Leave Request
+                      </span>
+                      <div style={{
+                        fontSize: '0.82rem',
+                        color: '#d97706',
+                        fontWeight: '600',
+                        marginTop: '6px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px'
+                      }}>
+                        Click to view leave request <span>→</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Analytics - Clickable (4th Card) */}
+                  <div
+                    className="stat-card-hover"
+                    style={{
+                      background: '#ffffff',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: '20px',
+                      padding: '24px 22px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '16px',
+                      boxShadow: '0 4px 20px rgba(0, 0, 0, 0.03)',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s ease-in-out',
+                      minHeight: '135px'
+                    }}
+                    onClick={() => setActiveTab('reports')}
+                  >
+                    <div style={{
+                      background: 'linear-gradient(135deg, #00a86b, #059669)',
+                      color: '#ffffff',
+                      width: '58px',
+                      height: '58px',
+                      borderRadius: '18px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      boxShadow: '0 6px 14px rgba(0, 168, 107, 0.3)',
+                      flexShrink: 0
+                    }}>
+                      <TrendingUp size={28} color="#ffffff" strokeWidth={2.5} />
+                    </div>
+                    <div>
+                      <span style={{
+                        fontSize: '1.2rem',
+                        color: '#0f172a',
+                        fontWeight: '800',
+                        display: 'block',
+                        lineHeight: 1.2,
+                        letterSpacing: '-0.01em',
+                        fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
+                      }}>
+                        Analytics
+                      </span>
+                      <div style={{
+                        fontSize: '0.82rem',
+                        color: '#00a86b',
+                        fontWeight: '600',
+                        marginTop: '6px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px'
+                      }}>
+                        View insights and analytics <span>→</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Middle Row: QR Sessions Run, Active Session & Session Controllers */}
+                <div style={{ marginBottom: '20px', display: 'grid', gridTemplateColumns: isMobile ? '100%' : 'repeat(3, 1fr)', gap: isMobile ? '12px' : '16px' }}>
+
+                  {/* Column 1: QR Sessions Run */}
+                  <div className="glass-panel" style={styles.statCard}>
+                    <div style={styles.statHeader}>
+                      <span style={styles.statLabel}>QR Sessions Run</span>
+                      <QrCode size={20} color="#a855f7" />
+                    </div>
+                    <div style={styles.statVal}>{qrSessionsRunCount} / {qrDailyLimit}</div>
+                    <div style={{
+                      ...styles.statSubText,
+                      color: remainingQrSessions === 0 ? '#ef4444' : 'var(--text-secondary)',
+                      fontWeight: remainingQrSessions === 0 ? '600' : '500'
+                    }}>
+                      {remainingQrSessions > 0
+                        ? `${remainingQrSessions} session${remainingQrSessions === 1 ? '' : 's'} remaining today`
+                        : `Daily limit reached (${qrDailyLimit} / ${qrDailyLimit})`}
+                    </div>
+                  </div>
+
+                  {/* Column 2: Active Session (Moved between QR Sessions & Session Controllers) */}
+                  <div
+                    className="glass-panel stat-card-hover"
+                    style={{
+                      ...styles.statCard,
+                      cursor: 'pointer',
+                      transition: 'all 0.2s ease-in-out',
+                      border: (activeQrSessionDetails || activeOtpDetails) ? '1px solid rgba(34, 197, 94, 0.3)' : '1px solid rgba(255, 255, 255, 0.1)',
+                      background: (activeQrSessionDetails || activeOtpDetails) ? 'linear-gradient(135deg, rgba(3, 25, 54, 0.85), rgba(34, 197, 94, 0.08))' : 'rgba(3, 25, 54, 0.85)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'space-between',
+                      minHeight: '150px'
+                    }}
+                    onClick={() => setDashModal('session')}
+                  >
+                    <div style={{ ...styles.statHeader, marginBottom: '14px' }}>
+                      <span style={{ ...styles.statLabel, textTransform: 'uppercase', letterSpacing: '0.5px', fontSize: '0.78rem', color: (activeQrSessionDetails || activeOtpDetails) ? '#4ade80' : 'var(--text-secondary)', fontWeight: '700' }}>Active Session</span>
+                      <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: (activeQrSessionDetails || activeOtpDetails) ? 'rgba(34, 197, 94, 0.15)' : 'rgba(255, 255, 255, 0.05)', border: (activeQrSessionDetails || activeOtpDetails) ? '1px solid rgba(34, 197, 94, 0.3)' : '1px solid rgba(255, 255, 255, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <Clock size={20} color={activeQrSessionDetails || activeOtpDetails ? '#4ade80' : 'var(--text-muted)'} />
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <div style={{ ...styles.statVal, fontSize: '2.2rem', fontWeight: '800', color: 'var(--text-primary)' }}>
+                          {activeQrSessionDetails ? 'QR' : activeOtpDetails ? 'OTP' : 'None'}
+                        </div>
+                        {(activeQrSessionDetails || activeOtpDetails) && (
+                          <span style={{
+                            fontSize: '0.72rem', fontWeight: '700', padding: '3px 10px',
+                            borderRadius: '20px', background: 'rgba(34,197,94,0.2)',
+                            border: '1px solid rgba(34,197,94,0.4)', color: '#4ade80',
+                            letterSpacing: '0.5px'
+                          }}>
+                            ● LIVE
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ ...styles.statSubText, fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                        {activeQrSessionDetails
+                          ? `QR active • ${qrSessionTimer}s remaining`
+                          : activeOtpDetails
+                            ? `OTP active • ${otpCountdown}s remaining`
+                            : 'No session running'}
+                      </div>
+                    </div>
+                    <div style={{ marginTop: '14px', paddingTop: '10px', borderTop: '1px solid rgba(255, 255, 255, 0.06)', fontSize: '0.78rem', color: '#4ade80', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '4px' }}>
                       Click to view session <span>→</span>
                     </div>
                   </div>
-                </div>
 
-                {/* Absent Today - Clickable (Styled like Photo 2) */}
-                <div
-                  className="stat-card-hover"
-                  style={{
-                    background: '#ffffff',
-                    border: '1px solid #e2e8f0',
-                    borderRadius: '20px',
-                    padding: '24px 22px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '16px',
-                    boxShadow: '0 4px 20px rgba(0, 0, 0, 0.03)',
-                    cursor: 'pointer',
-                    transition: 'all 0.2s ease-in-out',
-                    minHeight: '135px'
-                  }}
-                  onClick={() => setDashModal('absent')}
-                >
-                  <div style={{
-                    background: 'linear-gradient(135deg, #991b1b, #dc2626)',
-                    color: '#ffffff',
-                    width: '58px',
-                    height: '58px',
-                    borderRadius: '18px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    boxShadow: '0 6px 14px rgba(153, 27, 27, 0.3)',
-                    flexShrink: 0
-                  }}>
-                    <UserX size={28} color="#ffffff" />
-                  </div>
-                  <div>
-                    <span style={{
-                      fontSize: '1.2rem',
-                      color: '#0f172a',
-                      fontWeight: '800',
-                      display: 'block',
-                      lineHeight: 1.2,
-                      letterSpacing: '-0.01em',
-                      fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
-                    }}>
-                      Absent Today
-                    </span>
-                    <div style={{
-                      fontSize: '0.82rem',
-                      color: '#dc2626',
-                      fontWeight: '600',
-                      marginTop: '6px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px'
-                    }}>
-                      Click to view session <span>→</span>
-                    </div>
-                  </div>
-                </div>
+                  {/* Column 3: Session Controllers */}
+                  <div className="glass-panel" style={styles.cardPadding}>
+                    <h3 style={styles.cardTitle}>Session Controllers</h3>
+                    <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginBottom: '20px' }}>
+                      Generate dynamic, high-security codes to mark class attendance.
+                    </p>
 
-                {/* Leave Request - Clickable (3rd Card) */}
-                <div
-                  className="stat-card-hover"
-                  style={{
-                    background: '#ffffff',
-                    border: '1px solid #e2e8f0',
-                    borderRadius: '20px',
-                    padding: '24px 22px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '16px',
-                    boxShadow: '0 4px 20px rgba(0, 0, 0, 0.03)',
-                    cursor: 'pointer',
-                    transition: 'all 0.2s ease-in-out',
-                    minHeight: '135px'
-                  }}
-                  onClick={() => { setActiveTab('leaves'); fetchAllLeaves(); }}
-                >
-                  <div style={{
-                    background: 'linear-gradient(135deg, #e69500, #f59e0b)',
-                    color: '#ffffff',
-                    width: '58px',
-                    height: '58px',
-                    borderRadius: '18px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    boxShadow: '0 6px 14px rgba(230, 149, 0, 0.3)',
-                    flexShrink: 0
-                  }}>
-                    <FileText size={28} color="#ffffff" />
-                  </div>
-                  <div>
-                    <span style={{
-                      fontSize: '1.2rem',
-                      color: '#0f172a',
-                      fontWeight: '800',
-                      display: 'block',
-                      lineHeight: 1.2,
-                      letterSpacing: '-0.01em',
-                      fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
-                    }}>
-                      Leave Request
-                    </span>
-                    <div style={{
-                      fontSize: '0.82rem',
-                      color: '#d97706',
-                      fontWeight: '600',
-                      marginTop: '6px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px'
-                    }}>
-                      Click to view leave request <span>→</span>
+                    <div className="button-stack-row" style={styles.buttonStackRow}>
+                      <button
+                        onClick={() => openSemesterModal('qr')}
+                        className="btn btn-primary"
+                        disabled={!!activeQrSessionDetails || !!activeOtpDetails || !qrGenerationEnabled || qrSessionsRunCount >= qrDailyLimit}
+                        style={{ flex: 1, gap: '8px' }}
+                      >
+                        <QrCode size={18} />
+                        Generate Live QR Code
+                      </button>
+                      <button
+                        onClick={() => openSemesterModal('otp')}
+                        className="btn btn-secondary"
+                        disabled={!!activeQrSessionDetails || !!activeOtpDetails || otpRemaining === 0}
+                        style={{ flex: 1, gap: '8px' }}
+                      >
+                        <KeyRound size={18} />
+                        Generate OTP ({otpRemaining} Left)
+                      </button>
                     </div>
-                  </div>
-                </div>
-
-                {/* Analytics - Clickable (4th Card) */}
-                <div
-                  className="stat-card-hover"
-                  style={{
-                    background: '#ffffff',
-                    border: '1px solid #e2e8f0',
-                    borderRadius: '20px',
-                    padding: '24px 22px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '16px',
-                    boxShadow: '0 4px 20px rgba(0, 0, 0, 0.03)',
-                    cursor: 'pointer',
-                    transition: 'all 0.2s ease-in-out',
-                    minHeight: '135px'
-                  }}
-                  onClick={() => setActiveTab('reports')}
-                >
-                  <div style={{
-                    background: 'linear-gradient(135deg, #00a86b, #059669)',
-                    color: '#ffffff',
-                    width: '58px',
-                    height: '58px',
-                    borderRadius: '18px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    boxShadow: '0 6px 14px rgba(0, 168, 107, 0.3)',
-                    flexShrink: 0
-                  }}>
-                    <TrendingUp size={28} color="#ffffff" strokeWidth={2.5} />
-                  </div>
-                  <div>
-                    <span style={{
-                      fontSize: '1.2rem',
-                      color: '#0f172a',
-                      fontWeight: '800',
-                      display: 'block',
-                      lineHeight: 1.2,
-                      letterSpacing: '-0.01em',
-                      fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
-                    }}>
-                      Analytics
-                    </span>
-                    <div style={{
-                      fontSize: '0.82rem',
-                      color: '#00a86b',
-                      fontWeight: '600',
-                      marginTop: '6px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px'
-                    }}>
-                      View insights and analytics <span>→</span>
-                    </div>
+                    {otpRemaining === 0 && (
+                      <p style={{ color: '#ef4444', fontSize: '0.8rem', marginTop: '10px', textAlign: 'center' }}>
+                        Daily maximum limit of 5 OTP sessions reached.
+                      </p>
+                    )}
+                    {qrSessionsRunCount >= qrDailyLimit && (
+                      <p style={{ color: '#ef4444', fontSize: '0.8rem', marginTop: '10px', textAlign: 'center', fontWeight: '500' }}>
+                        Daily maximum limit of {qrDailyLimit} QR session{qrDailyLimit === 1 ? '' : 's'} reached.
+                      </p>
+                    )}
+                    {!qrGenerationEnabled && (
+                      <p style={{ color: '#ef4444', fontSize: '0.82rem', marginTop: '10px', textAlign: 'center', fontWeight: '500' }}>
+                        ⚠️ QR attendance session generation is currently disabled by Admin.
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>
+            )}
 
-              {/* Middle Row: QR Sessions Run, Active Session & Session Controllers */}
-              <div style={{ marginBottom: '20px', display: 'grid', gridTemplateColumns: isMobile ? '100%' : 'repeat(3, 1fr)', gap: isMobile ? '12px' : '16px' }}>
-                
-                {/* Column 1: QR Sessions Run */}
-                <div className="glass-panel" style={styles.statCard}>
-                  <div style={styles.statHeader}>
-                    <span style={styles.statLabel}>QR Sessions Run</span>
-                    <QrCode size={20} color="#a855f7" />
+            {/* ===== OTP & QR SESSION TAB ===== */}
+            {activeTab === 'otp' && (
+              <div style={styles.tabContent}>
+                {/* Generator Controls at top */}
+                <div className="glass-panel" style={{ ...styles.cardPadding, padding: isMobile ? '16px 14px' : '28px', marginBottom: '20px' }}>
+                  <div className="mobile-stack-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
+                    <div>
+                      <h3 style={styles.cardTitle}>Session Controllers</h3>
+                      <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '4px' }}>
+                        Generate dynamic, high-security QR or OTP codes for class attendance.
+                      </p>
+                    </div>
+                    <div className="button-stack-row" style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+                      <button
+                        onClick={() => openSemesterModal('qr')}
+                        className="btn btn-primary"
+                        disabled={!!activeQrSessionDetails || !!activeOtpDetails || !qrGenerationEnabled || qrSessionsRunCount >= qrDailyLimit}
+                        style={{ gap: '8px', padding: '10px 20px' }}
+                      >
+                        <QrCode size={18} />
+                        Generate Live QR Code
+                      </button>
+                      <button
+                        onClick={() => openSemesterModal('otp')}
+                        className="btn btn-secondary"
+                        disabled={!!activeQrSessionDetails || !!activeOtpDetails || otpRemaining === 0}
+                        style={{ gap: '8px', padding: '10px 20px' }}
+                      >
+                        <KeyRound size={18} />
+                        Generate OTP ({otpRemaining} Left)
+                      </button>
+                    </div>
                   </div>
-                  <div style={styles.statVal}>{qrSessionsRunCount} / {qrDailyLimit}</div>
-                  <div style={{
-                    ...styles.statSubText,
-                    color: remainingQrSessions === 0 ? '#ef4444' : 'var(--text-secondary)',
-                    fontWeight: remainingQrSessions === 0 ? '600' : '500'
-                  }}>
-                    {remainingQrSessions > 0
-                      ? `${remainingQrSessions} session${remainingQrSessions === 1 ? '' : 's'} remaining today`
-                      : `Daily limit reached (${qrDailyLimit} / ${qrDailyLimit})`}
+
+                  {/* Limit Warnings */}
+                  <div style={{ display: 'flex', gap: '20px', marginTop: '16px', flexWrap: 'wrap', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '12px' }}>
+                    <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                      QR Sessions Today: <strong style={{ color: qrSessionsRunCount >= qrDailyLimit ? '#ef4444' : '#4ade80' }}>{qrSessionsRunCount} / {qrDailyLimit}</strong> ({remainingQrSessions > 0 ? `${remainingQrSessions} remaining` : 'Limit reached'})
+                    </span>
+                    <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                      OTP Remaining Today: <strong style={{ color: otpRemaining === 0 ? '#ef4444' : '#60a5fa' }}>{otpRemaining}</strong>
+                    </span>
+                    {!qrGenerationEnabled && (
+                      <span style={{ fontSize: '0.82rem', color: '#ef4444', fontWeight: '600' }}>
+                        ⚠️ QR session generation disabled by Admin
+                      </span>
+                    )}
                   </div>
                 </div>
 
-                {/* Column 2: Active Session (Moved between QR Sessions & Session Controllers) */}
-                <div
-                  className="glass-panel stat-card-hover"
-                  style={{
-                    ...styles.statCard,
-                    cursor: 'pointer',
-                    transition: 'all 0.2s ease-in-out',
-                    border: (activeQrSessionDetails || activeOtpDetails) ? '1px solid rgba(34, 197, 94, 0.3)' : '1px solid rgba(255, 255, 255, 0.1)',
-                    background: (activeQrSessionDetails || activeOtpDetails) ? 'linear-gradient(135deg, rgba(3, 25, 54, 0.85), rgba(34, 197, 94, 0.08))' : 'rgba(3, 25, 54, 0.85)',
+                {/* Main Content Area: Centered Live Session Screen */}
+                <div style={{ display: 'flex', justifyContent: 'center', width: '100%' }}>
+                  <div className="glass-panel" style={{
+                    ...styles.cardPadding,
+                    padding: isMobile ? '20px 16px' : '36px 32px',
                     display: 'flex',
                     flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    minHeight: '150px'
-                  }}
-                  onClick={() => setDashModal('session')}
-                >
-                  <div style={{ ...styles.statHeader, marginBottom: '14px' }}>
-                    <span style={{ ...styles.statLabel, textTransform: 'uppercase', letterSpacing: '0.5px', fontSize: '0.78rem', color: (activeQrSessionDetails || activeOtpDetails) ? '#4ade80' : 'var(--text-secondary)', fontWeight: '700' }}>Active Session</span>
-                    <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: (activeQrSessionDetails || activeOtpDetails) ? 'rgba(34, 197, 94, 0.15)' : 'rgba(255, 255, 255, 0.05)', border: (activeQrSessionDetails || activeOtpDetails) ? '1px solid rgba(34, 197, 94, 0.3)' : '1px solid rgba(255, 255, 255, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <Clock size={20} color={activeQrSessionDetails || activeOtpDetails ? '#4ade80' : 'var(--text-muted)'} />
-                    </div>
-                  </div>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <div style={{ ...styles.statVal, fontSize: '2.2rem', fontWeight: '800', color: 'var(--text-primary)' }}>
-                        {activeQrSessionDetails ? 'QR' : activeOtpDetails ? 'OTP' : 'None'}
-                      </div>
-                      {(activeQrSessionDetails || activeOtpDetails) && (
-                        <span style={{
-                          fontSize: '0.72rem', fontWeight: '700', padding: '3px 10px',
-                          borderRadius: '20px', background: 'rgba(34,197,94,0.2)',
-                          border: '1px solid rgba(34,197,94,0.4)', color: '#4ade80',
-                          letterSpacing: '0.5px'
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    width: '100%',
+                    maxWidth: '720px',
+                    borderRadius: '20px'
+                  }}>
+                    <h3 style={{ ...styles.cardTitle, width: '100%', textAlign: 'center', marginBottom: '20px', fontSize: '1.25rem' }}>
+                      Live Session Screen
+                    </h3>
+
+                    {activeQrSessionDetails ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '14px', width: '100%' }}>
+                        <div style={{
+                          display: 'inline-block',
+                          padding: '6px 22px',
+                          borderRadius: '30px',
+                          background: 'rgba(168, 85, 247, 0.12)',
+                          border: '1px solid rgba(168, 85, 247, 0.35)',
+                          color: '#c084fc',
+                          fontSize: '0.82rem',
+                          fontWeight: '700',
+                          letterSpacing: '0.06em',
+                          textTransform: 'uppercase'
                         }}>
-                          ● LIVE
-                        </span>
-                      )}
-                    </div>
-                    <div style={{ ...styles.statSubText, fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-                      {activeQrSessionDetails
-                        ? `QR active • ${qrSessionTimer}s remaining`
-                        : activeOtpDetails
-                          ? `OTP active • ${otpCountdown}s remaining`
-                          : 'No session running'}
-                    </div>
-                  </div>
-                  <div style={{ marginTop: '14px', paddingTop: '10px', borderTop: '1px solid rgba(255, 255, 255, 0.06)', fontSize: '0.78rem', color: '#4ade80', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    Click to view session <span>→</span>
-                  </div>
-                </div>
+                          ROTATING QR SESSION
+                        </div>
 
-                {/* Column 3: Session Controllers */}
-                <div className="glass-panel" style={styles.cardPadding}>
-                  <h3 style={styles.cardTitle}>Session Controllers</h3>
-                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginBottom: '20px' }}>
-                    Generate dynamic, high-security codes to mark class attendance.
-                  </p>
+                        <div style={{ fontSize: '0.98rem', fontWeight: '600', color: 'var(--text-primary)', textAlign: 'center', marginBottom: '4px' }}>
+                          Target: Sem {activeQrSessionDetails.semester || '1'} • {(activeQrSessionDetails.division && activeQrSessionDetails.division !== 'ALL') ? `Div ${activeQrSessionDetails.division}` : 'All Divisions'} {activeQrSessionDetails.subject ? `• 📚 ${activeQrSessionDetails.subject}` : ''}
+                        </div>
 
-                  <div className="button-stack-row" style={styles.buttonStackRow}>
-                    <button
-                      onClick={() => openSemesterModal('qr')}
-                      className="btn btn-primary"
-                      disabled={!!activeQrSessionDetails || !!activeOtpDetails || !qrGenerationEnabled || qrSessionsRunCount >= qrDailyLimit}
-                      style={{ flex: 1, gap: '8px' }}
-                    >
-                      <QrCode size={18} />
-                      Generate Live QR Code
-                    </button>
-                    <button
-                      onClick={() => openSemesterModal('otp')}
-                      className="btn btn-secondary"
-                      disabled={!!activeQrSessionDetails || !!activeOtpDetails || otpRemaining === 0}
-                      style={{ flex: 1, gap: '8px' }}
-                    >
-                      <KeyRound size={18} />
-                      Generate OTP ({otpRemaining} Left)
-                    </button>
-                  </div>
-                  {otpRemaining === 0 && (
-                    <p style={{ color: '#ef4444', fontSize: '0.8rem', marginTop: '10px', textAlign: 'center' }}>
-                      Daily maximum limit of 5 OTP sessions reached.
-                    </p>
-                  )}
-                  {qrSessionsRunCount >= qrDailyLimit && (
-                    <p style={{ color: '#ef4444', fontSize: '0.8rem', marginTop: '10px', textAlign: 'center', fontWeight: '500' }}>
-                      Daily maximum limit of {qrDailyLimit} QR session{qrDailyLimit === 1 ? '' : 's'} reached.
-                    </p>
-                  )}
-                  {!qrGenerationEnabled && (
-                    <p style={{ color: '#ef4444', fontSize: '0.82rem', marginTop: '10px', textAlign: 'center', fontWeight: '500' }}>
-                      ⚠️ QR attendance session generation is currently disabled by Admin.
-                    </p>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
+                        {/* White Rounded Box for QR Code */}
+                        <div style={{
+                          padding: '24px',
+                          background: '#ffffff',
+                          borderRadius: '24px',
+                          display: 'flex',
+                          justifyContent: 'center',
+                          alignItems: 'center',
+                          boxShadow: '0 12px 36px rgba(168, 85, 247, 0.25)',
+                          marginBottom: '8px'
+                        }}>
+                          <canvas ref={qrDashboardCanvasRef} className="faculty-qr-canvas" />
+                        </div>
 
-          {/* ===== OTP & QR SESSION TAB ===== */}
-          {activeTab === 'otp' && (
-            <div style={styles.tabContent}>
-              {/* Generator Controls at top */}
-              <div className="glass-panel" style={{ ...styles.cardPadding, padding: isMobile ? '16px 14px' : '28px', marginBottom: '20px' }}>
-                <div className="mobile-stack-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
-                  <div>
-                    <h3 style={styles.cardTitle}>Session Controllers</h3>
-                    <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '4px' }}>
-                      Generate dynamic, high-security QR or OTP codes for class attendance.
-                    </p>
-                  </div>
-                  <div className="button-stack-row" style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-                    <button
-                      onClick={() => openSemesterModal('qr')}
-                      className="btn btn-primary"
-                      disabled={!!activeQrSessionDetails || !!activeOtpDetails || !qrGenerationEnabled || qrSessionsRunCount >= qrDailyLimit}
-                      style={{ gap: '8px', padding: '10px 20px' }}
-                    >
-                      <QrCode size={18} />
-                      Generate Live QR Code
-                    </button>
-                    <button
-                      onClick={() => openSemesterModal('otp')}
-                      className="btn btn-secondary"
-                      disabled={!!activeQrSessionDetails || !!activeOtpDetails || otpRemaining === 0}
-                      style={{ gap: '8px', padding: '10px 20px' }}
-                    >
-                      <KeyRound size={18} />
-                      Generate OTP ({otpRemaining} Left)
-                    </button>
-                  </div>
-                </div>
+                        {/* Stats Row: Session Expires & Token Rotates */}
+                        <div style={{ display: 'flex', justifyContent: 'center', gap: '48px', width: '100%', marginBottom: '4px' }}>
+                          <div style={{ textAlign: 'center' }}>
+                            <span style={{ fontSize: '0.82rem', color: '#94a3b8', fontWeight: '600', display: 'block', marginBottom: '4px' }}>
+                              Session Expires
+                            </span>
+                            <div style={{ fontSize: '1.8rem', fontWeight: '800', color: 'var(--text-primary)', fontFamily: "'Inter', sans-serif" }}>
+                              {Math.floor(qrSessionTimer / 60)}:{String(qrSessionTimer % 60).padStart(2, '0')}
+                            </div>
+                          </div>
 
-                {/* Limit Warnings */}
-                <div style={{ display: 'flex', gap: '20px', marginTop: '16px', flexWrap: 'wrap', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '12px' }}>
-                  <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                    QR Sessions Today: <strong style={{ color: qrSessionsRunCount >= qrDailyLimit ? '#ef4444' : '#4ade80' }}>{qrSessionsRunCount} / {qrDailyLimit}</strong> ({remainingQrSessions > 0 ? `${remainingQrSessions} remaining` : 'Limit reached'})
-                  </span>
-                  <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                    OTP Remaining Today: <strong style={{ color: otpRemaining === 0 ? '#ef4444' : '#60a5fa' }}>{otpRemaining}</strong>
-                  </span>
-                  {!qrGenerationEnabled && (
-                    <span style={{ fontSize: '0.82rem', color: '#ef4444', fontWeight: '600' }}>
-                      ⚠️ QR session generation disabled by Admin
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* Main Content Area: Centered Live Session Screen */}
-              <div style={{ display: 'flex', justifyContent: 'center', width: '100%' }}>
-                <div className="glass-panel" style={{
-                  ...styles.cardPadding,
-                  padding: isMobile ? '20px 16px' : '36px 32px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: '100%',
-                  maxWidth: '720px',
-                  borderRadius: '20px'
-                }}>
-                  <h3 style={{ ...styles.cardTitle, width: '100%', textAlign: 'center', marginBottom: '20px', fontSize: '1.25rem' }}>
-                    Live Session Screen
-                  </h3>
-
-                  {activeQrSessionDetails ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '14px', width: '100%' }}>
-                      <div style={{
-                        display: 'inline-block',
-                        padding: '6px 22px',
-                        borderRadius: '30px',
-                        background: 'rgba(168, 85, 247, 0.12)',
-                        border: '1px solid rgba(168, 85, 247, 0.35)',
-                        color: '#c084fc',
-                        fontSize: '0.82rem',
-                        fontWeight: '700',
-                        letterSpacing: '0.06em',
-                        textTransform: 'uppercase'
-                      }}>
-                        ROTATING QR SESSION
-                      </div>
-
-                      <div style={{ fontSize: '0.98rem', fontWeight: '600', color: 'var(--text-primary)', textAlign: 'center', marginBottom: '4px' }}>
-                        Target: Sem {activeQrSessionDetails.semester || '1'} • {(activeQrSessionDetails.division && activeQrSessionDetails.division !== 'ALL') ? `Div ${activeQrSessionDetails.division}` : 'All Divisions'} {activeQrSessionDetails.subject ? `• 📚 ${activeQrSessionDetails.subject}` : ''}
-                      </div>
-
-                      {/* White Rounded Box for QR Code */}
-                      <div style={{
-                        padding: '24px',
-                        background: '#ffffff',
-                        borderRadius: '24px',
-                        display: 'flex',
-                        justifyContent: 'center',
-                        alignItems: 'center',
-                        boxShadow: '0 12px 36px rgba(168, 85, 247, 0.25)',
-                        marginBottom: '8px'
-                      }}>
-                        <canvas ref={qrDashboardCanvasRef} className="faculty-qr-canvas" />
-                      </div>
-
-                      {/* Stats Row: Session Expires & Token Rotates */}
-                      <div style={{ display: 'flex', justifyContent: 'center', gap: '48px', width: '100%', marginBottom: '4px' }}>
-                        <div style={{ textAlign: 'center' }}>
-                          <span style={{ fontSize: '0.82rem', color: '#94a3b8', fontWeight: '600', display: 'block', marginBottom: '4px' }}>
-                            Session Expires
-                          </span>
-                          <div style={{ fontSize: '1.8rem', fontWeight: '800', color: 'var(--text-primary)', fontFamily: "'Inter', sans-serif" }}>
-                            {Math.floor(qrSessionTimer / 60)}:{String(qrSessionTimer % 60).padStart(2, '0')}
+                          <div style={{ textAlign: 'center' }}>
+                            <span style={{ fontSize: '0.82rem', color: '#94a3b8', fontWeight: '600', display: 'block', marginBottom: '4px' }}>
+                              Token Rotates
+                            </span>
+                            <div style={{ fontSize: '1.8rem', fontWeight: '800', color: 'var(--text-primary)', fontFamily: "'Inter', sans-serif" }}>
+                              {qrCodeTimer}s
+                            </div>
                           </div>
                         </div>
 
-                        <div style={{ textAlign: 'center' }}>
-                          <span style={{ fontSize: '0.82rem', color: '#94a3b8', fontWeight: '600', display: 'block', marginBottom: '4px' }}>
-                            Token Rotates
-                          </span>
-                          <div style={{ fontSize: '1.8rem', fontWeight: '800', color: 'var(--text-primary)', fontFamily: "'Inter', sans-serif" }}>
-                            {qrCodeTimer}s
+                        {/* Subtitle note */}
+                        <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', textAlign: 'center', margin: '0 0 12px 0' }}>
+                          Token index {(tokenIndex || 0) + 1} of {activeQrSessionDetails?.tokens?.length || 20} is active. Keep this screen visible to the class.
+                        </p>
+
+                        {/* End Current Session Button (Red Glass Style) */}
+                        <button
+                          type="button"
+                          onClick={handleEndCurrentQrSession}
+                          style={{
+                            width: '100%',
+                            maxWidth: '440px',
+                            padding: '13px 24px',
+                            borderRadius: '14px',
+                            border: '1.5px solid rgba(239, 68, 68, 0.45)',
+                            background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.14) 0%, rgba(220, 38, 38, 0.26) 100%)',
+                            backdropFilter: 'blur(16px)',
+                            WebkitBackdropFilter: 'blur(16px)',
+                            color: '#ef4444',
+                            fontSize: '0.94rem',
+                            fontWeight: '700',
+                            letterSpacing: '0.02em',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '8px',
+                            transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+                            boxShadow: '0 4px 20px -2px rgba(239, 68, 68, 0.22), inset 0 1px 1px 0 rgba(255, 255, 255, 0.35)'
+                          }}
+                          onMouseEnter={(e) => {
+                            e.currentTarget.style.background = 'linear-gradient(135deg, rgba(239, 68, 68, 0.26) 0%, rgba(220, 38, 38, 0.42) 100%)';
+                            e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.75)';
+                            e.currentTarget.style.boxShadow = '0 6px 24px -2px rgba(239, 68, 68, 0.42), inset 0 1px 1px 0 rgba(255, 255, 255, 0.5)';
+                            e.currentTarget.style.transform = 'translateY(-1px)';
+                            e.currentTarget.style.color = '#ef4444';
+                          }}
+                          onMouseLeave={(e) => {
+                            e.currentTarget.style.background = 'linear-gradient(135deg, rgba(239, 68, 68, 0.14) 0%, rgba(220, 38, 38, 0.26) 100%)';
+                            e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.45)';
+                            e.currentTarget.style.boxShadow = '0 4px 20px -2px rgba(239, 68, 68, 0.22), inset 0 1px 1px 0 rgba(255, 255, 255, 0.35)';
+                            e.currentTarget.style.transform = 'translateY(0)';
+                            e.currentTarget.style.color = '#ef4444';
+                          }}
+                          onMouseDown={(e) => {
+                            e.currentTarget.style.transform = 'translateY(1px) scale(0.99)';
+                            e.currentTarget.style.color = '#ef4444';
+                          }}
+                          onFocus={(e) => {
+                            e.currentTarget.style.color = '#ef4444';
+                          }}
+                        >
+                          <XCircle size={17} style={{ strokeWidth: 2.3 }} />
+                          End Current Session
+                        </button>
+                      </div>
+                    ) : activeOtpDetails ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '18px', width: '100%' }}>
+                        <div style={{
+                          display: 'inline-block', padding: '6px 20px', borderRadius: '20px',
+                          background: 'rgba(37,99,235,0.15)', border: '1px solid rgba(37,99,235,0.4)',
+                          color: '#60a5fa', fontSize: '0.85rem', fontWeight: '700', letterSpacing: '0.03em'
+                        }}>
+                          STATIC OTP SESSION
+                        </div>
+
+                        {activeOtpDetails.semester && (
+                          <div style={{ fontSize: '0.92rem', fontWeight: '600', color: 'var(--text-secondary)', textAlign: 'center' }}>
+                            Sem {activeOtpDetails.semester} {(activeOtpDetails.division && activeOtpDetails.division !== 'ALL') ? `• Div ${activeOtpDetails.division}` : '• All Divisions'} {activeOtpDetails.subject ? `• 📚 ${activeOtpDetails.subject}` : ''}
                           </div>
+                        )}
+
+                        <div style={{
+                          fontSize: '3.5rem', fontWeight: '800', letterSpacing: '14px',
+                          color: '#60a5fa', fontFamily: 'monospace', margin: '16px 0',
+                          background: 'rgba(59, 130, 246, 0.1)', padding: '18px 36px', borderRadius: '20px',
+                          border: '1.5px dashed rgba(59, 130, 246, 0.4)'
+                        }}>
+                          {activeOtpDetails.otp}
                         </div>
-                      </div>
 
-                      {/* Subtitle note */}
-                      <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', textAlign: 'center', margin: '0 0 12px 0' }}>
-                        Token index {(tokenIndex || 0) + 1} of {activeQrSessionDetails?.tokens?.length || 20} is active. Keep this screen visible to the class.
-                      </p>
-
-                      {/* End Current Session Button (Red Glass Style) */}
-                      <button
-                        type="button"
-                        onClick={handleEndCurrentQrSession}
-                        style={{
-                          width: '100%',
-                          maxWidth: '440px',
-                          padding: '13px 24px',
-                          borderRadius: '14px',
-                          border: '1.5px solid rgba(239, 68, 68, 0.45)',
-                          background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.14) 0%, rgba(220, 38, 38, 0.26) 100%)',
-                          backdropFilter: 'blur(16px)',
-                          WebkitBackdropFilter: 'blur(16px)',
-                          color: '#ef4444',
-                          fontSize: '0.94rem',
-                          fontWeight: '700',
-                          letterSpacing: '0.02em',
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '8px',
-                          transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
-                          boxShadow: '0 4px 20px -2px rgba(239, 68, 68, 0.22), inset 0 1px 1px 0 rgba(255, 255, 255, 0.35)'
-                        }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.background = 'linear-gradient(135deg, rgba(239, 68, 68, 0.26) 0%, rgba(220, 38, 38, 0.42) 100%)';
-                          e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.75)';
-                          e.currentTarget.style.boxShadow = '0 6px 24px -2px rgba(239, 68, 68, 0.42), inset 0 1px 1px 0 rgba(255, 255, 255, 0.5)';
-                          e.currentTarget.style.transform = 'translateY(-1px)';
-                          e.currentTarget.style.color = '#ef4444';
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.background = 'linear-gradient(135deg, rgba(239, 68, 68, 0.14) 0%, rgba(220, 38, 38, 0.26) 100%)';
-                          e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.45)';
-                          e.currentTarget.style.boxShadow = '0 4px 20px -2px rgba(239, 68, 68, 0.22), inset 0 1px 1px 0 rgba(255, 255, 255, 0.35)';
-                          e.currentTarget.style.transform = 'translateY(0)';
-                          e.currentTarget.style.color = '#ef4444';
-                        }}
-                        onMouseDown={(e) => {
-                          e.currentTarget.style.transform = 'translateY(1px) scale(0.99)';
-                          e.currentTarget.style.color = '#ef4444';
-                        }}
-                        onFocus={(e) => {
-                          e.currentTarget.style.color = '#ef4444';
-                        }}
-                      >
-                        <XCircle size={17} style={{ strokeWidth: 2.3 }} />
-                        End Current Session
-                      </button>
-                    </div>
-                  ) : activeOtpDetails ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '18px', width: '100%' }}>
-                      <div style={{
-                        display: 'inline-block', padding: '6px 20px', borderRadius: '20px',
-                        background: 'rgba(37,99,235,0.15)', border: '1px solid rgba(37,99,235,0.4)',
-                        color: '#60a5fa', fontSize: '0.85rem', fontWeight: '700', letterSpacing: '0.03em'
-                      }}>
-                        STATIC OTP SESSION
-                      </div>
-
-                      {activeOtpDetails.semester && (
-                        <div style={{ fontSize: '0.92rem', fontWeight: '600', color: 'var(--text-secondary)', textAlign: 'center' }}>
-                          Sem {activeOtpDetails.semester} {(activeOtpDetails.division && activeOtpDetails.division !== 'ALL') ? `• Div ${activeOtpDetails.division}` : '• All Divisions'} {activeOtpDetails.subject ? `• 📚 ${activeOtpDetails.subject}` : ''}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', maxWidth: '500px', fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: '600', marginBottom: '12px' }}>
+                          <span>OTP Expiry Remaining:</span>
+                          <span style={{ color: '#f59e0b', fontFamily: 'monospace', fontSize: '1.2rem', fontWeight: '700' }}>
+                            {Math.floor(otpCountdown / 60)}:{String(otpCountdown % 60).padStart(2, '0')}
+                          </span>
                         </div>
-                      )}
 
-                      <div style={{
-                        fontSize: '3.5rem', fontWeight: '800', letterSpacing: '14px',
-                        color: '#60a5fa', fontFamily: 'monospace', margin: '16px 0',
-                        background: 'rgba(59, 130, 246, 0.1)', padding: '18px 36px', borderRadius: '20px',
-                        border: '1.5px dashed rgba(59, 130, 246, 0.4)'
-                      }}>
-                        {activeOtpDetails.otp}
+                        {/* End Current Session Button (Red Glass Style) */}
+                        <button
+                          type="button"
+                          onClick={handleEndCurrentQrSession}
+                          style={{
+                            width: '100%',
+                            maxWidth: '440px',
+                            padding: '13px 24px',
+                            borderRadius: '14px',
+                            border: '1.5px solid rgba(239, 68, 68, 0.45)',
+                            background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.14) 0%, rgba(220, 38, 38, 0.26) 100%)',
+                            backdropFilter: 'blur(16px)',
+                            WebkitBackdropFilter: 'blur(16px)',
+                            color: '#ef4444',
+                            fontSize: '0.94rem',
+                            fontWeight: '700',
+                            letterSpacing: '0.02em',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '8px',
+                            transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+                            boxShadow: '0 4px 20px -2px rgba(239, 68, 68, 0.22), inset 0 1px 1px 0 rgba(255, 255, 255, 0.35)'
+                          }}
+                        >
+                          <XCircle size={17} style={{ strokeWidth: 2.3 }} />
+                          End Current Session
+                        </button>
                       </div>
-
-                      <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', maxWidth: '500px', fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: '600', marginBottom: '12px' }}>
-                        <span>OTP Expiry Remaining:</span>
-                        <span style={{ color: '#f59e0b', fontFamily: 'monospace', fontSize: '1.2rem', fontWeight: '700' }}>
-                          {Math.floor(otpCountdown / 60)}:{String(otpCountdown % 60).padStart(2, '0')}
-                        </span>
+                    ) : (
+                      <div style={{ textAlign: 'center', padding: '40px 10px', width: '100%' }}>
+                        <div style={{ width: '84px', height: '84px', borderRadius: '50%', background: 'rgba(251, 191, 36, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px', border: '1px solid rgba(251, 191, 36, 0.2)' }}>
+                          <QrCode size={42} color="#a855f7" />
+                        </div>
+                        <h4 style={{ color: 'var(--text-primary)', marginBottom: '8px', fontWeight: 700, fontSize: '1.15rem' }}>No Active Session</h4>
+                        <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginBottom: '0', lineHeight: 1.5, maxWidth: '360px', margin: '0 auto' }}>
+                          Click "Generate Live QR Code" or "Generate OTP" above to start a live attendance session for your class.
+                        </p>
                       </div>
-
-                      {/* End Current Session Button (Red Glass Style) */}
-                      <button
-                        type="button"
-                        onClick={handleEndCurrentQrSession}
-                        style={{
-                          width: '100%',
-                          maxWidth: '440px',
-                          padding: '13px 24px',
-                          borderRadius: '14px',
-                          border: '1.5px solid rgba(239, 68, 68, 0.45)',
-                          background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.14) 0%, rgba(220, 38, 38, 0.26) 100%)',
-                          backdropFilter: 'blur(16px)',
-                          WebkitBackdropFilter: 'blur(16px)',
-                          color: '#ef4444',
-                          fontSize: '0.94rem',
-                          fontWeight: '700',
-                          letterSpacing: '0.02em',
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '8px',
-                          transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
-                          boxShadow: '0 4px 20px -2px rgba(239, 68, 68, 0.22), inset 0 1px 1px 0 rgba(255, 255, 255, 0.35)'
-                        }}
-                      >
-                        <XCircle size={17} style={{ strokeWidth: 2.3 }} />
-                        End Current Session
-                      </button>
-                    </div>
-                  ) : (
-                    <div style={{ textAlign: 'center', padding: '40px 10px', width: '100%' }}>
-                      <div style={{ width: '84px', height: '84px', borderRadius: '50%', background: 'rgba(251, 191, 36, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px', border: '1px solid rgba(251, 191, 36, 0.2)' }}>
-                        <QrCode size={42} color="#a855f7" />
-                      </div>
-                      <h4 style={{ color: 'var(--text-primary)', marginBottom: '8px', fontWeight: 700, fontSize: '1.15rem' }}>No Active Session</h4>
-                      <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginBottom: '0', lineHeight: 1.5, maxWidth: '360px', margin: '0 auto' }}>
-                        Click "Generate Live QR Code" or "Generate OTP" above to start a live attendance session for your class.
-                      </p>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {activeTab === 'attendance_logs' && (
-            <div style={styles.tabContent}>
-              <SemesterAttendanceMatrix
-                semNumber={facultyAssignedSemesters.length > 0 ? facultyAssignedSemesters[0] : "1"}
-                token={token}
-                isMobile={isMobile}
-                availableSemesters={facultyAssignedSemesters}
-                assignedSubjects={allFacultySubjects}
-                studentsList={studentsList}
-                liveLogs={liveLogs}
-                dateLogs={dateLogs}
-                qrSessionHistory={facultySessionsToday}
-              />
-            </div>
-          )}
-
-          {activeTab === 'reports' && (
-            <div className="glass-panel" style={{ ...styles.cardPadding, padding: isMobile ? '12px 8px' : '28px' }}>
-              <div className="mobile-stack-header" style={styles.flexSpaceBetween}>
-                <h2 style={styles.cardTitle}>Attendance Database Reports</h2>
-                <div style={styles.buttonStackRow}>
-                  <button onClick={handleExportPDF} className="btn btn-success" style={{ gap: '8px' }}>
-                    <Download size={14} />
-                    PDF
-                  </button>
-                  <button onClick={handleExportExcel} className="btn btn-success" style={{ gap: '8px' }}>
-                    <Download size={14} />
-                    Excel
-                  </button>
-                  <button onClick={handleExportCSV} className="btn btn-success" style={{ gap: '8px' }}>
-                    <Download size={14} />
-                    CSV
-                  </button>
-                </div>
+            {activeTab === 'attendance_logs' && (
+              <div style={styles.tabContent}>
+                <SemesterAttendanceMatrix
+                  semNumber={facultyAssignedSemesters.length > 0 ? facultyAssignedSemesters[0] : "1"}
+                  token={token}
+                  isMobile={isMobile}
+                  availableSemesters={facultyAssignedSemesters}
+                  assignedSubjects={allFacultySubjects}
+                  studentsList={studentsList}
+                  liveLogs={liveLogs}
+                  dateLogs={dateLogs}
+                  qrSessionHistory={facultySessionsToday}
+                />
               </div>
+            )}
 
-              {/* Filters */}
-              <div style={styles.filterBar}>
-                <div style={styles.filterGroup}>
-                  <label style={styles.filterLabel}>Report Type</label>
-                  <select
-                    value={reportType}
-                    onChange={(e) => setReportType(e.target.value)}
-                    style={styles.selectInput}
-                  >
-                    <option value="subject_wise" style={{ color: '#000' }}>Subject Wise Report</option>
-                    <option value="subject_date_wise" style={{ color: '#000' }}>Subject Attendance with Dates</option>
-                    <option value="semester_date_wise" style={{ color: '#000' }}>Semester Attendance with Dates</option>
-                  </select>
+            {activeTab === 'reports' && (
+              <div className="glass-panel" style={{ ...styles.cardPadding, padding: isMobile ? '12px 8px' : '28px' }}>
+                <div className="mobile-stack-header" style={styles.flexSpaceBetween}>
+                  <h2 style={styles.cardTitle}>Attendance Database Reports</h2>
+                  <div style={styles.buttonStackRow}>
+                    <button onClick={handleExportPDF} className="btn btn-success" style={{ gap: '8px' }}>
+                      <Download size={14} />
+                      PDF
+                    </button>
+                    <button onClick={handleExportExcel} className="btn btn-success" style={{ gap: '8px' }}>
+                      <Download size={14} />
+                      Excel
+                    </button>
+                    <button onClick={handleExportCSV} className="btn btn-success" style={{ gap: '8px' }}>
+                      <Download size={14} />
+                      CSV
+                    </button>
+                  </div>
                 </div>
 
-                {reportType === 'semester_date_wise' && (
+                {/* Filters */}
+                <div style={styles.filterBar}>
                   <div style={styles.filterGroup}>
-                    <label style={styles.filterLabel}>Select Semester</label>
+                    <label style={styles.filterLabel}>Report Type</label>
                     <select
-                      value={reportSemFilter}
-                      onChange={(e) => setReportSemFilter(e.target.value)}
+                      value={reportType}
+                      onChange={(e) => setReportType(e.target.value)}
                       style={styles.selectInput}
                     >
-                      <option value="1" style={{ color: '#000' }}>Semester 1</option>
-                      <option value="2" style={{ color: '#000' }}>Semester 2</option>
-                      <option value="3" style={{ color: '#000' }}>Semester 3</option>
-                      <option value="4" style={{ color: '#000' }}>Semester 4</option>
-                      <option value="5" style={{ color: '#000' }}>Semester 5</option>
-                      <option value="6" style={{ color: '#000' }}>Semester 6</option>
-                      <option value="7" style={{ color: '#000' }}>Semester 7</option>
-                      <option value="8" style={{ color: '#000' }}>Semester 8</option>
+                      <option value="subject_wise" style={{ color: '#000' }}>Subject Wise Report</option>
+                      <option value="subject_date_wise" style={{ color: '#000' }}>Subject Attendance with Dates</option>
+                      <option value="semester_date_wise" style={{ color: '#000' }}>Semester Attendance with Dates</option>
                     </select>
                   </div>
-                )}
 
-                {(reportType === 'subject_wise' || reportType === 'subject_date_wise') && (
-                  <div style={styles.filterGroup}>
-                    <label style={styles.filterLabel}>Select Subject</label>
-                    <select
-                      value={reportSubjectFilter}
-                      onChange={(e) => setReportSubjectFilter(e.target.value)}
-                      style={styles.selectInput}
-                    >
-                      <option value="ALL" style={{ color: '#000' }}>All Subjects</option>
-                      {uniqueSubjectList.map(sub => (
-                        <option key={sub.name} value={sub.name} style={{ color: '#000' }}>{sub.name} (Sem {sub.semester})</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                {(reportType === 'subject_date_wise' || reportType === 'semester_date_wise') && (
-                  <>
+                  {reportType === 'semester_date_wise' && (
                     <div style={styles.filterGroup}>
-                      <label style={styles.filterLabel}>Start Date</label>
-                      <input
-                        type="date"
-                        value={reportStartDate}
-                        onChange={(e) => setReportStartDate(e.target.value)}
-                        style={styles.selectInput}
-                      />
-                    </div>
-                    <div style={styles.filterGroup}>
-                      <label style={styles.filterLabel}>End Date</label>
-                      <input
-                        type="date"
-                        value={reportEndDate}
-                        onChange={(e) => setReportEndDate(e.target.value)}
-                        style={styles.selectInput}
-                      />
-                    </div>
-                    <div style={styles.filterGroup}>
-                      <label style={styles.filterLabel}>Division (Optional)</label>
+                      <label style={styles.filterLabel}>Select Semester</label>
                       <select
-                        value={reportDivFilter}
-                        onChange={(e) => setReportDivFilter(e.target.value)}
+                        value={reportSemFilter}
+                        onChange={(e) => setReportSemFilter(e.target.value)}
                         style={styles.selectInput}
                       >
-                        <option value="ALL" style={{ color: '#000' }}>All Divisions</option>
-                        <option value="A" style={{ color: '#000' }}>Div A</option>
-                        <option value="B" style={{ color: '#000' }}>Div B</option>
-                        <option value="C" style={{ color: '#000' }}>Div C</option>
+                        <option value="1" style={{ color: '#000' }}>Semester 1</option>
+                        <option value="2" style={{ color: '#000' }}>Semester 2</option>
+                        <option value="3" style={{ color: '#000' }}>Semester 3</option>
+                        <option value="4" style={{ color: '#000' }}>Semester 4</option>
+                        <option value="5" style={{ color: '#000' }}>Semester 5</option>
+                        <option value="6" style={{ color: '#000' }}>Semester 6</option>
+                        <option value="7" style={{ color: '#000' }}>Semester 7</option>
+                        <option value="8" style={{ color: '#000' }}>Semester 8</option>
                       </select>
                     </div>
-                  </>
-                )}
-              </div>
+                  )}
 
-              {/* Reports charts and analytics cards removed */}
-              {false && (() => {
-                // Helpers for division, semester, and normalization
-                const getSemNum = (val) => String(val || '').replace(/\D/g, '') || null;
-                const getDivCode = (val) => {
-                  if (!val || String(val).trim() === '' || String(val).toUpperCase() === 'ALL') return null;
-                  return String(val).replace(/Div(?:ision)?\s*/i, '').trim().toUpperCase();
-                };
-                const normStr = (val) => String(val || '').trim().toLowerCase();
+                  {(reportType === 'subject_wise' || reportType === 'subject_date_wise') && (
+                    <div style={styles.filterGroup}>
+                      <label style={styles.filterLabel}>Select Subject</label>
+                      <select
+                        value={reportSubjectFilter}
+                        onChange={(e) => setReportSubjectFilter(e.target.value)}
+                        style={styles.selectInput}
+                      >
+                        <option value="ALL" style={{ color: '#000' }}>All Subjects</option>
+                        {uniqueSubjectList.map(sub => (
+                          <option key={sub.name} value={sub.name} style={{ color: '#000' }}>{sub.name} (Sem {sub.semester})</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
 
-                // 0. Scope to Faculty's Assigned Semesters & Subjects
-                const targetFacultySemesters = (facultyAssignedSemesters && facultyAssignedSemesters.length > 0)
-                  ? facultyAssignedSemesters
-                  : (assignedSemesters && assignedSemesters.length > 0)
-                  ? assignedSemesters
-                  : ['1', '2', '3', '4', '5', '6', '7', '8'];
+                  {(reportType === 'subject_date_wise' || reportType === 'semester_date_wise') && (
+                    <>
+                      <div style={styles.filterGroup}>
+                        <label style={styles.filterLabel}>Start Date</label>
+                        <input
+                          type="date"
+                          value={reportStartDate}
+                          onChange={(e) => setReportStartDate(e.target.value)}
+                          style={styles.selectInput}
+                        />
+                      </div>
+                      <div style={styles.filterGroup}>
+                        <label style={styles.filterLabel}>End Date</label>
+                        <input
+                          type="date"
+                          value={reportEndDate}
+                          onChange={(e) => setReportEndDate(e.target.value)}
+                          style={styles.selectInput}
+                        />
+                      </div>
+                      <div style={styles.filterGroup}>
+                        <label style={styles.filterLabel}>Division (Optional)</label>
+                        <select
+                          value={reportDivFilter}
+                          onChange={(e) => setReportDivFilter(e.target.value)}
+                          style={styles.selectInput}
+                        >
+                          <option value="ALL" style={{ color: '#000' }}>All Divisions</option>
+                          <option value="A" style={{ color: '#000' }}>Div A</option>
+                          <option value="B" style={{ color: '#000' }}>Div B</option>
+                          <option value="C" style={{ color: '#000' }}>Div C</option>
+                        </select>
+                      </div>
+                    </>
+                  )}
+                </div>
 
-                const targetSemSet = new Set(targetFacultySemesters.map(s => String(s).replace(/\D/g, '')));
+                {/* Reports charts and analytics cards removed */}
+                {false && (() => {
+                  // Helpers for division, semester, and normalization
+                  const getSemNum = (val) => String(val || '').replace(/\D/g, '') || null;
+                  const getDivCode = (val) => {
+                    if (!val || String(val).trim() === '' || String(val).toUpperCase() === 'ALL') return null;
+                    return String(val).replace(/Div(?:ision)?\s*/i, '').trim().toUpperCase();
+                  };
+                  const normStr = (val) => String(val || '').trim().toLowerCase();
 
-                // Filter active students strictly for faculty's assigned semesters and dropdown filters
-                const facultyStudents = (studentsList || []).filter(st => {
-                  if (!st) return false;
-                  const stdSem = getSemNum(st.semester || st.sem);
-                  if (stdSem && !targetSemSet.has(stdSem)) return false;
+                  // 0. Scope to Faculty's Assigned Semesters & Subjects
+                  const targetFacultySemesters = (facultyAssignedSemesters && facultyAssignedSemesters.length > 0)
+                    ? facultyAssignedSemesters
+                    : (assignedSemesters && assignedSemesters.length > 0)
+                      ? assignedSemesters
+                      : ['1', '2', '3', '4', '5', '6', '7', '8'];
 
-                  if (reportSemFilter && reportSemFilter !== 'ALL') {
-                    if (stdSem !== getSemNum(reportSemFilter)) return false;
+                  const targetSemSet = new Set(targetFacultySemesters.map(s => String(s).replace(/\D/g, '')));
+
+                  // Filter active students strictly for faculty's assigned semesters and dropdown filters
+                  const facultyStudents = (studentsList || []).filter(st => {
+                    if (!st) return false;
+                    const stdSem = getSemNum(st.semester || st.sem);
+                    if (stdSem && !targetSemSet.has(stdSem)) return false;
+
+                    if (reportSemFilter && reportSemFilter !== 'ALL') {
+                      if (stdSem !== getSemNum(reportSemFilter)) return false;
+                    }
+                    if (reportDivFilter && reportDivFilter !== 'ALL') {
+                      const stdDiv = getDivCode(st.division || st.div);
+                      if (stdDiv !== getDivCode(reportDivFilter)) return false;
+                    }
+                    return true;
+                  });
+
+                  const totalFacultyStudents = facultyStudents.length;
+
+                  // Filter sessions conducted for faculty's assigned semesters and dropdown filters
+                  const allSessions = (facultySessionsToday || []).filter(sess => {
+                    if (!sess) return false;
+                    const sessSem = getSemNum(sess.semester);
+                    if (sessSem && !targetSemSet.has(sessSem)) return false;
+
+                    if (reportSemFilter && reportSemFilter !== 'ALL') {
+                      if (sessSem !== getSemNum(reportSemFilter)) return false;
+                    }
+                    if (reportDivFilter && reportDivFilter !== 'ALL') {
+                      const sessDiv = getDivCode(sess.division);
+                      if (sessDiv && sessDiv !== getDivCode(reportDivFilter)) return false;
+                    }
+                    if (reportSubjectFilter && reportSubjectFilter !== 'ALL') {
+                      const sessSub = normStr(sess.subject || sess.subject_name);
+                      if (sessSub && sessSub !== normStr(reportSubjectFilter)) return false;
+                    }
+                    return true;
+                  });
+
+                  // Filter logs for faculty's assigned semesters & dropdown filters
+                  const allLogs = [...(liveLogs || []), ...(dateLogs || []), ...(reportData || []), ...(manualTodayLogs || [])].filter(l => {
+                    if (!l) return false;
+                    if (l.semester) {
+                      const logSem = getSemNum(l.semester);
+                      if (logSem && !targetSemSet.has(logSem)) return false;
+                      if (reportSemFilter && reportSemFilter !== 'ALL' && logSem !== getSemNum(reportSemFilter)) return false;
+                    }
+                    if (reportDivFilter && reportDivFilter !== 'ALL' && l.division) {
+                      const logDiv = getDivCode(l.division);
+                      if (logDiv && logDiv !== getDivCode(reportDivFilter)) return false;
+                    }
+                    if (reportSubjectFilter && reportSubjectFilter !== 'ALL' && l.subject) {
+                      const logSub = normStr(l.subject);
+                      if (logSub && logSub !== normStr(reportSubjectFilter)) return false;
+                    }
+                    return true;
+                  });
+
+                  // Build session map per (Sem + Div)
+                  const semDivSessionKeysMap = {};
+                  const getSessKey = (item) => {
+                    if (!item) return null;
+                    if (item.qr_session_id) return `qr_${item.qr_session_id}`;
+                    if (item.otp_id) return `otp_${item.otp_id}`;
+                    if (item.session_id) return `sess_${item.session_id}`;
+                    const d = item.date || item.created_at || '';
+                    const sub = normStr(item.subject || item.subject_name);
+                    const t = item.time || item.id || '';
+                    return `${d}_${sub}_${t}`;
+                  };
+
+                  allSessions.forEach(sess => {
+                    const sSem = getSemNum(sess.semester) || '1';
+                    const sDiv = getDivCode(sess.division) || 'ALL';
+                    const sKey = getSessKey(sess);
+                    const comboKey = `${sSem}_${sDiv}`;
+                    if (!semDivSessionKeysMap[comboKey]) semDivSessionKeysMap[comboKey] = new Set();
+                    semDivSessionKeysMap[comboKey].add(sKey);
+                  });
+
+                  // Map student attendance
+                  const studentAttendedMap = {};
+                  allLogs.forEach(l => {
+                    const status = String(l.status || '').toLowerCase();
+                    if (status === 'success' || status === 'present') {
+                      const sId = normStr(l.student_id || l.enrollment_no || l.id);
+                      if (sId) {
+                        if (!studentAttendedMap[sId]) studentAttendedMap[sId] = new Set();
+                        studentAttendedMap[sId].add(getSessKey(l));
+                      }
+                    }
+                  });
+
+                  // 1. Percentage Attendance Brackets (Chart 1 - Donut)
+                  let b90to100 = 0;
+                  let b70to90 = 0;
+                  let b50to70 = 0;
+                  let bBelow50 = 0;
+                  let presentLogs = 0;
+                  let totalExpectedAttendance = 0;
+
+                  facultyStudents.forEach(st => {
+                    const stSem = getSemNum(st.semester || st.sem || '1');
+                    const stDiv = getDivCode(st.division || st.div || 'A');
+
+                    const divSpecificKeys = semDivSessionKeysMap[`${stSem}_${stDiv}`];
+                    const semAllKeys = semDivSessionKeysMap[`${stSem}_ALL`];
+
+                    const combinedKeys = new Set();
+                    if (divSpecificKeys) divSpecificKeys.forEach(k => combinedKeys.add(k));
+                    if (semAllKeys) semAllKeys.forEach(k => combinedKeys.add(k));
+
+                    const totalConducted = combinedKeys.size;
+                    const stId = normStr(st.id || st.enrollment_no || st._id);
+                    const attendedSet = studentAttendedMap[stId];
+                    const attendedCount = attendedSet ? attendedSet.size : 0;
+
+                    if (totalConducted > 0) {
+                      totalExpectedAttendance += totalConducted;
+                      presentLogs += Math.min(totalConducted, attendedCount);
+                      const pct = Math.min(100, Math.round((attendedCount / totalConducted) * 100));
+                      if (pct >= 90) b90to100++;
+                      else if (pct >= 70) b70to90++;
+                      else if (pct >= 50) b50to70++;
+                      else bBelow50++;
+                    } else if (attendedCount > 0) {
+                      totalExpectedAttendance += attendedCount;
+                      presentLogs += attendedCount;
+                      b90to100++;
+                    }
+                  });
+
+                  const bracketTotal = b90to100 + b70to90 + b50to70 + bBelow50;
+
+                  // 2. Weekly Attendance Trend (Chart 2 - Dynamic Bar Chart)
+                  const daysArr = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+                  const dayPresentLogsMap = { Mon: new Set(), Tue: new Set(), Wed: new Set(), Thu: new Set(), Fri: new Set(), Sat: new Set() };
+
+                  allLogs.forEach(l => {
+                    if (!l) return;
+                    const st = String(l.status || '').toLowerCase();
+                    if (st !== 'success' && st !== 'present') return;
+                    const dVal = l.date || l.created_at;
+                    if (!dVal) return;
+                    const dObj = new Date(dVal);
+                    if (isNaN(dObj.getTime())) return;
+                    const dayStr = dObj.toLocaleDateString('en-US', { weekday: 'short' });
+                    if (dayPresentLogsMap[dayStr]) {
+                      const stdId = String(l.student_id || l.enrollment_no || l.id || '').toLowerCase();
+                      if (stdId) dayPresentLogsMap[dayStr].add(stdId);
+                    }
+                  });
+
+                  const weeklyData = daysArr.map(day => {
+                    const uniquePresentOnDay = dayPresentLogsMap[day].size;
+                    const pct = totalFacultyStudents > 0
+                      ? Math.min(100, Math.round((uniquePresentOnDay / totalFacultyStudents) * 100))
+                      : 0;
+                    return { day, pct };
+                  });
+
+                  // 3. Attendance Overview (Chart 3 - Donut)
+                  const absentLogs = Math.max(0, totalExpectedAttendance - presentLogs);
+                  const totalOverviewLogs = presentLogs + absentLogs;
+                  const presentPct = totalOverviewLogs > 0 ? ((presentLogs / totalOverviewLogs) * 100).toFixed(2) : '0.00';
+                  const absentPct = totalOverviewLogs > 0 ? ((absentLogs / totalOverviewLogs) * 100).toFixed(2) : '0.00';
+
+                  // 4. Class-wise Attendance (Chart 4 - Dynamic Table for Assigned Semesters)
+                  const classData = targetFacultySemesters.map(semNum => {
+                    const semStr = String(semNum).replace(/\D/g, '');
+                    const semStudents = (studentsList || []).filter(s => String(s.semester || '').replace(/\D/g, '') === semStr);
+                    const count = semStudents.length;
+
+                    const semSessions = allSessions.filter(sess => String(sess.semester || '').replace(/\D/g, '') === semStr);
+                    const semLogs = allLogs.filter(l => String(l.semester || '').replace(/\D/g, '') === semStr);
+                    let semPresent = 0;
+                    semLogs.forEach(l => {
+                      const status = String(l.status || '').toLowerCase();
+                      if (status === 'success' || status === 'present') semPresent++;
+                    });
+
+                    const semExpected = semSessions.length * count;
+                    let semRate = '0.00';
+                    if (semExpected > 0) {
+                      semRate = Math.min(100, (semPresent / semExpected) * 100).toFixed(2);
+                    } else if (semLogs.length > 0) {
+                      semRate = Math.min(100, (semPresent / semLogs.length) * 100).toFixed(2);
+                    }
+
+                    return { name: `Semester ${semStr}`, count, rate: parseFloat(semRate) };
+                  });
+
+                  if (classData.length === 0) {
+                    classData.push({ name: 'Semester 1', count: 0, rate: 0 });
                   }
-                  if (reportDivFilter && reportDivFilter !== 'ALL') {
-                    const stdDiv = getDivCode(st.division || st.div);
-                    if (stdDiv !== getDivCode(reportDivFilter)) return false;
-                  }
-                  return true;
-                });
 
-                const totalFacultyStudents = facultyStudents.length;
+                  // Donut SVG helper
+                  const C = 2 * Math.PI * 52;
+                  const createSegments = (items, total) => {
+                    let offset = 0;
+                    return items.map(item => {
+                      const frac = total > 0 ? (item.value / total) : 0;
+                      const strokeDasharray = `${frac * C} ${C}`;
+                      const strokeDashoffset = -offset;
+                      offset += frac * C;
+                      return { ...item, strokeDasharray, strokeDashoffset };
+                    });
+                  };
 
-                // Filter sessions conducted for faculty's assigned semesters and dropdown filters
-                const allSessions = (facultySessionsToday || []).filter(sess => {
-                  if (!sess) return false;
-                  const sessSem = getSemNum(sess.semester);
-                  if (sessSem && !targetSemSet.has(sessSem)) return false;
+                  const donut1Segments = createSegments([
+                    { value: b90to100, color: '#3b82f6' },
+                    { value: b70to90, color: '#22c55e' },
+                    { value: b50to70, color: '#f59e0b' },
+                    { value: bBelow50, color: '#ef4444' }
+                  ], bracketTotal);
 
-                  if (reportSemFilter && reportSemFilter !== 'ALL') {
-                    if (sessSem !== getSemNum(reportSemFilter)) return false;
-                  }
-                  if (reportDivFilter && reportDivFilter !== 'ALL') {
-                    const sessDiv = getDivCode(sess.division);
-                    if (sessDiv && sessDiv !== getDivCode(reportDivFilter)) return false;
-                  }
-                  if (reportSubjectFilter && reportSubjectFilter !== 'ALL') {
-                    const sessSub = normStr(sess.subject || sess.subject_name);
-                    if (sessSub && sessSub !== normStr(reportSubjectFilter)) return false;
-                  }
-                  return true;
-                });
+                  const donut3Segments = createSegments([
+                    { value: presentLogs, color: '#2563eb' },
+                    { value: absentLogs, color: '#ef4444' }
+                  ], totalOverviewLogs);
 
-                // Filter logs for faculty's assigned semesters & dropdown filters
-                const allLogs = [...(liveLogs || []), ...(dateLogs || []), ...(reportData || []), ...(manualTodayLogs || [])].filter(l => {
-                  if (!l) return false;
-                  if (l.semester) {
-                    const logSem = getSemNum(l.semester);
-                    if (logSem && !targetSemSet.has(logSem)) return false;
-                    if (reportSemFilter && reportSemFilter !== 'ALL' && logSem !== getSemNum(reportSemFilter)) return false;
-                  }
-                  if (reportDivFilter && reportDivFilter !== 'ALL' && l.division) {
-                    const logDiv = getDivCode(l.division);
-                    if (logDiv && logDiv !== getDivCode(reportDivFilter)) return false;
-                  }
-                  if (reportSubjectFilter && reportSubjectFilter !== 'ALL' && l.subject) {
-                    const logSub = normStr(l.subject);
-                    if (logSub && logSub !== normStr(reportSubjectFilter)) return false;
-                  }
-                  return true;
-                });
+                  // 5. Dynamic Summary Cards Metrics (Daily Summary, Monthly Report, Attendance Analytics)
+                  const todayStr = new Date().toISOString().split('T')[0];
 
-                // Build session map per (Sem + Div)
-                const semDivSessionKeysMap = {};
-                const getSessKey = (item) => {
-                  if (!item) return null;
-                  if (item.qr_session_id) return `qr_${item.qr_session_id}`;
-                  if (item.otp_id) return `otp_${item.otp_id}`;
-                  if (item.session_id) return `sess_${item.session_id}`;
-                  const d = item.date || item.created_at || '';
-                  const sub = normStr(item.subject || item.subject_name);
-                  const t = item.time || item.id || '';
-                  return `${d}_${sub}_${t}`;
-                };
+                  // A. Daily Summary (Today)
+                  const todaySessions = allSessions.filter(sess => {
+                    if (!sess) return false;
+                    const dVal = sess.date || sess.created_at;
+                    if (!dVal) return false;
+                    return dVal.split('T')[0] === todayStr;
+                  });
 
-                allSessions.forEach(sess => {
-                  const sSem = getSemNum(sess.semester) || '1';
-                  const sDiv = getDivCode(sess.division) || 'ALL';
-                  const sKey = getSessKey(sess);
-                  const comboKey = `${sSem}_${sDiv}`;
-                  if (!semDivSessionKeysMap[comboKey]) semDivSessionKeysMap[comboKey] = new Set();
-                  semDivSessionKeysMap[comboKey].add(sKey);
-                });
+                  const todayPresentSet = new Set();
+                  allLogs.forEach(l => {
+                    if (!l) return;
+                    const st = String(l.status || '').toLowerCase();
+                    if (st !== 'success' && st !== 'present') return;
+                    const dVal = l.date || l.created_at;
+                    if (!dVal) return;
+                    if (dVal.split('T')[0] === todayStr) {
+                      const stdId = String(l.student_id || l.enrollment_no || l.id || '').toLowerCase();
+                      const sId = l.qr_session_id || l.otp_id || l.session_id || l.time || 'gen';
+                      todayPresentSet.add(`${stdId}_${sId}`);
+                    }
+                  });
+                  const todayPresentCount = todayPresentSet.size;
 
-                // Map student attendance
-                const studentAttendedMap = {};
-                allLogs.forEach(l => {
-                  const status = String(l.status || '').toLowerCase();
-                  if (status === 'success' || status === 'present') {
-                    const sId = normStr(l.student_id || l.enrollment_no || l.id);
-                    if (sId) {
-                      if (!studentAttendedMap[sId]) studentAttendedMap[sId] = new Set();
-                      studentAttendedMap[sId].add(getSessKey(l));
+                  let todayExpectedCount = 0;
+                  if (todaySessions.length > 0) {
+                    todaySessions.forEach(sess => {
+                      const sSem = getSemNum(sess.semester);
+                      const sDiv = getDivCode(sess.division);
+
+                      const matchingStudents = facultyStudents.filter(std => {
+                        const stdSem = getSemNum(std.semester || std.sem);
+                        const stdDiv = getDivCode(std.division || std.div);
+
+                        if (sSem && stdSem && stdSem !== sSem) return false;
+                        if (sDiv && stdDiv && stdDiv !== sDiv) return false;
+                        return true;
+                      });
+
+                      todayExpectedCount += matchingStudents.length > 0 ? matchingStudents.length : totalFacultyStudents;
+                    });
+                  } else {
+                    if (todayPresentCount > 0) {
+                      todayExpectedCount = Math.max(todayPresentCount, totalFacultyStudents);
                     }
                   }
-                });
+                  const todayAbsentCount = Math.max(0, todayExpectedCount - todayPresentCount);
+                  const todayRate = todayExpectedCount > 0 ? ((todayPresentCount / todayExpectedCount) * 100).toFixed(2) : '0.00';
 
-                // 1. Percentage Attendance Brackets (Chart 1 - Donut)
-                let b90to100 = 0;
-                let b70to90 = 0;
-                let b50to70 = 0;
-                let bBelow50 = 0;
-                let presentLogs = 0;
-                let totalExpectedAttendance = 0;
-
-                facultyStudents.forEach(st => {
-                  const stSem = getSemNum(st.semester || st.sem || '1');
-                  const stDiv = getDivCode(st.division || st.div || 'A');
-
-                  const divSpecificKeys = semDivSessionKeysMap[`${stSem}_${stDiv}`];
-                  const semAllKeys = semDivSessionKeysMap[`${stSem}_ALL`];
-
-                  const combinedKeys = new Set();
-                  if (divSpecificKeys) divSpecificKeys.forEach(k => combinedKeys.add(k));
-                  if (semAllKeys) semAllKeys.forEach(k => combinedKeys.add(k));
-
-                  const totalConducted = combinedKeys.size;
-                  const stId = normStr(st.id || st.enrollment_no || st._id);
-                  const attendedSet = studentAttendedMap[stId];
-                  const attendedCount = attendedSet ? attendedSet.size : 0;
-
-                  if (totalConducted > 0) {
-                    totalExpectedAttendance += totalConducted;
-                    presentLogs += Math.min(totalConducted, attendedCount);
-                    const pct = Math.min(100, Math.round((attendedCount / totalConducted) * 100));
-                    if (pct >= 90) b90to100++;
-                    else if (pct >= 70) b70to90++;
-                    else if (pct >= 50) b50to70++;
-                    else bBelow50++;
-                  } else if (attendedCount > 0) {
-                    totalExpectedAttendance += attendedCount;
-                    presentLogs += attendedCount;
-                    b90to100++;
+                  // B. Monthly Summary
+                  let targetMonthStr = '';
+                  if ((reportType === 'subject_date_wise' || reportType === 'semester_date_wise') && reportStartDate) {
+                    targetMonthStr = reportStartDate.substring(0, 7);
                   }
-                });
-
-                const bracketTotal = b90to100 + b70to90 + b50to70 + bBelow50;
-
-                // 2. Weekly Attendance Trend (Chart 2 - Dynamic Bar Chart)
-                const daysArr = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-                const dayPresentLogsMap = { Mon: new Set(), Tue: new Set(), Wed: new Set(), Thu: new Set(), Fri: new Set(), Sat: new Set() };
-
-                allLogs.forEach(l => {
-                  if (!l) return;
-                  const st = String(l.status || '').toLowerCase();
-                  if (st !== 'success' && st !== 'present') return;
-                  const dVal = l.date || l.created_at;
-                  if (!dVal) return;
-                  const dObj = new Date(dVal);
-                  if (isNaN(dObj.getTime())) return;
-                  const dayStr = dObj.toLocaleDateString('en-US', { weekday: 'short' });
-                  if (dayPresentLogsMap[dayStr]) {
-                    const stdId = String(l.student_id || l.enrollment_no || l.id || '').toLowerCase();
-                    if (stdId) dayPresentLogsMap[dayStr].add(stdId);
+                  if (!targetMonthStr || !targetMonthStr.includes('-')) {
+                    const d = new Date();
+                    targetMonthStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
                   }
-                });
 
-                const weeklyData = daysArr.map(day => {
-                  const uniquePresentOnDay = dayPresentLogsMap[day].size;
-                  const pct = totalFacultyStudents > 0
-                    ? Math.min(100, Math.round((uniquePresentOnDay / totalFacultyStudents) * 100))
-                    : 0;
-                  return { day, pct };
-                });
+                  const [targetYr, targetMo] = targetMonthStr.split('-').map(Number);
+                  const targetMonthDateObj = new Date(targetYr, targetMo - 1, 1);
+                  const nowMonthName = isNaN(targetMonthDateObj.getTime())
+                    ? new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+                    : targetMonthDateObj.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
-                // 3. Attendance Overview (Chart 3 - Donut)
-                const absentLogs = Math.max(0, totalExpectedAttendance - presentLogs);
-                const totalOverviewLogs = presentLogs + absentLogs;
-                const presentPct = totalOverviewLogs > 0 ? ((presentLogs / totalOverviewLogs) * 100).toFixed(2) : '0.00';
-                const absentPct = totalOverviewLogs > 0 ? ((absentLogs / totalOverviewLogs) * 100).toFixed(2) : '0.00';
-
-                // 4. Class-wise Attendance (Chart 4 - Dynamic Table for Assigned Semesters)
-                const classData = targetFacultySemesters.map(semNum => {
-                  const semStr = String(semNum).replace(/\D/g, '');
-                  const semStudents = (studentsList || []).filter(s => String(s.semester || '').replace(/\D/g, '') === semStr);
-                  const count = semStudents.length;
-
-                  const semSessions = allSessions.filter(sess => String(sess.semester || '').replace(/\D/g, '') === semStr);
-                  const semLogs = allLogs.filter(l => String(l.semester || '').replace(/\D/g, '') === semStr);
-                  let semPresent = 0;
-                  semLogs.forEach(l => {
-                    const status = String(l.status || '').toLowerCase();
-                    if (status === 'success' || status === 'present') semPresent++;
+                  const monthlySessions = allSessions.filter(sess => {
+                    if (!sess) return false;
+                    const dVal = sess.date || sess.created_at;
+                    if (!dVal) return false;
+                    return dVal.startsWith(targetMonthStr);
                   });
 
-                  const semExpected = semSessions.length * count;
-                  let semRate = '0.00';
-                  if (semExpected > 0) {
-                    semRate = Math.min(100, (semPresent / semExpected) * 100).toFixed(2);
-                  } else if (semLogs.length > 0) {
-                    semRate = Math.min(100, (semPresent / semLogs.length) * 100).toFixed(2);
-                  }
-
-                  return { name: `Semester ${semStr}`, count, rate: parseFloat(semRate) };
-                });
-
-                if (classData.length === 0) {
-                  classData.push({ name: 'Semester 1', count: 0, rate: 0 });
-                }
-
-                // Donut SVG helper
-                const C = 2 * Math.PI * 52;
-                const createSegments = (items, total) => {
-                  let offset = 0;
-                  return items.map(item => {
-                    const frac = total > 0 ? (item.value / total) : 0;
-                    const strokeDasharray = `${frac * C} ${C}`;
-                    const strokeDashoffset = -offset;
-                    offset += frac * C;
-                    return { ...item, strokeDasharray, strokeDashoffset };
+                  const monthlyPresentSet = new Set();
+                  allLogs.forEach(l => {
+                    if (!l) return;
+                    const st = String(l.status || '').toLowerCase();
+                    if (st !== 'success' && st !== 'present') return;
+                    const dVal = l.date || l.created_at;
+                    if (!dVal) return;
+                    if (dVal.startsWith(targetMonthStr)) {
+                      const stdId = String(l.student_id || l.enrollment_no || l.id || '').toLowerCase();
+                      const sId = l.qr_session_id || l.otp_id || l.session_id || l.time || 'gen';
+                      monthlyPresentSet.add(`${stdId}_${sId}`);
+                    }
                   });
-                };
+                  const monthlyPresentCount = monthlyPresentSet.size;
 
-                const donut1Segments = createSegments([
-                  { value: b90to100, color: '#3b82f6' },
-                  { value: b70to90, color: '#22c55e' },
-                  { value: b50to70, color: '#f59e0b' },
-                  { value: bBelow50, color: '#ef4444' }
-                ], bracketTotal);
+                  let monthlyExpectedCount = 0;
+                  if (monthlySessions.length > 0) {
+                    monthlySessions.forEach(sess => {
+                      const sSem = getSemNum(sess.semester);
+                      const sDiv = getDivCode(sess.division);
 
-                const donut3Segments = createSegments([
-                  { value: presentLogs, color: '#2563eb' },
-                  { value: absentLogs, color: '#ef4444' }
-                ], totalOverviewLogs);
+                      const matchingStudents = facultyStudents.filter(std => {
+                        const stdSem = getSemNum(std.semester || std.sem);
+                        const stdDiv = getDivCode(std.division || std.div);
 
-                // 5. Dynamic Summary Cards Metrics (Daily Summary, Monthly Report, Attendance Analytics)
-                const todayStr = new Date().toISOString().split('T')[0];
+                        if (sSem && stdSem && stdSem !== sSem) return false;
+                        if (sDiv && stdDiv && stdDiv !== sDiv) return false;
+                        return true;
+                      });
 
-                // A. Daily Summary (Today)
-                const todaySessions = allSessions.filter(sess => {
-                  if (!sess) return false;
-                  const dVal = sess.date || sess.created_at;
-                  if (!dVal) return false;
-                  return dVal.split('T')[0] === todayStr;
-                });
-
-                const todayPresentSet = new Set();
-                allLogs.forEach(l => {
-                  if (!l) return;
-                  const st = String(l.status || '').toLowerCase();
-                  if (st !== 'success' && st !== 'present') return;
-                  const dVal = l.date || l.created_at;
-                  if (!dVal) return;
-                  if (dVal.split('T')[0] === todayStr) {
-                    const stdId = String(l.student_id || l.enrollment_no || l.id || '').toLowerCase();
-                    const sId = l.qr_session_id || l.otp_id || l.session_id || l.time || 'gen';
-                    todayPresentSet.add(`${stdId}_${sId}`);
-                  }
-                });
-                const todayPresentCount = todayPresentSet.size;
-
-                let todayExpectedCount = 0;
-                if (todaySessions.length > 0) {
-                  todaySessions.forEach(sess => {
-                    const sSem = getSemNum(sess.semester);
-                    const sDiv = getDivCode(sess.division);
-
-                    const matchingStudents = facultyStudents.filter(std => {
-                      const stdSem = getSemNum(std.semester || std.sem);
-                      const stdDiv = getDivCode(std.division || std.div);
-
-                      if (sSem && stdSem && stdSem !== sSem) return false;
-                      if (sDiv && stdDiv && stdDiv !== sDiv) return false;
-                      return true;
+                      monthlyExpectedCount += matchingStudents.length > 0 ? matchingStudents.length : totalFacultyStudents;
                     });
-
-                    todayExpectedCount += matchingStudents.length > 0 ? matchingStudents.length : totalFacultyStudents;
-                  });
-                } else {
-                  if (todayPresentCount > 0) {
-                    todayExpectedCount = Math.max(todayPresentCount, totalFacultyStudents);
+                  } else {
+                    if (monthlyPresentCount > 0) {
+                      monthlyExpectedCount = Math.max(monthlyPresentCount, totalFacultyStudents);
+                    }
                   }
-                }
-                const todayAbsentCount = Math.max(0, todayExpectedCount - todayPresentCount);
-                const todayRate = todayExpectedCount > 0 ? ((todayPresentCount / todayExpectedCount) * 100).toFixed(2) : '0.00';
+                  const monthlyAbsentCount = Math.max(0, monthlyExpectedCount - monthlyPresentCount);
+                  const monthlyAvgRate = monthlyExpectedCount > 0 ? ((monthlyPresentCount / monthlyExpectedCount) * 100).toFixed(2) : '0.00';
 
-                // B. Monthly Summary
-                let targetMonthStr = '';
-                if ((reportType === 'subject_date_wise' || reportType === 'semester_date_wise') && reportStartDate) {
-                  targetMonthStr = reportStartDate.substring(0, 7);
-                }
-                if (!targetMonthStr || !targetMonthStr.includes('-')) {
-                  const d = new Date();
-                  targetMonthStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-                }
+                  // C. Attendance Analytics (Best & Lowest Day)
+                  const fullDayNames = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday' };
+                  let bestDay = 'N/A';
+                  let lowestDay = 'N/A';
 
-                const [targetYr, targetMo] = targetMonthStr.split('-').map(Number);
-                const targetMonthDateObj = new Date(targetYr, targetMo - 1, 1);
-                const nowMonthName = isNaN(targetMonthDateObj.getTime())
-                  ? new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
-                  : targetMonthDateObj.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+                  if (weeklyData && weeklyData.length > 0) {
+                    const activeDays = weeklyData.filter(d => d.pct > 0);
+                    if (activeDays.length > 0) {
+                      const sortedBest = [...activeDays].sort((a, b) => b.pct - a.pct);
+                      bestDay = `${fullDayNames[sortedBest[0].day] || sortedBest[0].day} (${sortedBest[0].pct}%)`;
 
-                const monthlySessions = allSessions.filter(sess => {
-                  if (!sess) return false;
-                  const dVal = sess.date || sess.created_at;
-                  if (!dVal) return false;
-                  return dVal.startsWith(targetMonthStr);
-                });
-
-                const monthlyPresentSet = new Set();
-                allLogs.forEach(l => {
-                  if (!l) return;
-                  const st = String(l.status || '').toLowerCase();
-                  if (st !== 'success' && st !== 'present') return;
-                  const dVal = l.date || l.created_at;
-                  if (!dVal) return;
-                  if (dVal.startsWith(targetMonthStr)) {
-                    const stdId = String(l.student_id || l.enrollment_no || l.id || '').toLowerCase();
-                    const sId = l.qr_session_id || l.otp_id || l.session_id || l.time || 'gen';
-                    monthlyPresentSet.add(`${stdId}_${sId}`);
+                      const sortedLowest = [...activeDays].sort((a, b) => a.pct - b.pct);
+                      lowestDay = `${fullDayNames[sortedLowest[0].day] || sortedLowest[0].day} (${sortedLowest[0].pct}%)`;
+                    }
                   }
-                });
-                const monthlyPresentCount = monthlyPresentSet.size;
 
-                let monthlyExpectedCount = 0;
-                if (monthlySessions.length > 0) {
-                  monthlySessions.forEach(sess => {
-                    const sSem = getSemNum(sess.semester);
-                    const sDiv = getDivCode(sess.division);
-
-                    const matchingStudents = facultyStudents.filter(std => {
-                      const stdSem = getSemNum(std.semester || std.sem);
-                      const stdDiv = getDivCode(std.division || std.div);
-
-                      if (sSem && stdSem && stdSem !== sSem) return false;
-                      if (sDiv && stdDiv && stdDiv !== sDiv) return false;
-                      return true;
-                    });
-
-                    monthlyExpectedCount += matchingStudents.length > 0 ? matchingStudents.length : totalFacultyStudents;
-                  });
-                } else {
-                  if (monthlyPresentCount > 0) {
-                    monthlyExpectedCount = Math.max(monthlyPresentCount, totalFacultyStudents);
-                  }
-                }
-                const monthlyAbsentCount = Math.max(0, monthlyExpectedCount - monthlyPresentCount);
-                const monthlyAvgRate = monthlyExpectedCount > 0 ? ((monthlyPresentCount / monthlyExpectedCount) * 100).toFixed(2) : '0.00';
-
-                // C. Attendance Analytics (Best & Lowest Day)
-                const fullDayNames = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday' };
-                let bestDay = 'N/A';
-                let lowestDay = 'N/A';
-
-                if (weeklyData && weeklyData.length > 0) {
-                  const activeDays = weeklyData.filter(d => d.pct > 0);
-                  if (activeDays.length > 0) {
-                    const sortedBest = [...activeDays].sort((a, b) => b.pct - a.pct);
-                    bestDay = `${fullDayNames[sortedBest[0].day] || sortedBest[0].day} (${sortedBest[0].pct}%)`;
-
-                    const sortedLowest = [...activeDays].sort((a, b) => a.pct - b.pct);
-                    lowestDay = `${fullDayNames[sortedLowest[0].day] || sortedLowest[0].day} (${sortedLowest[0].pct}%)`;
-                  }
-                }
-
-                return (
-                  <>
-                    <div className="admin-reports-charts-container" style={{
-                      marginBottom: '24px',
-                      width: '100%'
-                    }}>
-                    {/* ROW 1 - CHART 1: Attendance Brackets Donut */}
-                    <div style={{
-                      background: '#ffffff',
-                      border: '1.5px solid #e2e8f0',
-                      borderRadius: '16px',
-                      padding: '24px',
-                      boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      justify: 'space-between'
-                    }}>
-                      <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
-                        Percentage Attendance
-                      </h4>
-                      <div style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justify: 'space-between',
-                        gap: '20px',
-                        flexWrap: 'wrap',
+                  return (
+                    <>
+                      <div className="admin-reports-charts-container" style={{
+                        marginBottom: '24px',
                         width: '100%'
                       }}>
-                      <div style={{ position: 'relative', width: '150px', height: '150px', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto' }}>
-                        <svg viewBox="0 0 140 140" style={{ width: '140px', height: '140px', transform: 'rotate(-90deg)' }}>
-                          <circle cx="70" cy="70" r="52" fill="none" stroke="#e2e8f0" strokeWidth="18" />
-                          {donut1Segments.map((seg, i) => (
-                            <circle
-                              key={i}
-                              cx="70"
-                              cy="70"
-                              r="52"
-                              fill="none"
-                              stroke={seg.color}
-                              strokeWidth="18"
-                              strokeDasharray={seg.strokeDasharray}
-                              strokeDashoffset={seg.strokeDashoffset}
-                              style={{ transition: 'stroke-dasharray 0.5s ease' }}
-                            />
-                          ))}
-                        </svg>
-                        <div style={{ position: 'absolute', textAlign: 'center', pointerEvents: 'none' }}>
-                          <div style={{ fontSize: '1.6rem', fontWeight: '800', color: '#0f172a', lineHeight: 1 }}>
-                            {bracketTotal}
-                          </div>
-                          <div style={{ fontSize: '0.72rem', fontWeight: '600', color: '#64748b', marginTop: '2px' }}>
-                            Total students
+                        {/* ROW 1 - CHART 1: Attendance Brackets Donut */}
+                        <div style={{
+                          background: '#ffffff',
+                          border: '1.5px solid #e2e8f0',
+                          borderRadius: '16px',
+                          padding: '24px',
+                          boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justify: 'space-between'
+                        }}>
+                          <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
+                            Percentage Attendance
+                          </h4>
+                          <div style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justify: 'space-between',
+                            gap: '20px',
+                            flexWrap: 'wrap',
+                            width: '100%'
+                          }}>
+                            <div style={{ position: 'relative', width: '150px', height: '150px', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto' }}>
+                              <svg viewBox="0 0 140 140" style={{ width: '140px', height: '140px', transform: 'rotate(-90deg)' }}>
+                                <circle cx="70" cy="70" r="52" fill="none" stroke="#e2e8f0" strokeWidth="18" />
+                                {donut1Segments.map((seg, i) => (
+                                  <circle
+                                    key={i}
+                                    cx="70"
+                                    cy="70"
+                                    r="52"
+                                    fill="none"
+                                    stroke={seg.color}
+                                    strokeWidth="18"
+                                    strokeDasharray={seg.strokeDasharray}
+                                    strokeDashoffset={seg.strokeDashoffset}
+                                    style={{ transition: 'stroke-dasharray 0.5s ease' }}
+                                  />
+                                ))}
+                              </svg>
+                              <div style={{ position: 'absolute', textAlign: 'center', pointerEvents: 'none' }}>
+                                <div style={{ fontSize: '1.6rem', fontWeight: '800', color: '#0f172a', lineHeight: 1 }}>
+                                  {bracketTotal}
+                                </div>
+                                <div style={{ fontSize: '0.72rem', fontWeight: '600', color: '#64748b', marginTop: '2px' }}>
+                                  Total students
+                                </div>
+                              </div>
+                            </div>
+
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', flex: 1, minWidth: '170px' }}>
+                              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                                <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: '#3b82f6', marginTop: '5px', flexShrink: 0 }} />
+                                <div>
+                                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>90% - 100% Attendance</div>
+                                  <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a' }}>{b90to100} Students</div>
+                                </div>
+                              </div>
+
+                              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                                <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: '#22c55e', marginTop: '5px', flexShrink: 0 }} />
+                                <div>
+                                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>70% - 90% Attendance</div>
+                                  <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a' }}>{b70to90} Students</div>
+                                </div>
+                              </div>
+
+                              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                                <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: '#f59e0b', marginTop: '5px', flexShrink: 0 }} />
+                                <div>
+                                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>50% - 70% Attendance</div>
+                                  <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a' }}>{b50to70} Students</div>
+                                </div>
+                              </div>
+
+                              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                                <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: '#ef4444', marginTop: '5px', flexShrink: 0 }} />
+                                <div>
+                                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>Below 50% Attendance</div>
+                                  <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a' }}>{bBelow50} Students</div>
+                                </div>
+                              </div>
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', flex: 1, minWidth: '170px' }}>
-                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-                          <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: '#3b82f6', marginTop: '5px', flexShrink: 0 }} />
-                          <div>
-                            <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>90% - 100% Attendance</div>
-                            <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a' }}>{b90to100} Students</div>
-                          </div>
-                        </div>
+                        {/* ROW 1 - CHART 2: Weekly Attendance Trend Bar Chart */}
+                        <div style={{
+                          background: '#ffffff',
+                          border: '1.5px solid #e2e8f0',
+                          borderRadius: '16px',
+                          padding: '24px',
+                          boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justify: 'space-between'
+                        }}>
+                          <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
+                            Weekly Attendance Trend
+                          </h4>
 
-                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-                          <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: '#22c55e', marginTop: '5px', flexShrink: 0 }} />
-                          <div>
-                            <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>70% - 90% Attendance</div>
-                            <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a' }}>{b70to90} Students</div>
-                          </div>
-                        </div>
-
-                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-                          <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: '#f59e0b', marginTop: '5px', flexShrink: 0 }} />
-                          <div>
-                            <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>50% - 70% Attendance</div>
-                            <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a' }}>{b50to70} Students</div>
-                          </div>
-                        </div>
-
-                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-                          <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: '#ef4444', marginTop: '5px', flexShrink: 0 }} />
-                          <div>
-                            <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>Below 50% Attendance</div>
-                            <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a' }}>{bBelow50} Students</div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                    {/* ROW 1 - CHART 2: Weekly Attendance Trend Bar Chart */}
-                    <div style={{
-                      background: '#ffffff',
-                      border: '1.5px solid #e2e8f0',
-                      borderRadius: '16px',
-                      padding: '24px',
-                      boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      justify: 'space-between'
-                    }}>
-                      <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
-                        Weekly Attendance Trend
-                      </h4>
-
-                      <div style={{ position: 'relative', height: '170px', display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', paddingLeft: '35px', paddingBottom: '24px' }}>
-                        {['100%', '75%', '50%', '25%', '0%'].map((lvl, idx) => (
-                          <div key={lvl} style={{ position: 'absolute', left: '0', right: '0', top: `${idx * 25}%`, display: 'flex', alignItems: 'center' }}>
-                            <span style={{ fontSize: '0.7rem', color: '#94a3b8', width: '30px', textAlign: 'right', paddingRight: '8px' }}>{lvl}</span>
-                            <div style={{ flex: 1, borderTop: '1px dashed #e2e8f0' }} />
-                          </div>
-                        ))}
-
-                        {weeklyData.map((d) => (
-                          <div key={d.day} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', zIndex: 1, width: '32px' }}>
-                            <span style={{ fontSize: '0.72rem', fontWeight: '700', color: '#1e293b', marginBottom: '4px' }}>
-                              {d.pct}%
-                            </span>
-                            <div style={{
-                              width: '24px',
-                              height: `${(d.pct / 100) * 115}px`,
-                              background: '#2563eb',
-                              borderRadius: '4px 4px 0 0',
-                              transition: 'height 0.4s ease'
-                            }} />
-                            <span style={{ fontSize: '0.75rem', fontWeight: '600', color: '#64748b', marginTop: '6px', position: 'absolute', bottom: '0' }}>
-                              {d.day}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', marginTop: '10px' }}>
-                        <span style={{ width: '10px', height: '10px', background: '#2563eb', borderRadius: '2px' }} />
-                        <span style={{ fontSize: '0.78rem', fontWeight: '600', color: '#475569' }}>Attendance %</span>
-                      </div>
-                    </div>
-
-                    {/* ROW 2 - CHART 3: Attendance Overview Donut */}
-                    <div style={{
-                      background: '#ffffff',
-                      border: '1.5px solid #e2e8f0',
-                      borderRadius: '16px',
-                      padding: '24px',
-                      boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      justify: 'space-between'
-                    }}>
-                      <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
-                        Attendance Overview
-                      </h4>
-
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '20px', flexWrap: 'wrap' }}>
-                        <div style={{ position: 'relative', width: '150px', height: '150px', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto' }}>
-                          <svg viewBox="0 0 140 140" style={{ width: '140px', height: '140px', transform: 'rotate(-90deg)' }}>
-                            {donut3Segments.map((seg, i) => (
-                              <circle
-                                key={i}
-                                cx="70"
-                                cy="70"
-                                r="52"
-                                fill="none"
-                                stroke={seg.color}
-                                strokeWidth="18"
-                                strokeDasharray={seg.strokeDasharray}
-                                strokeDashoffset={seg.strokeDashoffset}
-                                style={{ transition: 'stroke-dasharray 0.5s ease' }}
-                              />
+                          <div style={{ position: 'relative', height: '170px', display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', paddingLeft: '35px', paddingBottom: '24px' }}>
+                            {['100%', '75%', '50%', '25%', '0%'].map((lvl, idx) => (
+                              <div key={lvl} style={{ position: 'absolute', left: '0', right: '0', top: `${idx * 25}%`, display: 'flex', alignItems: 'center' }}>
+                                <span style={{ fontSize: '0.7rem', color: '#94a3b8', width: '30px', textAlign: 'right', paddingRight: '8px' }}>{lvl}</span>
+                                <div style={{ flex: 1, borderTop: '1px dashed #e2e8f0' }} />
+                              </div>
                             ))}
-                          </svg>
-                          <div style={{ position: 'absolute', textAlign: 'center', pointerEvents: 'none' }}>
-                            <div style={{ fontSize: '1.3rem', fontWeight: '800', color: '#0f172a', lineHeight: 1 }}>
-                              {totalOverviewLogs.toLocaleString()}
-                            </div>
-                            <div style={{ fontSize: '0.72rem', fontWeight: '600', color: '#64748b', marginTop: '2px' }}>
-                              Students
-                            </div>
+
+                            {weeklyData.map((d) => (
+                              <div key={d.day} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', zIndex: 1, width: '32px' }}>
+                                <span style={{ fontSize: '0.72rem', fontWeight: '700', color: '#1e293b', marginBottom: '4px' }}>
+                                  {d.pct}%
+                                </span>
+                                <div style={{
+                                  width: '24px',
+                                  height: `${(d.pct / 100) * 115}px`,
+                                  background: '#2563eb',
+                                  borderRadius: '4px 4px 0 0',
+                                  transition: 'height 0.4s ease'
+                                }} />
+                                <span style={{ fontSize: '0.75rem', fontWeight: '600', color: '#64748b', marginTop: '6px', position: 'absolute', bottom: '0' }}>
+                                  {d.day}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', marginTop: '10px' }}>
+                            <span style={{ width: '10px', height: '10px', background: '#2563eb', borderRadius: '2px' }} />
+                            <span style={{ fontSize: '0.78rem', fontWeight: '600', color: '#475569' }}>Attendance %</span>
                           </div>
                         </div>
 
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', flex: 1, minWidth: '160px' }}>
-                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-                            <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#2563eb', marginTop: '5px', flexShrink: 0 }} />
-                            <div>
-                              <div style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>Present</div>
-                              <div style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a' }}>
-                                {presentLogs.toLocaleString()} ({presentPct}%)
+                        {/* ROW 2 - CHART 3: Attendance Overview Donut */}
+                        <div style={{
+                          background: '#ffffff',
+                          border: '1.5px solid #e2e8f0',
+                          borderRadius: '16px',
+                          padding: '24px',
+                          boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justify: 'space-between'
+                        }}>
+                          <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
+                            Attendance Overview
+                          </h4>
+
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '20px', flexWrap: 'wrap' }}>
+                            <div style={{ position: 'relative', width: '150px', height: '150px', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto' }}>
+                              <svg viewBox="0 0 140 140" style={{ width: '140px', height: '140px', transform: 'rotate(-90deg)' }}>
+                                {donut3Segments.map((seg, i) => (
+                                  <circle
+                                    key={i}
+                                    cx="70"
+                                    cy="70"
+                                    r="52"
+                                    fill="none"
+                                    stroke={seg.color}
+                                    strokeWidth="18"
+                                    strokeDasharray={seg.strokeDasharray}
+                                    strokeDashoffset={seg.strokeDashoffset}
+                                    style={{ transition: 'stroke-dasharray 0.5s ease' }}
+                                  />
+                                ))}
+                              </svg>
+                              <div style={{ position: 'absolute', textAlign: 'center', pointerEvents: 'none' }}>
+                                <div style={{ fontSize: '1.3rem', fontWeight: '800', color: '#0f172a', lineHeight: 1 }}>
+                                  {totalOverviewLogs.toLocaleString()}
+                                </div>
+                                <div style={{ fontSize: '0.72rem', fontWeight: '600', color: '#64748b', marginTop: '2px' }}>
+                                  Students
+                                </div>
                               </div>
                             </div>
-                          </div>
 
-                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-                            <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#ef4444', marginTop: '5px', flexShrink: 0 }} />
-                            <div>
-                              <div style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>Absent</div>
-                              <div style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a' }}>
-                                {absentLogs.toLocaleString()} ({absentPct}%)
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* ROW 2 - CHART 4: Class-wise Attendance Table */}
-                    <div style={{
-                      background: '#ffffff',
-                      border: '1.5px solid #e2e8f0',
-                      borderRadius: '16px',
-                      padding: '24px',
-                      boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
-                      display: 'flex',
-                      flexDirection: 'column'
-                    }}>
-                      <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
-                        Class-wise Attendance
-                      </h4>
-
-                      <div style={{ border: '1px solid #edf2f7', borderRadius: '10px', overflow: 'hidden' }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
-                          <thead>
-                            <tr style={{ background: '#f8fafc', borderBottom: '1.5px solid #e2e8f0' }}>
-                              <th style={{ textAlign: 'left', padding: '10px 14px', fontWeight: '700', color: '#475569' }}>Class</th>
-                              <th style={{ textAlign: 'center', padding: '10px 14px', fontWeight: '700', color: '#475569' }}>Total Students</th>
-                              <th style={{ textAlign: 'right', padding: '10px 14px', fontWeight: '700', color: '#475569' }}>Attendance Rate</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {classData.map((cls, idx) => (
-                              <tr key={cls.name} style={{ borderBottom: idx < classData.length - 1 ? '1px solid #f1f5f9' : 'none' }}>
-                                <td style={{ padding: '10px 14px', fontWeight: '600', color: '#1e293b' }}>{cls.name}</td>
-                                <td style={{ padding: '10px 14px', textAlign: 'center', fontWeight: '600', color: '#475569' }}>{cls.count}</td>
-                                <td style={{ padding: '10px 14px', textAlign: 'right' }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' }}>
-                                    <span style={{ fontWeight: '700', color: '#0f172a' }}>{cls.rate.toFixed(2)}%</span>
-                                    <div style={{ width: '60px', height: '6px', background: '#e2e8f0', borderRadius: '999px', overflow: 'hidden' }}>
-                                      <div style={{ width: `${cls.rate}%`, height: '100%', background: '#2563eb', borderRadius: '999px' }} />
-                                    </div>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', flex: 1, minWidth: '160px' }}>
+                              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                                <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#2563eb', marginTop: '5px', flexShrink: 0 }} />
+                                <div>
+                                  <div style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>Present</div>
+                                  <div style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a' }}>
+                                    {presentLogs.toLocaleString()} ({presentPct}%)
                                   </div>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
+                                </div>
+                              </div>
 
-                    {/* SUMMARY REPORT CARDS (BELOW CHARTS) */}
-                    <div className="admin-reports-summary-cards-container" style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-                      gap: '20px',
-                      marginTop: '24px',
-                      width: '100%'
-                    }}>
-                      {/* CARD 1: Daily Summary (Today) */}
-                      <div style={{
-                        background: '#ffffff',
-                        border: '1.5px solid #e2e8f0',
-                        borderRadius: '16px',
-                        padding: '20px 22px',
-                        boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        justifyContent: 'space-between'
-                      }}>
-                        <h4 style={{ fontSize: '0.98rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
-                          Daily Summary (Today)
-                        </h4>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                          <div style={{
-                            background: '#eff6ff',
-                            padding: '12px',
-                            borderRadius: '14px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            flexShrink: 0
-                          }}>
-                            <Calendar size={32} color="#2563eb" strokeWidth={2.2} />
+                              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                                <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#ef4444', marginTop: '5px', flexShrink: 0 }} />
+                                <div>
+                                  <div style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>Absent</div>
+                                  <div style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a' }}>
+                                    {absentLogs.toLocaleString()} ({absentPct}%)
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
                           </div>
+                        </div>
 
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flex: 1, gap: '4px' }}>
-                            <div style={{ textAlign: 'center', flex: 1 }}>
-                              <div style={{ fontSize: '0.73rem', fontWeight: '600', color: '#64748b', marginBottom: '4px' }}>Present</div>
-                              <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#16a34a' }}>{todayPresentCount.toLocaleString()}</div>
-                            </div>
-                            <div style={{ width: '1px', height: '36px', background: '#e2e8f0' }} />
-                            <div style={{ textAlign: 'center', flex: 1 }}>
-                              <div style={{ fontSize: '0.73rem', fontWeight: '600', color: '#64748b', marginBottom: '4px' }}>Absent</div>
-                              <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#dc2626' }}>{todayAbsentCount.toLocaleString()}</div>
-                            </div>
-                            <div style={{ width: '1px', height: '36px', background: '#e2e8f0' }} />
-                            <div style={{ textAlign: 'center', flex: 1 }}>
-                              <div style={{ fontSize: '0.73rem', fontWeight: '600', color: '#64748b', marginBottom: '4px', whiteSpace: 'nowrap' }}>Attendance Rate</div>
-                              <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#2563eb' }}>{todayRate}%</div>
-                            </div>
+                        {/* ROW 2 - CHART 4: Class-wise Attendance Table */}
+                        <div style={{
+                          background: '#ffffff',
+                          border: '1.5px solid #e2e8f0',
+                          borderRadius: '16px',
+                          padding: '24px',
+                          boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
+                          display: 'flex',
+                          flexDirection: 'column'
+                        }}>
+                          <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
+                            Class-wise Attendance
+                          </h4>
+
+                          <div style={{ border: '1px solid #edf2f7', borderRadius: '10px', overflow: 'hidden' }}>
+                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
+                              <thead>
+                                <tr style={{ background: '#f8fafc', borderBottom: '1.5px solid #e2e8f0' }}>
+                                  <th style={{ textAlign: 'left', padding: '10px 14px', fontWeight: '700', color: '#475569' }}>Class</th>
+                                  <th style={{ textAlign: 'center', padding: '10px 14px', fontWeight: '700', color: '#475569' }}>Total Students</th>
+                                  <th style={{ textAlign: 'right', padding: '10px 14px', fontWeight: '700', color: '#475569' }}>Attendance Rate</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {classData.map((cls, idx) => (
+                                  <tr key={cls.name} style={{ borderBottom: idx < classData.length - 1 ? '1px solid #f1f5f9' : 'none' }}>
+                                    <td style={{ padding: '10px 14px', fontWeight: '600', color: '#1e293b' }}>{cls.name}</td>
+                                    <td style={{ padding: '10px 14px', textAlign: 'center', fontWeight: '600', color: '#475569' }}>{cls.count}</td>
+                                    <td style={{ padding: '10px 14px', textAlign: 'right' }}>
+                                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' }}>
+                                        <span style={{ fontWeight: '700', color: '#0f172a' }}>{cls.rate.toFixed(2)}%</span>
+                                        <div style={{ width: '60px', height: '6px', background: '#e2e8f0', borderRadius: '999px', overflow: 'hidden' }}>
+                                          <div style={{ width: `${cls.rate}%`, height: '100%', background: '#2563eb', borderRadius: '999px' }} />
+                                        </div>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
                           </div>
                         </div>
                       </div>
 
-                      {/* CARD 2: Monthly Report (May 2026) */}
-                      <div style={{
-                        background: '#ffffff',
-                        border: '1.5px solid #e2e8f0',
-                        borderRadius: '16px',
-                        padding: '20px 22px',
-                        boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        justifyContent: 'space-between'
+                      {/* SUMMARY REPORT CARDS (BELOW CHARTS) */}
+                      <div className="admin-reports-summary-cards-container" style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+                        gap: '20px',
+                        marginTop: '24px',
+                        width: '100%'
                       }}>
-                        <h4 style={{ fontSize: '0.98rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
-                          Monthly Report ({nowMonthName})
-                        </h4>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                          <div style={{
-                            background: '#eff6ff',
-                            padding: '12px',
-                            borderRadius: '14px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            flexShrink: 0
-                          }}>
-                            <Calendar size={32} color="#2563eb" strokeWidth={2.2} />
-                          </div>
+                        {/* CARD 1: Daily Summary (Today) */}
+                        <div style={{
+                          background: '#ffffff',
+                          border: '1.5px solid #e2e8f0',
+                          borderRadius: '16px',
+                          padding: '20px 22px',
+                          boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between'
+                        }}>
+                          <h4 style={{ fontSize: '0.98rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
+                            Daily Summary (Today)
+                          </h4>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                            <div style={{
+                              background: '#eff6ff',
+                              padding: '12px',
+                              borderRadius: '14px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0
+                            }}>
+                              <Calendar size={32} color="#2563eb" strokeWidth={2.2} />
+                            </div>
 
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flex: 1, gap: '4px' }}>
-                            <div style={{ textAlign: 'center', flex: 1 }}>
-                              <div style={{ fontSize: '0.73rem', fontWeight: '600', color: '#64748b', marginBottom: '4px', whiteSpace: 'nowrap' }}>Avg. Attendance</div>
-                              <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#2563eb' }}>{monthlyAvgRate}%</div>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flex: 1, gap: '4px' }}>
+                              <div style={{ textAlign: 'center', flex: 1 }}>
+                                <div style={{ fontSize: '0.73rem', fontWeight: '600', color: '#64748b', marginBottom: '4px' }}>Present</div>
+                                <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#16a34a' }}>{todayPresentCount.toLocaleString()}</div>
+                              </div>
+                              <div style={{ width: '1px', height: '36px', background: '#e2e8f0' }} />
+                              <div style={{ textAlign: 'center', flex: 1 }}>
+                                <div style={{ fontSize: '0.73rem', fontWeight: '600', color: '#64748b', marginBottom: '4px' }}>Absent</div>
+                                <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#dc2626' }}>{todayAbsentCount.toLocaleString()}</div>
+                              </div>
+                              <div style={{ width: '1px', height: '36px', background: '#e2e8f0' }} />
+                              <div style={{ textAlign: 'center', flex: 1 }}>
+                                <div style={{ fontSize: '0.73rem', fontWeight: '600', color: '#64748b', marginBottom: '4px', whiteSpace: 'nowrap' }}>Attendance Rate</div>
+                                <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#2563eb' }}>{todayRate}%</div>
+                              </div>
                             </div>
-                            <div style={{ width: '1px', height: '36px', background: '#e2e8f0' }} />
-                            <div style={{ textAlign: 'center', flex: 1 }}>
-                              <div style={{ fontSize: '0.73rem', fontWeight: '600', color: '#64748b', marginBottom: '4px', whiteSpace: 'nowrap' }}>Total Present</div>
-                              <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#16a34a' }}>{monthlyPresentCount.toLocaleString()}</div>
+                          </div>
+                        </div>
+
+                        {/* CARD 2: Monthly Report (May 2026) */}
+                        <div style={{
+                          background: '#ffffff',
+                          border: '1.5px solid #e2e8f0',
+                          borderRadius: '16px',
+                          padding: '20px 22px',
+                          boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between'
+                        }}>
+                          <h4 style={{ fontSize: '0.98rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
+                            Monthly Report ({nowMonthName})
+                          </h4>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                            <div style={{
+                              background: '#eff6ff',
+                              padding: '12px',
+                              borderRadius: '14px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0
+                            }}>
+                              <Calendar size={32} color="#2563eb" strokeWidth={2.2} />
                             </div>
-                            <div style={{ width: '1px', height: '36px', background: '#e2e8f0' }} />
-                            <div style={{ textAlign: 'center', flex: 1 }}>
-                              <div style={{ fontSize: '0.73rem', fontWeight: '600', color: '#64748b', marginBottom: '4px', whiteSpace: 'nowrap' }}>Total Absent</div>
-                              <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#dc2626' }}>{monthlyAbsentCount.toLocaleString()}</div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flex: 1, gap: '4px' }}>
+                              <div style={{ textAlign: 'center', flex: 1 }}>
+                                <div style={{ fontSize: '0.73rem', fontWeight: '600', color: '#64748b', marginBottom: '4px', whiteSpace: 'nowrap' }}>Avg. Attendance</div>
+                                <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#2563eb' }}>{monthlyAvgRate}%</div>
+                              </div>
+                              <div style={{ width: '1px', height: '36px', background: '#e2e8f0' }} />
+                              <div style={{ textAlign: 'center', flex: 1 }}>
+                                <div style={{ fontSize: '0.73rem', fontWeight: '600', color: '#64748b', marginBottom: '4px', whiteSpace: 'nowrap' }}>Total Present</div>
+                                <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#16a34a' }}>{monthlyPresentCount.toLocaleString()}</div>
+                              </div>
+                              <div style={{ width: '1px', height: '36px', background: '#e2e8f0' }} />
+                              <div style={{ textAlign: 'center', flex: 1 }}>
+                                <div style={{ fontSize: '0.73rem', fontWeight: '600', color: '#64748b', marginBottom: '4px', whiteSpace: 'nowrap' }}>Total Absent</div>
+                                <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#dc2626' }}>{monthlyAbsentCount.toLocaleString()}</div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* CARD 3: Attendance Analytics */}
+                        <div style={{
+                          background: '#ffffff',
+                          border: '1.5px solid #e2e8f0',
+                          borderRadius: '16px',
+                          padding: '20px 22px',
+                          boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between'
+                        }}>
+                          <h4 style={{ fontSize: '0.98rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
+                            Attendance Analytics
+                          </h4>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                            <div style={{
+                              background: '#eff6ff',
+                              padding: '12px',
+                              borderRadius: '14px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0
+                            }}>
+                              <TrendingUp size={32} color="#2563eb" strokeWidth={2.2} />
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-around', flex: 1, gap: '8px' }}>
+                              <div style={{ textAlign: 'center', flex: 1 }}>
+                                <div style={{ fontSize: '0.73rem', fontWeight: '600', color: '#64748b', marginBottom: '4px', whiteSpace: 'nowrap' }}>Best Attendance Day</div>
+                                <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#16a34a' }}>{bestDay}</div>
+                              </div>
+                              <div style={{ width: '1px', height: '36px', background: '#e2e8f0' }} />
+                              <div style={{ textAlign: 'center', flex: 1 }}>
+                                <div style={{ fontSize: '0.73rem', fontWeight: '600', color: '#64748b', marginBottom: '4px', whiteSpace: 'nowrap' }}>Lowest Attendance Day</div>
+                                <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#dc2626' }}>{lowestDay}</div>
+                              </div>
                             </div>
                           </div>
                         </div>
                       </div>
+                    </>
+                  );
+                })()}
 
-                      {/* CARD 3: Attendance Analytics */}
-                      <div style={{
-                        background: '#ffffff',
-                        border: '1.5px solid #e2e8f0',
-                        borderRadius: '16px',
-                        padding: '20px 22px',
-                        boxShadow: '0 2px 10px rgba(0,0,0,0.03)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        justifyContent: 'space-between'
-                      }}>
-                        <h4 style={{ fontSize: '0.98rem', fontWeight: '700', color: '#1e293b', margin: '0 0 16px 0' }}>
-                          Attendance Analytics
-                        </h4>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                          <div style={{
-                            background: '#eff6ff',
-                            padding: '12px',
-                            borderRadius: '14px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            flexShrink: 0
-                          }}>
-                            <TrendingUp size={32} color="#2563eb" strokeWidth={2.2} />
-                          </div>
 
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-around', flex: 1, gap: '8px' }}>
-                            <div style={{ textAlign: 'center', flex: 1 }}>
-                              <div style={{ fontSize: '0.73rem', fontWeight: '600', color: '#64748b', marginBottom: '4px', whiteSpace: 'nowrap' }}>Best Attendance Day</div>
-                              <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#16a34a' }}>{bestDay}</div>
-                            </div>
-                            <div style={{ width: '1px', height: '36px', background: '#e2e8f0' }} />
-                            <div style={{ textAlign: 'center', flex: 1 }}>
-                              <div style={{ fontSize: '0.73rem', fontWeight: '600', color: '#64748b', marginBottom: '4px', whiteSpace: 'nowrap' }}>Lowest Attendance Day</div>
-                              <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#dc2626' }}>{lowestDay}</div>
-                            </div>
-                        </div>
+              </div>
+            )}
+
+            {activeTab === 'settings' && (
+              <div style={styles.tabPanel}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '24px', maxWidth: '1000px', margin: '0 auto', width: '100%' }}>
+
+                  {/* CARD 1: UPDATE PROFILE DETAILS */}
+                  <div className="glass-panel" style={{ padding: isMobile ? '20px 16px' : '30px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '14px' }}>
+                      <div style={{ background: 'rgba(59, 130, 246, 0.15)', padding: '10px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <User size={24} color="#3b82f6" />
                       </div>
-                    </div>
-                  </div>
-                </>
-                );
-              })()}
-
-
-            </div>
-          )}
-
-          {activeTab === 'settings' && (
-            <div style={styles.tabPanel}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '24px', maxWidth: '1000px', margin: '0 auto', width: '100%' }}>
-
-                {/* CARD 1: UPDATE PROFILE DETAILS */}
-                <div className="glass-panel" style={{ padding: isMobile ? '20px 16px' : '30px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '14px' }}>
-                    <div style={{ background: 'rgba(59, 130, 246, 0.15)', padding: '10px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <User size={24} color="#3b82f6" />
-                    </div>
-                    <div>
-                      <h3 style={{ ...styles.cardTitle, margin: 0 }}>Faculty Profile</h3>
-                      <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, marginTop: '4px' }}>Update account identity and details</p>
-                    </div>
-                  </div>
-
-                  {profileMessage.text && (
-                    <div style={{
-                      ...styles.statusAlert,
-                      ...(profileMessage.type === 'success' ? styles.statusSuccess : styles.statusDanger),
-                      marginBottom: '5px'
-                    }}>
-                      {profileMessage.text}
-                    </div>
-                  )}
-
-                  <form onSubmit={handleUpdateProfile} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Role & Status</label>
                       <div>
-                        <span className="status-badge success" style={{ fontSize: '0.85rem', padding: '6px 12px', display: 'inline-block', fontWeight: 'bold' }}>
-                          {activeUser?.hasAdminAccess || user?.hasAdminAccess ? 'Administrator (Active)' : 'Faculty (Active)'}
+                        <h3 style={{ ...styles.cardTitle, margin: 0 }}>Faculty Profile</h3>
+                        <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, marginTop: '4px' }}>Update account identity and details</p>
+                      </div>
+                    </div>
+
+                    {profileMessage.text && (
+                      <div style={{
+                        ...styles.statusAlert,
+                        ...(profileMessage.type === 'success' ? styles.statusSuccess : styles.statusDanger),
+                        marginBottom: '5px'
+                      }}>
+                        {profileMessage.text}
+                      </div>
+                    )}
+
+                    <form onSubmit={handleUpdateProfile} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Role & Status</label>
+                        <div>
+                          <span className="status-badge success" style={{ fontSize: '0.85rem', padding: '6px 12px', display: 'inline-block', fontWeight: 'bold' }}>
+                            {activeUser?.hasAdminAccess || user?.hasAdminAccess ? 'Administrator (Active)' : 'Faculty (Active)'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Full Name</label>
+                        <input
+                          type="text"
+                          className="glass-input"
+                          placeholder="Enter Faculty Name"
+                          value={profileForm.name}
+                          onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
+                          required
+                        />
+                      </div>
+
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Email Address</label>
+                        <input
+                          type="email"
+                          className="glass-input"
+                          placeholder="Enter Faculty Email Address"
+                          value={profileForm.email}
+                          onChange={(e) => setProfileForm({ ...profileForm, email: e.target.value.toLowerCase() })}
+                          required
+                        />
+                      </div>
+
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Mobile Number</label>
+                        <input
+                          type="tel"
+                          className="glass-input"
+                          placeholder="Enter Faculty Mobile Number"
+                          value={profileForm.mobile}
+                          onChange={(e) => setProfileForm({ ...profileForm, mobile: e.target.value })}
+                        />
+                      </div>
+
+                      <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: '10px' }} disabled={profileLoading}>
+                        {profileLoading ? 'Saving Changes...' : 'Save Profile Details'}
+                      </button>
+                    </form>
+                  </div>
+
+                  {/* CARD 2: CHANGE PASSWORD */}
+                  <div className="glass-panel" style={{ padding: isMobile ? '20px 16px' : '30px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '14px' }}>
+                      <div style={{ background: 'rgba(147, 51, 234, 0.15)', padding: '10px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <KeyRound size={24} color="#9333ea" />
+                      </div>
+                      <div>
+                        <h3 style={{ ...styles.cardTitle, margin: 0 }}>Change Password</h3>
+                        <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, marginTop: '4px' }}>Manage security and credentials</p>
+                      </div>
+                    </div>
+
+                    {settingsMessage.text && (
+                      <div style={{
+                        ...styles.statusAlert,
+                        ...(settingsMessage.type === 'success' ? styles.statusSuccess : styles.statusDanger),
+                        marginBottom: '5px'
+                      }}>
+                        {settingsMessage.text}
+                      </div>
+                    )}
+
+                    <form onSubmit={handlePasswordChangeSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Current Password</label>
+                        <input
+                          type="password"
+                          className="glass-input"
+                          placeholder="Enter current password"
+                          value={changePasswordForm.currentPassword}
+                          onChange={(e) => setChangePasswordForm({ ...changePasswordForm, currentPassword: e.target.value })}
+                          required
+                        />
+                      </div>
+
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>New Password</label>
+                        <input
+                          type="password"
+                          className="glass-input"
+                          placeholder="Enter new password"
+                          value={changePasswordForm.newPassword}
+                          onChange={(e) => setChangePasswordForm({ ...changePasswordForm, newPassword: e.target.value })}
+                          required
+                        />
+                      </div>
+
+                      <div style={styles.formGroup}>
+                        <label style={styles.formLabel}>Confirm New Password</label>
+                        <input
+                          type="password"
+                          className="glass-input"
+                          placeholder="Confirm new password"
+                          value={changePasswordForm.confirmPassword}
+                          onChange={(e) => setChangePasswordForm({ ...changePasswordForm, confirmPassword: e.target.value })}
+                          required
+                        />
+                      </div>
+
+                      <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: '10px' }} disabled={settingsLoading}>
+                        {settingsLoading ? 'Updating...' : 'Update Password'}
+                      </button>
+                    </form>
+                  </div>
+
+                  {/* CARD 3: THEME SETTINGS (DARK / LIGHT MODE) */}
+                  <div className="glass-panel" style={{ padding: isMobile ? '20px 16px' : '30px', display: 'flex', flexDirection: 'column', gap: '18px', gridColumn: '1 / -1' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '14px' }}>
+                      <div style={{
+                        background: theme === 'dark' ? 'rgba(99, 102, 241, 0.15)' : 'rgba(245, 158, 11, 0.15)',
+                        padding: '10px',
+                        borderRadius: '12px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center'
+                      }}>
+                        {theme === 'dark' ? <Moon size={24} color="#818cf8" /> : <Sun size={24} color="#f59e0b" />}
+                      </div>
+                      <div>
+                        <h3 style={{ ...styles.cardTitle, margin: 0 }}>Theme & Appearance Settings</h3>
+                        <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, marginTop: '4px' }}>
+                          Toggle between Dark Mode and Light Mode interface
+                        </p>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 20px', borderRadius: '12px', background: 'rgba(255, 255, 255, 0.04)', border: '1px solid var(--border-light)', flexWrap: 'wrap', gap: '12px' }}>
+                      <div>
+                        <div style={{ fontWeight: '700', fontSize: '0.95rem', color: 'var(--text-primary)' }}>
+                          Dark Mode Theme
+                        </div>
+                        <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                          ON: Deep royal navy dark theme | OFF: Crisp bright light theme
+                        </div>
+                      </div>
+
+                      {/* Toggle Switch matching user photo */}
+                      <div
+                        onClick={toggleTheme}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '12px',
+                          cursor: 'pointer',
+                          userSelect: 'none'
+                        }}
+                      >
+                        <span style={{
+                          fontSize: '0.95rem',
+                          fontWeight: '800',
+                          color: theme === 'dark' ? '#38bdf8' : '#8898aa',
+                          minWidth: '32px',
+                          textAlign: 'right'
+                        }}>
+                          {theme === 'dark' ? 'ON' : 'OFF'}
                         </span>
+
+                        <div
+                          style={{
+                            width: '58px',
+                            height: '30px',
+                            borderRadius: '9999px',
+                            backgroundColor: theme === 'dark' ? '#1e293b' : '#334155',
+                            border: theme === 'dark' ? '1.5px solid #38bdf8' : '1.5px solid rgba(255, 255, 255, 0.15)',
+                            padding: '3px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            transition: 'all 0.25s ease',
+                            boxShadow: theme === 'dark' ? '0 0 12px rgba(56, 189, 248, 0.35)' : 'inset 0 1px 3px rgba(0,0,0,0.3)',
+                            position: 'relative'
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: '22px',
+                              height: '22px',
+                              borderRadius: '50%',
+                              backgroundColor: '#ffffff',
+                              transform: theme === 'dark' ? 'translateX(28px)' : 'translateX(0px)',
+                              transition: 'transform 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              boxShadow: '0 2px 5px rgba(0, 0, 0, 0.35)'
+                            }}
+                          >
+                            <Moon size={13} color="#0f172a" strokeWidth={2.5} />
+                          </div>
+                        </div>
                       </div>
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Full Name</label>
-                      <input
-                        type="text"
-                        className="glass-input"
-                        placeholder="Enter Faculty Name"
-                        value={profileForm.name}
-                        onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
-                        required
-                      />
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Email Address</label>
-                      <input
-                        type="email"
-                        className="glass-input"
-                        placeholder="Enter Faculty Email Address"
-                        value={profileForm.email}
-                        onChange={(e) => setProfileForm({ ...profileForm, email: e.target.value.toLowerCase() })}
-                        required
-                      />
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Mobile Number</label>
-                      <input
-                        type="tel"
-                        className="glass-input"
-                        placeholder="Enter Faculty Mobile Number"
-                        value={profileForm.mobile}
-                        onChange={(e) => setProfileForm({ ...profileForm, mobile: e.target.value })}
-                      />
-                    </div>
-
-                    <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: '10px' }} disabled={profileLoading}>
-                      {profileLoading ? 'Saving Changes...' : 'Save Profile Details'}
-                    </button>
-                  </form>
-                </div>
-
-                {/* CARD 2: CHANGE PASSWORD */}
-                <div className="glass-panel" style={{ padding: isMobile ? '20px 16px' : '30px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '14px' }}>
-                    <div style={{ background: 'rgba(147, 51, 234, 0.15)', padding: '10px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <KeyRound size={24} color="#9333ea" />
-                    </div>
-                    <div>
-                      <h3 style={{ ...styles.cardTitle, margin: 0 }}>Change Password</h3>
-                      <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, marginTop: '4px' }}>Manage security and credentials</p>
                     </div>
                   </div>
 
-                  {settingsMessage.text && (
-                    <div style={{
-                      ...styles.statusAlert,
-                      ...(settingsMessage.type === 'success' ? styles.statusSuccess : styles.statusDanger),
-                      marginBottom: '5px'
-                    }}>
-                      {settingsMessage.text}
-                    </div>
-                  )}
-
-                  <form onSubmit={handlePasswordChangeSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Current Password</label>
-                      <input
-                        type="password"
-                        className="glass-input"
-                        placeholder="Enter current password"
-                        value={changePasswordForm.currentPassword}
-                        onChange={(e) => setChangePasswordForm({ ...changePasswordForm, currentPassword: e.target.value })}
-                        required
-                      />
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>New Password</label>
-                      <input
-                        type="password"
-                        className="glass-input"
-                        placeholder="Enter new password"
-                        value={changePasswordForm.newPassword}
-                        onChange={(e) => setChangePasswordForm({ ...changePasswordForm, newPassword: e.target.value })}
-                        required
-                      />
-                    </div>
-
-                    <div style={styles.formGroup}>
-                      <label style={styles.formLabel}>Confirm New Password</label>
-                      <input
-                        type="password"
-                        className="glass-input"
-                        placeholder="Confirm new password"
-                        value={changePasswordForm.confirmPassword}
-                        onChange={(e) => setChangePasswordForm({ ...changePasswordForm, confirmPassword: e.target.value })}
-                        required
-                      />
-                    </div>
-
-                    <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: '10px' }} disabled={settingsLoading}>
-                      {settingsLoading ? 'Updating...' : 'Update Password'}
-                    </button>
-                  </form>
                 </div>
 
-                {/* CARD 3: THEME SETTINGS (DARK / LIGHT MODE) */}
-                <div className="glass-panel" style={{ padding: isMobile ? '20px 16px' : '30px', display: 'flex', flexDirection: 'column', gap: '18px', gridColumn: '1 / -1' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '14px' }}>
-                    <div style={{
-                      background: theme === 'dark' ? 'rgba(99, 102, 241, 0.15)' : 'rgba(245, 158, 11, 0.15)',
-                      padding: '10px',
-                      borderRadius: '12px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center'
-                    }}>
-                      {theme === 'dark' ? <Moon size={24} color="#818cf8" /> : <Sun size={24} color="#f59e0b" />}
+                {/* CARD 2: MOBILE NAVIGATION SETTINGS */}
+                <div className="glass-panel" style={{ ...styles.cardPadding, padding: isMobile ? '12px 8px' : '28px', marginTop: '24px', maxWidth: '1000px', margin: '24px auto 0 auto', width: '100%', boxSizing: 'border-box' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '14px', marginBottom: '16px' }}>
+                    <div style={{ background: 'rgba(245, 158, 11, 0.15)', padding: '10px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <Menu size={24} color="#f59e0b" />
                     </div>
                     <div>
-                      <h3 style={{ ...styles.cardTitle, margin: 0 }}>Theme & Appearance Settings</h3>
-                      <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, marginTop: '4px' }}>
-                        Toggle between Dark Mode and Light Mode interface
-                      </p>
+                      <h3 style={{ ...styles.cardTitle, margin: 0 }}>Mobile Navigation Settings</h3>
+                      <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, marginTop: '5px' }}>Configure floating mobile menu button display</p>
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 20px', borderRadius: '12px', background: 'rgba(255, 255, 255, 0.04)', border: '1px solid var(--border-light)', flexWrap: 'wrap', gap: '12px' }}>
-                    <div>
-                      <div style={{ fontWeight: '700', fontSize: '0.95rem', color: 'var(--text-primary)' }}>
-                        Dark Mode Theme
-                      </div>
-                      <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                        ON: Deep royal navy dark theme | OFF: Crisp bright light theme
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '16px 20px',
+                    borderRadius: '14px',
+                    background: showFloatingMobileMenu ? '#fffbeb' : '#f8fafc',
+                    border: showFloatingMobileMenu ? '1.5px solid #fcd34d' : '1.5px solid #e2e8f0',
+                    boxShadow: showFloatingMobileMenu ? '0 4px 14px rgba(245, 158, 11, 0.12)' : 'none',
+                    flexWrap: 'wrap',
+                    gap: '14px',
+                    transition: 'all 0.25s ease'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                      {showFloatingMobileMenu && (
+                        <div style={{
+                          width: '42px',
+                          height: '42px',
+                          borderRadius: '12px',
+                          background: 'linear-gradient(135deg, #fef3c7, #fde68a)',
+                          border: '1px solid #fcd34d',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          boxShadow: '0 4px 10px rgba(245, 158, 11, 0.2)',
+                          flexShrink: 0
+                        }}>
+                          <Menu size={20} color="#d97706" />
+                        </div>
+                      )}
+
+                      <div>
+                        <div style={{ fontWeight: '700', fontSize: '0.96rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <span>Bottom Floating Hamburger Button</span>
+                          {showFloatingMobileMenu && (
+                            <span style={{
+                              fontSize: '0.68rem',
+                              padding: '2px 8px',
+                              borderRadius: '6px',
+                              fontWeight: '800',
+                              background: '#fef3c7',
+                              color: '#d97706',
+                              border: '1px solid #fde68a',
+                              letterSpacing: '0.5px'
+                            }}>
+                              ENABLED
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ fontSize: '0.82rem', color: '#64748b', marginTop: '4px' }}>
+                          {showFloatingMobileMenu
+                            ? 'ON: Bottom floating menu button enabled'
+                            : 'ON: Bottom floating menu button | OFF: Top header banner menu button'}
+                        </div>
                       </div>
                     </div>
 
-                    {/* Toggle Switch matching user photo */}
+                    {/* Single Interactive ON/OFF Pill Toggle Switch */}
                     <div
-                      onClick={toggleTheme}
+                      onClick={handleToggleFloatingMobileMenu}
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '12px',
+                        gap: '10px',
                         cursor: 'pointer',
                         userSelect: 'none'
                       }}
                     >
                       <span style={{
-                        fontSize: '0.95rem',
+                        fontSize: '0.9rem',
                         fontWeight: '800',
-                        color: theme === 'dark' ? '#38bdf8' : '#8898aa',
-                        minWidth: '32px',
+                        color: showFloatingMobileMenu ? '#d97706' : '#64748b',
+                        minWidth: '30px',
                         textAlign: 'right'
                       }}>
-                        {theme === 'dark' ? 'ON' : 'OFF'}
+                        {showFloatingMobileMenu ? 'ON' : 'OFF'}
                       </span>
 
                       <div
@@ -5242,13 +5350,13 @@ export default function FacultyDashboard({
                           width: '58px',
                           height: '30px',
                           borderRadius: '9999px',
-                          backgroundColor: theme === 'dark' ? '#1e293b' : '#334155',
-                          border: theme === 'dark' ? '1.5px solid #38bdf8' : '1.5px solid rgba(255, 255, 255, 0.15)',
+                          background: showFloatingMobileMenu ? 'linear-gradient(135deg, #f59e0b, #d97706)' : '#334155',
+                          border: showFloatingMobileMenu ? '1.5px solid #d97706' : '1.5px solid #475569',
                           padding: '3px',
                           display: 'flex',
                           alignItems: 'center',
                           transition: 'all 0.25s ease',
-                          boxShadow: theme === 'dark' ? '0 0 12px rgba(56, 189, 248, 0.35)' : 'inset 0 1px 3px rgba(0,0,0,0.3)',
+                          boxShadow: showFloatingMobileMenu ? '0 3px 10px rgba(245, 158, 11, 0.4)' : 'inset 0 1px 3px rgba(0,0,0,0.3)',
                           position: 'relative'
                         }}
                       >
@@ -5258,1123 +5366,1102 @@ export default function FacultyDashboard({
                             height: '22px',
                             borderRadius: '50%',
                             backgroundColor: '#ffffff',
-                            transform: theme === 'dark' ? 'translateX(28px)' : 'translateX(0px)',
+                            transform: showFloatingMobileMenu ? 'translateX(28px)' : 'translateX(0px)',
                             transition: 'transform 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            boxShadow: '0 2px 5px rgba(0, 0, 0, 0.35)'
+                            boxShadow: '0 2px 5px rgba(0, 0, 0, 0.3)'
                           }}
                         >
-                          <Moon size={13} color="#0f172a" strokeWidth={2.5} />
+                          <Menu size={13} color={showFloatingMobileMenu ? '#d97706' : '#475569'} strokeWidth={2.5} />
                         </div>
                       </div>
                     </div>
                   </div>
                 </div>
 
-              </div>
-
-              {/* CARD 2: MOBILE NAVIGATION SETTINGS */}
-              <div className="glass-panel" style={{ ...styles.cardPadding, padding: isMobile ? '12px 8px' : '28px', marginTop: '24px', maxWidth: '1000px', margin: '24px auto 0 auto', width: '100%', boxSizing: 'border-box' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '14px', marginBottom: '16px' }}>
-                  <div style={{ background: 'rgba(245, 158, 11, 0.15)', padding: '10px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <Menu size={24} color="#f59e0b" />
-                  </div>
-                  <div>
-                    <h3 style={{ ...styles.cardTitle, margin: 0 }}>Mobile Navigation Settings</h3>
-                    <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, marginTop: '5px' }}>Configure floating mobile menu button display</p>
-                  </div>
-                </div>
-
-                <div style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '16px 20px',
-                  borderRadius: '14px',
-                  background: showFloatingMobileMenu ? '#fffbeb' : '#f8fafc',
-                  border: showFloatingMobileMenu ? '1.5px solid #fcd34d' : '1.5px solid #e2e8f0',
-                  boxShadow: showFloatingMobileMenu ? '0 4px 14px rgba(245, 158, 11, 0.12)' : 'none',
-                  flexWrap: 'wrap',
-                  gap: '14px',
-                  transition: 'all 0.25s ease'
-                }}>
+                {/* CARD 3: ACCOUNT ACTIONS / SIGN OUT (MOBILE ONLY) */}
+                <div className="glass-panel mobile-only-signout-card" style={{ ...styles.cardPadding, padding: isMobile ? '12px 16px' : '24px 30px', marginTop: '24px', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px', background: 'rgba(239, 68, 68, 0.05)', border: '1px solid rgba(239, 68, 68, 0.2)', borderRadius: '16px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                    {showFloatingMobileMenu && (
-                      <div style={{
-                        width: '42px',
-                        height: '42px',
-                        borderRadius: '12px',
-                        background: 'linear-gradient(135deg, #fef3c7, #fde68a)',
-                        border: '1px solid #fcd34d',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        boxShadow: '0 4px 10px rgba(245, 158, 11, 0.2)',
-                        flexShrink: 0
-                      }}>
-                        <Menu size={20} color="#d97706" />
-                      </div>
-                    )}
-
+                    <div style={{ background: 'rgba(239, 68, 68, 0.15)', padding: '12px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <LogOut size={24} color="#ef4444" />
+                    </div>
                     <div>
-                      <div style={{ fontWeight: '700', fontSize: '0.96rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <span>Bottom Floating Hamburger Button</span>
-                        {showFloatingMobileMenu && (
-                          <span style={{
-                            fontSize: '0.68rem',
-                            padding: '2px 8px',
-                            borderRadius: '6px',
-                            fontWeight: '800',
-                            background: '#fef3c7',
-                            color: '#d97706',
-                            border: '1px solid #fde68a',
-                            letterSpacing: '0.5px'
-                          }}>
-                            ENABLED
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ fontSize: '0.82rem', color: '#64748b', marginTop: '4px' }}>
-                        {showFloatingMobileMenu
-                          ? 'ON: Bottom floating menu button enabled'
-                          : 'ON: Bottom floating menu button | OFF: Top header banner menu button'}
-                      </div>
+                      <h3 style={{ ...styles.cardTitle, margin: 0, color: 'var(--text-primary)' }}>Sign Out of Account</h3>
+                      <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: 0, marginTop: '4px' }}>Safely end your faculty session</p>
                     </div>
                   </div>
 
-                  {/* Single Interactive ON/OFF Pill Toggle Switch */}
-                  <div
-                    onClick={handleToggleFloatingMobileMenu}
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    onClick={onLogout}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: '10px',
-                      cursor: 'pointer',
-                      userSelect: 'none'
+                      gap: '8px',
+                      background: 'linear-gradient(135deg, #ef4444, #b91c1c)',
+                      color: '#ffffff',
+                      border: 'none',
+                      padding: '10px 22px',
+                      borderRadius: '10px',
+                      fontWeight: '700',
+                      boxShadow: '0 4px 14px rgba(239, 68, 68, 0.35)',
+                      cursor: 'pointer'
                     }}
                   >
-                    <span style={{
-                      fontSize: '0.9rem',
-                      fontWeight: '800',
-                      color: showFloatingMobileMenu ? '#d97706' : '#64748b',
-                      minWidth: '30px',
-                      textAlign: 'right'
+                    <LogOut size={18} color="#ffffff" />
+                    <span style={{ color: '#ffffff' }}>Sign Out</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+
+            {/* ===== MANUAL ATTENDANCE TAB ===== */}
+            {activeTab === 'manual' && (
+              <div style={styles.tabContent}>
+                {/* Header */}
+                <div className="glass-panel" style={{ ...styles.cardPadding, marginBottom: '20px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                    <div style={{
+                      width: '48px', height: '48px', borderRadius: '14px',
+                      background: 'linear-gradient(135deg, #f59e0b, #d97706)',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                      boxShadow: '0 6px 20px rgba(245,158,11,0.35)', flexShrink: 0
                     }}>
-                      {showFloatingMobileMenu ? 'ON' : 'OFF'}
-                    </span>
-
-                    <div
-                      style={{
-                        width: '58px',
-                        height: '30px',
-                        borderRadius: '9999px',
-                        background: showFloatingMobileMenu ? 'linear-gradient(135deg, #f59e0b, #d97706)' : '#334155',
-                        border: showFloatingMobileMenu ? '1.5px solid #d97706' : '1.5px solid #475569',
-                        padding: '3px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        transition: 'all 0.25s ease',
-                        boxShadow: showFloatingMobileMenu ? '0 3px 10px rgba(245, 158, 11, 0.4)' : 'inset 0 1px 3px rgba(0,0,0,0.3)',
-                        position: 'relative'
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: '22px',
-                          height: '22px',
-                          borderRadius: '50%',
-                          backgroundColor: '#ffffff',
-                          transform: showFloatingMobileMenu ? 'translateX(28px)' : 'translateX(0px)',
-                          transition: 'transform 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          boxShadow: '0 2px 5px rgba(0, 0, 0, 0.3)'
-                        }}
-                      >
-                        <Menu size={13} color={showFloatingMobileMenu ? '#d97706' : '#475569'} strokeWidth={2.5} />
-                      </div>
+                      <ClipboardList size={24} color="#fff" />
                     </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* CARD 3: ACCOUNT ACTIONS / SIGN OUT (MOBILE ONLY) */}
-              <div className="glass-panel mobile-only-signout-card" style={{ ...styles.cardPadding, padding: isMobile ? '12px 16px' : '24px 30px', marginTop: '24px', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px', background: 'rgba(239, 68, 68, 0.05)', border: '1px solid rgba(239, 68, 68, 0.2)', borderRadius: '16px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                  <div style={{ background: 'rgba(239, 68, 68, 0.15)', padding: '12px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <LogOut size={24} color="#ef4444" />
-                  </div>
-                  <div>
-                    <h3 style={{ ...styles.cardTitle, margin: 0, color: 'var(--text-primary)' }}>Sign Out of Account</h3>
-                    <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: 0, marginTop: '4px' }}>Safely end your faculty session</p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  onClick={onLogout}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    background: 'linear-gradient(135deg, #ef4444, #b91c1c)',
-                    color: '#ffffff',
-                    border: 'none',
-                    padding: '10px 22px',
-                    borderRadius: '10px',
-                    fontWeight: '700',
-                    boxShadow: '0 4px 14px rgba(239, 68, 68, 0.35)',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <LogOut size={18} color="#ffffff" />
-                  <span style={{ color: '#ffffff' }}>Sign Out</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-        
-          {/* ===== MANUAL ATTENDANCE TAB ===== */}
-          {activeTab === 'manual' && (
-            <div style={styles.tabContent}>
-              {/* Header */}
-              <div className="glass-panel" style={{ ...styles.cardPadding, marginBottom: '20px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                  <div style={{
-                    width: '48px', height: '48px', borderRadius: '14px',
-                    background: 'linear-gradient(135deg, #f59e0b, #d97706)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    boxShadow: '0 6px 20px rgba(245,158,11,0.35)', flexShrink: 0
-                  }}>
-                    <ClipboardList size={24} color="#fff" />
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <h2 style={{ ...styles.cardTitle, margin: 0 }}>Manual Attendance</h2>
-                    <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '4px', margin: 0 }}>
-                      Mark attendance manually per session for students without a smartphone.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Legend */}
-              <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginBottom: '20px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                  <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#22c55e', flexShrink: 0 }} />
-                  Present (via Smartphone)
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                  <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#f59e0b', flexShrink: 0 }} />
-                  Present (Manually by Faculty)
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                  <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#ef4444', flexShrink: 0 }} />
-                  Absent / Not Yet Marked
-                </div>
-              </div>
-
-              {/* Session Folder View or Student List */}
-              {!manualSessionFolder ? (
-                /* Dynamic Generated Session Folders Grid */
-                <div className="glass-panel" style={{ ...styles.cardPadding, padding: isMobile ? '12px 8px' : '28px' }}>
-                  <div style={{
-                    display: 'flex',
-                    alignItems: isMobile ? 'flex-start' : 'center',
-                    justifyContent: 'space-between',
-                    flexDirection: isMobile ? 'column' : 'row',
-                    gap: '16px',
-                    marginBottom: '20px'
-                  }}>
-                    <div>
-                      <h3 style={{ ...styles.cardTitle, margin: 0 }}>
-                        Select Session Folder {manualDate === getLocalDateStr(new Date()) ? "(Today)" : `(${manualDate})`}
-                      </h3>
-                      <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-                        Choose a date to view past sessions and mark missing student attendance
+                    <div style={{ flex: 1 }}>
+                      <h2 style={{ ...styles.cardTitle, margin: 0 }}>Manual Attendance</h2>
+                      <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '4px', margin: 0 }}>
+                        Mark attendance manually per session for students without a smartphone.
                       </p>
                     </div>
+                  </div>
+                </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'nowrap', flexShrink: 0 }}>
-                      <input
-                        type="date"
-                        value={manualDate}
-                        max={getLocalDateStr(new Date())}
-                        onChange={(e) => {
-                          if (e.target.value) {
-                            setManualDate(e.target.value);
-                          }
-                        }}
-                        style={{
-                          width: '155px',
-                          height: '38px',
-                          boxSizing: 'border-box',
-                          background: '#ffffff',
-                          border: '1.5px solid #cbd5e1',
-                          borderRadius: '12px',
-                          padding: '6px 12px',
-                          color: '#0f172a',
-                          fontSize: '0.88rem',
-                          fontWeight: '600',
-                          fontFamily: 'inherit',
-                          outline: 'none',
-                          cursor: 'pointer',
-                          boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-                          flexShrink: 0
-                        }}
-                      />
-                      {manualDate !== getLocalDateStr(new Date()) && (
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          onClick={() => setManualDate(getLocalDateStr(new Date()))}
+                {/* Legend */}
+                <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginBottom: '20px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                    <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#22c55e', flexShrink: 0 }} />
+                    Present (via Smartphone)
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                    <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#f59e0b', flexShrink: 0 }} />
+                    Present (Manually by Faculty)
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                    <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#ef4444', flexShrink: 0 }} />
+                    Absent / Not Yet Marked
+                  </div>
+                </div>
+
+                {/* Session Folder View or Student List */}
+                {!manualSessionFolder ? (
+                  /* Dynamic Generated Session Folders Grid */
+                  <div className="glass-panel" style={{ ...styles.cardPadding, padding: isMobile ? '12px 8px' : '28px' }}>
+                    <div style={{
+                      display: 'flex',
+                      alignItems: isMobile ? 'flex-start' : 'center',
+                      justifyContent: 'space-between',
+                      flexDirection: isMobile ? 'column' : 'row',
+                      gap: '16px',
+                      marginBottom: '20px'
+                    }}>
+                      <div>
+                        <h3 style={{ ...styles.cardTitle, margin: 0 }}>
+                          Select Session Folder {manualDate === getLocalDateStr(new Date()) ? "(Today)" : `(${manualDate})`}
+                        </h3>
+                        <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
+                          Choose a date to view past sessions and mark missing student attendance
+                        </p>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'nowrap', flexShrink: 0 }}>
+                        <input
+                          type="date"
+                          value={manualDate}
+                          max={getLocalDateStr(new Date())}
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              setManualDate(e.target.value);
+                            }
+                          }}
                           style={{
-                            fontSize: '0.82rem',
-                            padding: '0 14px',
+                            width: '155px',
                             height: '38px',
+                            boxSizing: 'border-box',
+                            background: '#ffffff',
+                            border: '1.5px solid #cbd5e1',
                             borderRadius: '12px',
+                            padding: '6px 12px',
+                            color: '#0f172a',
+                            fontSize: '0.88rem',
                             fontWeight: '600',
-                            whiteSpace: 'nowrap',
+                            fontFamily: 'inherit',
+                            outline: 'none',
+                            cursor: 'pointer',
+                            boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
                             flexShrink: 0
                           }}
-                        >
-                          Today
-                        </button>
-                      )}
+                        />
+                        {manualDate !== getLocalDateStr(new Date()) && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={() => setManualDate(getLocalDateStr(new Date()))}
+                            style={{
+                              fontSize: '0.82rem',
+                              padding: '0 14px',
+                              height: '38px',
+                              borderRadius: '12px',
+                              fontWeight: '600',
+                              whiteSpace: 'nowrap',
+                              flexShrink: 0
+                            }}
+                          >
+                            Today
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
 
-                  {(() => {
-                    const combinedLogsForGrid = [...(Array.isArray(liveLogs) ? liveLogs : []), ...(Array.isArray(manualTodayLogs) ? manualTodayLogs : [])];
-                    const safeSessions = (Array.isArray(facultySessionsToday) ? facultySessionsToday : []).filter(sess => {
-                      const targetSemNum = String(sess.semester || '').replace(/\D/g, '');
-                      if (targetSemNum && (studentsList || []).length > 0) {
-                        const semHasAnyStudents = (studentsList || []).some(s => String(s.semester || '').replace(/\D/g, '') === targetSemNum);
-                        if (!semHasAnyStudents) {
-                          const hasAnyPresent = combinedLogsForGrid.some(l =>
-                            l.status === 'Success' &&
-                            ((sess.qr_session_id && String(l.qr_session_id) === String(sess.qr_session_id)) ||
-                             (sess.otp_id && String(l.otp_id) === String(sess.otp_id)))
-                          );
-                          if (!hasAnyPresent) return false;
+                    {(() => {
+                      const combinedLogsForGrid = [...(Array.isArray(liveLogs) ? liveLogs : []), ...(Array.isArray(manualTodayLogs) ? manualTodayLogs : [])];
+                      const safeSessions = (Array.isArray(facultySessionsToday) ? facultySessionsToday : []).filter(sess => {
+                        const targetSemNum = String(sess.semester || '').replace(/\D/g, '');
+                        if (targetSemNum && (studentsList || []).length > 0) {
+                          const semHasAnyStudents = (studentsList || []).some(s => String(s.semester || '').replace(/\D/g, '') === targetSemNum);
+                          if (!semHasAnyStudents) {
+                            const hasAnyPresent = combinedLogsForGrid.some(l =>
+                              l.status === 'Success' &&
+                              ((sess.qr_session_id && String(l.qr_session_id) === String(sess.qr_session_id)) ||
+                                (sess.otp_id && String(l.otp_id) === String(sess.otp_id)))
+                            );
+                            if (!hasAnyPresent) return false;
+                          }
                         }
+                        return true;
+                      });
+                      if (safeSessions.length === 0) {
+                        return (
+                          <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-muted)' }}>
+                            <Folder size={48} color="var(--text-muted)" style={{ marginBottom: '12px' }} />
+                            <p style={{ fontSize: '0.95rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
+                              {manualDate === getLocalDateStr(new Date()) ? "No sessions started today yet." : `No sessions found for ${manualDate}.`}
+                            </p>
+                            <p style={{ fontSize: '0.82rem', marginTop: '6px' }}>
+                              {manualDate === getLocalDateStr(new Date())
+                                ? "Please generate a Live QR or OTP session from the OTP/QR tab first to create a session folder."
+                                : "No QR or OTP sessions were conducted on this date."}
+                            </p>
+                          </div>
+                        );
                       }
-                      return true;
-                    });
+
+                      return (
+                        <div style={{
+                          display: 'grid',
+                          gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(220px, 1fr))',
+                          gap: '16px'
+                        }}>
+                          {safeSessions.map(sess => {
+                            const targetSemNum = String(sess.semester || '').replace(/\D/g, '');
+                            let targetStudents = (studentsList || []).filter(s => {
+                              const sSemNum = String(s.semester || '').replace(/\D/g, '');
+                              if (targetSemNum && sSemNum !== targetSemNum) return false;
+                              return isDivMatch(s.division, sess.division);
+                            });
+                            if (targetStudents.length === 0 && !targetSemNum && (studentsList || []).length > 0) {
+                              targetStudents = (studentsList || []).filter(s => isDivMatch(s.division, sess.division));
+                              if (targetStudents.length === 0) {
+                                targetStudents = (studentsList || []);
+                              }
+                            }
+
+                            const combinedLogs = combinedLogsForGrid;
+                            const matchingPresentStudentIds = new Set();
+                            combinedLogs.forEach(l => {
+                              if (l.status !== 'Success') return;
+                              if ((sess.qr_session_id && String(l.qr_session_id) === String(sess.qr_session_id)) ||
+                                (sess.otp_id && String(l.otp_id) === String(sess.otp_id))) {
+                                const sId = l.student_id || l.student?.id || (l.enrollment_no ? String(l.enrollment_no).trim().toLowerCase() : null);
+                                if (sId) matchingPresentStudentIds.add(String(sId));
+                              }
+                            });
+                            const sessionPresentCount = matchingPresentStudentIds.size;
+
+                            return (
+                              <div
+                                key={sess.id}
+                                onClick={() => {
+                                  setManualSessionFolder(sess.id);
+                                  setManualSearchName('');
+                                }}
+                                style={{
+                                  background: 'rgba(245,158,11,0.07)',
+                                  border: '1.5px solid rgba(245,158,11,0.25)',
+                                  borderRadius: '16px',
+                                  padding: '20px 16px',
+                                  cursor: 'pointer',
+                                  textAlign: 'center',
+                                  transition: 'all 0.2s ease'
+                                }}
+                                onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.boxShadow = '0 10px 30px rgba(245,158,11,0.2)'; }}
+                                onMouseLeave={e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = 'none'; }}
+                              >
+                                <Folder size={36} color="#f59e0b" style={{ marginBottom: '8px' }} />
+                                <div style={{ fontWeight: '700', fontSize: '1rem', color: 'var(--text-primary)' }}>
+                                  Session {sess.sessionNumber} ({sess.type})
+                                </div>
+                                <div style={{ fontSize: '0.82rem', fontWeight: '600', color: '#f59e0b', marginTop: '4px' }}>
+                                  Sem {sess.semester || '?'} {sess.division && String(sess.division).trim().toUpperCase() !== 'ALL' ? `(Div ${sess.division})` : '(All Div)'}
+                                </div>
+                                {sess.subject && (
+                                  <div style={{ fontSize: '0.82rem', fontWeight: '700', color: 'var(--text-primary)', marginTop: '4px' }}>
+                                    📚 {sess.subject}
+                                  </div>
+                                )}
+                                <div style={{
+                                  marginTop: '10px',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '6px',
+                                  padding: '4px 10px',
+                                  borderRadius: '12px',
+                                  background: 'rgba(34, 197, 94, 0.12)',
+                                  color: '#16a34a',
+                                  fontSize: '0.78rem',
+                                  fontWeight: '700'
+                                }}>
+                                  ✓ {sessionPresentCount} / {targetStudents.length} Present
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                ) : (() => {
+                  /* Inside a Session Folder */
+                  const safeSessions = Array.isArray(facultySessionsToday) ? facultySessionsToday : [];
+                  let selectedSess = safeSessions.find(s => String(s.id) === String(manualSessionFolder));
+                  if (selectedSess) {
+                    lastSelectedSessionRef.current = selectedSess;
+                  } else if (lastSelectedSessionRef.current && String(lastSelectedSessionRef.current.id) === String(manualSessionFolder)) {
+                    selectedSess = lastSelectedSessionRef.current;
+                  }
+
+                  if (!selectedSess) {
                     if (safeSessions.length === 0) {
                       return (
-                        <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-muted)' }}>
-                          <Folder size={48} color="var(--text-muted)" style={{ marginBottom: '12px' }} />
-                          <p style={{ fontSize: '0.95rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
-                            {manualDate === getLocalDateStr(new Date()) ? "No sessions started today yet." : `No sessions found for ${manualDate}.`}
-                          </p>
-                          <p style={{ fontSize: '0.82rem', marginTop: '6px' }}>
-                            {manualDate === getLocalDateStr(new Date())
-                              ? "Please generate a Live QR or OTP session from the OTP/QR tab first to create a session folder."
-                              : "No QR or OTP sessions were conducted on this date."}
-                          </p>
+                        <div className="glass-panel" style={{ ...styles.cardPadding, textAlign: 'center', padding: '40px 20px' }}>
+                          <div style={{ color: 'var(--text-muted)', fontSize: '0.9rem', fontWeight: '600' }}>
+                            Loading session folder details...
+                          </div>
                         </div>
                       );
                     }
 
                     return (
-                      <div style={{
-                        display: 'grid',
-                        gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(220px, 1fr))',
-                        gap: '16px'
-                      }}>
-                        {safeSessions.map(sess => {
-                          const targetSemNum = String(sess.semester || '').replace(/\D/g, '');
-                          let targetStudents = (studentsList || []).filter(s => {
-                            const sSemNum = String(s.semester || '').replace(/\D/g, '');
-                            if (targetSemNum && sSemNum !== targetSemNum) return false;
-                            return isDivMatch(s.division, sess.division);
-                          });
-                          if (targetStudents.length === 0 && !targetSemNum && (studentsList || []).length > 0) {
-                            targetStudents = (studentsList || []).filter(s => isDivMatch(s.division, sess.division));
-                            if (targetStudents.length === 0) {
-                              targetStudents = (studentsList || []);
-                            }
-                          }
-
-                          const combinedLogs = combinedLogsForGrid;
-                          const matchingPresentStudentIds = new Set();
-                          combinedLogs.forEach(l => {
-                            if (l.status !== 'Success') return;
-                            if ((sess.qr_session_id && String(l.qr_session_id) === String(sess.qr_session_id)) ||
-                                (sess.otp_id && String(l.otp_id) === String(sess.otp_id))) {
-                              const sId = l.student_id || l.student?.id || (l.enrollment_no ? String(l.enrollment_no).trim().toLowerCase() : null);
-                              if (sId) matchingPresentStudentIds.add(String(sId));
-                            }
-                          });
-                          const sessionPresentCount = matchingPresentStudentIds.size;
-
-                          return (
-                            <div
-                              key={sess.id}
-                              onClick={() => {
-                                setManualSessionFolder(sess.id);
-                                setManualSearchName('');
-                              }}
-                              style={{
-                                background: 'rgba(245,158,11,0.07)',
-                                border: '1.5px solid rgba(245,158,11,0.25)',
-                                borderRadius: '16px',
-                                padding: '20px 16px',
-                                cursor: 'pointer',
-                                textAlign: 'center',
-                                transition: 'all 0.2s ease'
-                              }}
-                              onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.boxShadow = '0 10px 30px rgba(245,158,11,0.2)'; }}
-                              onMouseLeave={e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = 'none'; }}
-                            >
-                              <Folder size={36} color="#f59e0b" style={{ marginBottom: '8px' }} />
-                              <div style={{ fontWeight: '700', fontSize: '1rem', color: 'var(--text-primary)' }}>
-                                Session {sess.sessionNumber} ({sess.type})
-                              </div>
-                              <div style={{ fontSize: '0.82rem', fontWeight: '600', color: '#f59e0b', marginTop: '4px' }}>
-                                Sem {sess.semester || '?'} {sess.division && String(sess.division).trim().toUpperCase() !== 'ALL' ? `(Div ${sess.division})` : '(All Div)'}
-                              </div>
-                              {sess.subject && (
-                                <div style={{ fontSize: '0.82rem', fontWeight: '700', color: 'var(--text-primary)', marginTop: '4px' }}>
-                                  📚 {sess.subject}
-                                </div>
-                              )}
-                              <div style={{
-                                marginTop: '10px',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '6px',
-                                padding: '4px 10px',
-                                borderRadius: '12px',
-                                background: 'rgba(34, 197, 94, 0.12)',
-                                color: '#16a34a',
-                                fontSize: '0.78rem',
-                                fontWeight: '700'
-                              }}>
-                                ✓ {sessionPresentCount} / {targetStudents.length} Present
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    );
-                  })()}
-                </div>
-              ) : (() => {
-                /* Inside a Session Folder */
-                const safeSessions = Array.isArray(facultySessionsToday) ? facultySessionsToday : [];
-                let selectedSess = safeSessions.find(s => String(s.id) === String(manualSessionFolder));
-                if (selectedSess) {
-                  lastSelectedSessionRef.current = selectedSess;
-                } else if (lastSelectedSessionRef.current && String(lastSelectedSessionRef.current.id) === String(manualSessionFolder)) {
-                  selectedSess = lastSelectedSessionRef.current;
-                }
-
-                if (!selectedSess) {
-                  if (safeSessions.length === 0) {
-                    return (
                       <div className="glass-panel" style={{ ...styles.cardPadding, textAlign: 'center', padding: '40px 20px' }}>
-                        <div style={{ color: 'var(--text-muted)', fontSize: '0.9rem', fontWeight: '600' }}>
-                          Loading session folder details...
-                        </div>
+                        <Folder size={48} color="var(--text-muted)" style={{ marginBottom: '12px' }} />
+                        <p style={{ fontSize: '0.95rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
+                          Session folder details not found for this date.
+                        </p>
+                        <button
+                          onClick={() => { setManualSessionFolder(null); setManualDivFilter('ALL'); setManualSearchName(''); }}
+                          className="btn btn-secondary"
+                          style={{ marginTop: '14px', gap: '8px', fontSize: '0.82rem', padding: '8px 16px', display: 'inline-flex', alignItems: 'center' }}
+                        >
+                          ← Back to All Session Folders
+                        </button>
                       </div>
                     );
                   }
+
+                  const targetSemNum = String(selectedSess.semester || '').replace(/\D/g, '');
+                  let targetStudents = (studentsList || []).filter(s => {
+                    const sSemNum = String(s.semester || '').replace(/\D/g, '');
+                    if (targetSemNum && sSemNum !== targetSemNum) return false;
+                    return isDivMatch(s.division, selectedSess.division);
+                  });
+                  if (targetStudents.length === 0 && !targetSemNum && (studentsList || []).length > 0) {
+                    targetStudents = (studentsList || []).filter(s => isDivMatch(s.division, selectedSess.division));
+                    if (targetStudents.length === 0) {
+                      targetStudents = (studentsList || []);
+                    }
+                  }
+
+                  const availableDivisions = (() => {
+                    const divSet = new Set();
+                    targetStudents.forEach(st => {
+                      if (st && st.division) divSet.add(String(st.division).trim().toUpperCase());
+                    });
+                    return Array.from(divSet).sort();
+                  })();
+
+                  const filteredStudents = targetStudents.filter(s => {
+                    if (manualDivFilter !== 'ALL' && !isDivMatch(s.division, manualDivFilter)) return false;
+                    if (manualSearchName) {
+                      const q = manualSearchName.toLowerCase().trim();
+                      const nameMatch = s.name && s.name.toLowerCase().includes(q);
+                      const rollMatch = s.roll_no && String(s.roll_no).includes(q);
+                      const enrollMatch = s.enrollment_no && String(s.enrollment_no).toLowerCase().includes(q);
+                      if (!nameMatch && !rollMatch && !enrollMatch) return false;
+                    }
+                    return true;
+                  });
 
                   return (
-                    <div className="glass-panel" style={{ ...styles.cardPadding, textAlign: 'center', padding: '40px 20px' }}>
-                      <Folder size={48} color="var(--text-muted)" style={{ marginBottom: '12px' }} />
-                      <p style={{ fontSize: '0.95rem', fontWeight: '600', color: 'var(--text-secondary)' }}>
-                        Session folder details not found for this date.
-                      </p>
-                      <button
-                        onClick={() => { setManualSessionFolder(null); setManualDivFilter('ALL'); setManualSearchName(''); }}
-                        className="btn btn-secondary"
-                        style={{ marginTop: '14px', gap: '8px', fontSize: '0.82rem', padding: '8px 16px', display: 'inline-flex', alignItems: 'center' }}
-                      >
-                        ← Back to All Session Folders
-                      </button>
+                    <div className="glass-panel" style={styles.cardPadding}>
+                      {/* Breadcrumb + Back */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '20px', flexWrap: 'wrap' }}>
+                        <button
+                          onClick={() => { setManualSessionFolder(null); setManualDivFilter('ALL'); setManualSearchName(''); }}
+                          className="btn btn-secondary"
+                          style={{ gap: '8px', fontSize: '0.82rem', padding: '8px 14px' }}
+                        >
+                          ← All Session Folders
+                        </button>
+                        <h3 style={{ ...styles.cardTitle, margin: 0 }}>
+                          Session {selectedSess.sessionNumber} Folder Directory
+                        </h3>
+                        <span style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          fontSize: '0.82rem',
+                          fontWeight: '600',
+                          color: 'var(--text-secondary)',
+                          background: 'rgba(255,255,255,0.05)',
+                          padding: '4px 10px',
+                          borderRadius: '8px',
+                          border: '1px solid rgba(255,255,255,0.1)'
+                        }}>
+                          <Calendar size={14} color="#f59e0b" />
+                          Date: {manualDate}
+                        </span>
+                        <span style={{ fontSize: '0.85rem', color: '#f59e0b', fontWeight: '600', marginLeft: 'auto' }}>
+                          Target: Sem {selectedSess.semester || '?'} {selectedSess.division && String(selectedSess.division).trim().toUpperCase() !== 'ALL' ? `(Division ${selectedSess.division})` : '(All Divisions)'} {selectedSess.subject ? `• 📚 ${selectedSess.subject}` : ''}
+                        </span>
+                      </div>
+
+                      {/* Search & Filters */}
+                      <div style={{ display: 'flex', gap: '12px', marginBottom: '20px', flexWrap: 'wrap', alignItems: 'center' }}>
+                        {/* Search Input */}
+                        <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
+                          <Search size={14} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                          <input
+                            className="glass-input"
+                            style={{ paddingLeft: '36px', width: '100%', boxSizing: 'border-box' }}
+                            placeholder="Search student by name, roll no..."
+                            value={manualSearchName}
+                            onChange={e => setManualSearchName(e.target.value)}
+                          />
+                        </div>
+
+                        {/* Division Filter Dropdown */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-secondary)' }}>Division:</span>
+                          <select
+                            className="glass-input"
+                            value={manualDivFilter}
+                            onChange={e => setManualDivFilter(e.target.value)}
+                            style={{ padding: '8px 12px', fontSize: '0.85rem', borderRadius: '8px' }}
+                          >
+                            <option value="ALL">All Divisions</option>
+                            {availableDivisions.map(div => (
+                              <option key={div} value={div}>Division {div}</option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {(manualSearchName || manualDivFilter !== 'ALL') && (
+                          <button
+                            onClick={() => { setManualSearchName(''); setManualDivFilter('ALL'); }}
+                            className="btn btn-secondary"
+                            style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+                          >
+                            Clear Filters
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Students Table */}
+                      <div style={{ overflowX: 'auto' }}>
+                        <table style={{ ...styles.table, minWidth: '600px' }}>
+                          <thead>
+                            <tr style={{ background: 'rgba(255,255,255,0.03)' }}>
+                              <th style={styles.tableTh}>Roll No</th>
+                              <th style={styles.tableTh}>Name</th>
+                              <th style={styles.tableTh}>Division</th>
+                              <th style={styles.tableTh}>Action</th>
+                              <th style={styles.tableTh}>Status</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredStudents.length === 0 ? (
+                              <tr>
+                                <td colSpan={5} style={{ ...styles.noDataRow, textAlign: 'center' }}>No students found for this session class filter.</td>
+                              </tr>
+                            ) : filteredStudents.map(student => {
+                              const safeLogs = [...(Array.isArray(liveLogs) ? liveLogs : []), ...(Array.isArray(manualTodayLogs) ? manualTodayLogs : [])];
+                              const sessionRecord = safeLogs.find(l => {
+                                const matchStudent = (l.student_id && String(l.student_id) === String(student.id)) ||
+                                  (l.enrollment_no && String(l.enrollment_no).trim().toLowerCase() === String(student.enrollment_no || '').trim().toLowerCase());
+                                if (!matchStudent) return false;
+                                if (selectedSess.qr_session_id && String(l.qr_session_id) === String(selectedSess.qr_session_id)) return true;
+                                if (selectedSess.otp_id && String(l.otp_id) === String(selectedSess.otp_id)) return true;
+                                if (!selectedSess.qr_session_id && !selectedSess.otp_id && l.device_id === 'Manual') return true;
+                                return false;
+                              });
+
+                              const isPresent = sessionRecord && sessionRecord.status === 'Success';
+                              const isManual = sessionRecord && sessionRecord.device_id === 'Manual';
+                              const isPhone = isPresent && !isManual;
+                              const isActionPending = manualActionMsg.id === student.id;
+
+                              return (
+                                <tr key={student.id} style={{ transition: 'background 0.15s' }}>
+                                  <td style={{ ...styles.tableTd, fontWeight: '700', color: 'var(--primary)' }}>{student.roll_no || '-'}</td>
+                                  <td style={{ ...styles.tableTd, fontWeight: '600' }}>{student.name}</td>
+                                  <td style={styles.tableTd}>
+                                    {student.division ? (
+                                      <span style={{ padding: '2px 8px', background: 'rgba(245,158,11,0.15)', borderRadius: '6px', color: '#fbbf24', fontSize: '0.78rem', fontWeight: '700' }}>
+                                        {student.division}
+                                      </span>
+                                    ) : '-'}
+                                  </td>
+                                  <td style={styles.tableTd}>
+                                    {isActionPending && manualActionMsg.type === 'error' && manualActionMsg.text ? (
+                                      <span style={{ fontSize: '0.8rem', color: '#f87171', fontWeight: '600' }}>
+                                        {manualActionMsg.text}
+                                      </span>
+                                    ) : isPhone ? (
+                                      <button
+                                        disabled
+                                        style={{
+                                          padding: '6px 14px', borderRadius: '10px', fontSize: '0.8rem', fontWeight: '700',
+                                          border: '1.5px solid rgba(16,185,129,0.4)', background: 'rgba(16,185,129,0.12)',
+                                          color: '#34d399', cursor: 'not-allowed', display: 'inline-flex', alignItems: 'center', gap: '6px',
+                                          opacity: 0.95
+                                        }}
+                                        title="Attendance marked online via QR scan. Cannot be modified manually."
+                                      >
+                                        🔒 Marked via QR
+                                      </button>
+                                    ) : isPresent ? (
+                                      <button
+                                        onClick={() => handleManualUnmark(student, selectedSess)}
+                                        style={{
+                                          padding: '6px 14px', borderRadius: '10px', fontSize: '0.8rem', fontWeight: '600',
+                                          border: '1.5px solid rgba(239,68,68,0.5)', background: 'rgba(239,68,68,0.1)',
+                                          color: '#ef4444', cursor: 'pointer', transition: 'all 0.15s ease'
+                                        }}
+                                        title="Mark Absent for this Session"
+                                      >
+                                        Mark Absent
+                                      </button>
+                                    ) : (
+                                      <button
+                                        onClick={() => handleManualMark(student, selectedSess)}
+                                        style={{
+                                          padding: '6px 14px', borderRadius: '10px', fontSize: '0.8rem', fontWeight: '700',
+                                          border: 'none', background: 'linear-gradient(135deg, #f59e0b, #d97706)',
+                                          color: '#fff', cursor: 'pointer', boxShadow: '0 4px 12px rgba(245,158,11,0.3)',
+                                          transition: 'all 0.15s ease'
+                                        }}
+                                        title="Mark Present for this Session"
+                                      >
+                                        Mark Present
+                                      </button>
+                                    )}
+                                  </td>
+                                  <td style={styles.tableTd}>
+                                    {isPhone ? (
+                                      <span style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '6px',
+                                        padding: '5px 14px',
+                                        borderRadius: '20px',
+                                        background: 'rgba(34,197,94,0.15)',
+                                        color: '#4ade80',
+                                        fontSize: '0.78rem',
+                                        fontWeight: '700',
+                                        border: '1.5px solid rgba(34,197,94,0.35)',
+                                        boxShadow: '0 2px 8px rgba(34,197,94,0.15)'
+                                      }}>
+                                        <Smartphone size={13} /> Present (QR Online)
+                                      </span>
+                                    ) : isManual ? (
+                                      <span style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '6px',
+                                        padding: '5px 14px',
+                                        borderRadius: '20px',
+                                        background: 'rgba(245,158,11,0.15)',
+                                        color: '#fbbf24',
+                                        fontSize: '0.78rem',
+                                        fontWeight: '700',
+                                        border: '1.5px solid rgba(245,158,11,0.35)'
+                                      }}>
+                                        <ClipboardList size={13} /> Manual Present
+                                      </span>
+                                    ) : (
+                                      <span style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        padding: '5px 14px',
+                                        borderRadius: '20px',
+                                        background: 'rgba(239,68,68,0.1)',
+                                        color: '#f87171',
+                                        fontSize: '0.78rem',
+                                        fontWeight: '600',
+                                        border: '1.5px solid rgba(239,68,68,0.2)'
+                                      }}>
+                                        Absent
+                                      </span>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
                   );
-                }
+                })()}
+              </div>
+            )}
 
-                const targetSemNum = String(selectedSess.semester || '').replace(/\D/g, '');
-                let targetStudents = (studentsList || []).filter(s => {
-                  const sSemNum = String(s.semester || '').replace(/\D/g, '');
-                  if (targetSemNum && sSemNum !== targetSemNum) return false;
-                  return isDivMatch(s.division, selectedSess.division);
-                });
-                if (targetStudents.length === 0 && !targetSemNum && (studentsList || []).length > 0) {
-                  targetStudents = (studentsList || []).filter(s => isDivMatch(s.division, selectedSess.division));
-                  if (targetStudents.length === 0) {
-                    targetStudents = (studentsList || []);
-                  }
-                }
+            {/* TAB: LEAVE APPLICATIONS DIRECTORY */}
+            {activeTab === 'leaves' && (
+              <div style={styles.tabContent}>
+                <div className="glass-panel" style={{ padding: '24px', borderRadius: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
+                  <div>
+                    <h2 style={{ fontSize: '1.3rem', fontWeight: '700', color: 'var(--text-primary)', margin: 0, display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <FileText size={24} color="#f59e0b" />
+                      Student Leave Applications Directory
+                    </h2>
+                    <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', margin: '4px 0 0 0' }}>
+                      Review and approve or reject absence & leave requests submitted by students.
+                    </p>
+                  </div>
+                  <button className="btn btn-secondary" onClick={fetchAllLeaves} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '10px 16px' }}>
+                    <RefreshCw size={16} className={leavesLoading ? 'spin' : ''} />
+                    Refresh Requests
+                  </button>
+                </div>
 
-                const availableDivisions = (() => {
-                  const divSet = new Set();
-                  targetStudents.forEach(st => {
-                    if (st && st.division) divSet.add(String(st.division).trim().toUpperCase());
-                  });
-                  return Array.from(divSet).sort();
-                })();
-
-                const filteredStudents = targetStudents.filter(s => {
-                  if (manualDivFilter !== 'ALL' && !isDivMatch(s.division, manualDivFilter)) return false;
-                  if (manualSearchName) {
-                    const q = manualSearchName.toLowerCase().trim();
-                    const nameMatch = s.name && s.name.toLowerCase().includes(q);
-                    const rollMatch = s.roll_no && String(s.roll_no).includes(q);
-                    const enrollMatch = s.enrollment_no && String(s.enrollment_no).toLowerCase().includes(q);
-                    if (!nameMatch && !rollMatch && !enrollMatch) return false;
-                  }
-                  return true;
-                });
-
-                return (
-                  <div className="glass-panel" style={styles.cardPadding}>
-                    {/* Breadcrumb + Back */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '20px', flexWrap: 'wrap' }}>
-                      <button
-                        onClick={() => { setManualSessionFolder(null); setManualDivFilter('ALL'); setManualSearchName(''); }}
-                        className="btn btn-secondary"
-                        style={{ gap: '8px', fontSize: '0.82rem', padding: '8px 14px' }}
-                      >
-                        ← All Session Folders
-                      </button>
-                      <h3 style={{ ...styles.cardTitle, margin: 0 }}>
-                        Session {selectedSess.sessionNumber} Folder Directory
-                      </h3>
-                      <span style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        fontSize: '0.82rem',
-                        fontWeight: '600',
-                        color: 'var(--text-secondary)',
-                        background: 'rgba(255,255,255,0.05)',
-                        padding: '4px 10px',
-                        borderRadius: '8px',
-                        border: '1px solid rgba(255,255,255,0.1)'
-                      }}>
-                        <Calendar size={14} color="#f59e0b" />
-                        Date: {manualDate}
-                      </span>
-                      <span style={{ fontSize: '0.85rem', color: '#f59e0b', fontWeight: '600', marginLeft: 'auto' }}>
-                        Target: Sem {selectedSess.semester || '?'} {selectedSess.division && String(selectedSess.division).trim().toUpperCase() !== 'ALL' ? `(Division ${selectedSess.division})` : '(All Divisions)'} {selectedSess.subject ? `• 📚 ${selectedSess.subject}` : ''}
-                      </span>
-                    </div>
-
-                    {/* Search & Filters */}
-                    <div style={{ display: 'flex', gap: '12px', marginBottom: '20px', flexWrap: 'wrap', alignItems: 'center' }}>
-                      {/* Search Input */}
-                      <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
-                        <Search size={14} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-                        <input
-                          className="glass-input"
-                          style={{ paddingLeft: '36px', width: '100%', boxSizing: 'border-box' }}
-                          placeholder="Search student by name, roll no..."
-                          value={manualSearchName}
-                          onChange={e => setManualSearchName(e.target.value)}
-                        />
-                      </div>
-
-                      {/* Division Filter Dropdown */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <span style={{ fontSize: '0.82rem', fontWeight: '600', color: 'var(--text-secondary)' }}>Division:</span>
-                        <select
-                          className="glass-input"
-                          value={manualDivFilter}
-                          onChange={e => setManualDivFilter(e.target.value)}
-                          style={{ padding: '8px 12px', fontSize: '0.85rem', borderRadius: '8px' }}
-                        >
-                          <option value="ALL">All Divisions</option>
-                          {availableDivisions.map(div => (
-                            <option key={div} value={div}>Division {div}</option>
-                          ))}
-                        </select>
-                      </div>
-
-                      {(manualSearchName || manualDivFilter !== 'ALL') && (
-                        <button
-                          onClick={() => { setManualSearchName(''); setManualDivFilter('ALL'); }}
-                          className="btn btn-secondary"
-                          style={{ padding: '6px 12px', fontSize: '0.8rem' }}
-                        >
-                          Clear Filters
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Students Table */}
-                    <div style={{ overflowX: 'auto' }}>
-                      <table style={{ ...styles.table, minWidth: '600px' }}>
-                        <thead>
-                          <tr style={{ background: 'rgba(255,255,255,0.03)' }}>
-                            <th style={styles.tableTh}>Roll No</th>
-                            <th style={styles.tableTh}>Name</th>
-                            <th style={styles.tableTh}>Division</th>
-                            <th style={styles.tableTh}>Action</th>
-                            <th style={styles.tableTh}>Status</th>
+                <div className="glass-panel" style={{ padding: '24px', borderRadius: '16px' }}>
+                  <div className="custom-table-container">
+                    <table className="custom-table">
+                      <thead>
+                        <tr>
+                          <th>Student Details</th>
+                          <th>Leave Type</th>
+                          <th>Dates</th>
+                          <th>Request Date</th>
+                          <th>Status</th>
+                          <th style={{ textAlign: 'center' }}>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {allLeaves.length === 0 ? (
+                          <tr>
+                            <td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '30px' }}>
+                              No student leave applications found.
+                            </td>
                           </tr>
-                        </thead>
-                        <tbody>
-                          {filteredStudents.length === 0 ? (
-                            <tr>
-                              <td colSpan={5} style={{ ...styles.noDataRow, textAlign: 'center' }}>No students found for this session class filter.</td>
-                            </tr>
-                          ) : filteredStudents.map(student => {
-                            const safeLogs = [...(Array.isArray(liveLogs) ? liveLogs : []), ...(Array.isArray(manualTodayLogs) ? manualTodayLogs : [])];
-                            const sessionRecord = safeLogs.find(l => {
-                              const matchStudent = (l.student_id && String(l.student_id) === String(student.id)) ||
-                                (l.enrollment_no && String(l.enrollment_no).trim().toLowerCase() === String(student.enrollment_no || '').trim().toLowerCase());
-                              if (!matchStudent) return false;
-                              if (selectedSess.qr_session_id && String(l.qr_session_id) === String(selectedSess.qr_session_id)) return true;
-                              if (selectedSess.otp_id && String(l.otp_id) === String(selectedSess.otp_id)) return true;
-                              if (!selectedSess.qr_session_id && !selectedSess.otp_id && l.device_id === 'Manual') return true;
-                              return false;
-                            });
-
-                            const isPresent = sessionRecord && sessionRecord.status === 'Success';
-                            const isManual = sessionRecord && sessionRecord.device_id === 'Manual';
-                            const isPhone = isPresent && !isManual;
-                            const isActionPending = manualActionMsg.id === student.id;
+                        ) : (
+                          allLeaves.map((l) => {
+                            const matchedStu = (studentsList || []).find(s => String(s.id) === String(l.student_id) || s.enrollment_no === l.enrollment_no);
+                            const rollNum = l.roll_no || l.roll || (matchedStu ? (matchedStu.roll_no || matchedStu.roll) : '') || 'N/A';
 
                             return (
-                              <tr key={student.id} style={{ transition: 'background 0.15s' }}>
-                                <td style={{ ...styles.tableTd, fontWeight: '700', color: 'var(--primary)' }}>{student.roll_no || '-'}</td>
-                                <td style={{ ...styles.tableTd, fontWeight: '600' }}>{student.name}</td>
-                                <td style={styles.tableTd}>
-                                  {student.division ? (
-                                    <span style={{ padding: '2px 8px', background: 'rgba(245,158,11,0.15)', borderRadius: '6px', color: '#fbbf24', fontSize: '0.78rem', fontWeight: '700' }}>
-                                      {student.division}
-                                    </span>
-                                  ) : '-'}
-                                </td>
-                                <td style={styles.tableTd}>
-                                  {isActionPending && manualActionMsg.type === 'error' && manualActionMsg.text ? (
-                                    <span style={{ fontSize: '0.8rem', color: '#f87171', fontWeight: '600' }}>
-                                      {manualActionMsg.text}
-                                    </span>
-                                  ) : isPhone ? (
-                                    <button
-                                      disabled
-                                      style={{
-                                        padding: '6px 14px', borderRadius: '10px', fontSize: '0.8rem', fontWeight: '700',
-                                        border: '1.5px solid rgba(16,185,129,0.4)', background: 'rgba(16,185,129,0.12)',
-                                        color: '#34d399', cursor: 'not-allowed', display: 'inline-flex', alignItems: 'center', gap: '6px',
-                                        opacity: 0.95
-                                      }}
-                                      title="Attendance marked online via QR scan. Cannot be modified manually."
-                                    >
-                                      🔒 Marked via QR
-                                    </button>
-                                  ) : isPresent ? (
-                                    <button
-                                      onClick={() => handleManualUnmark(student, selectedSess)}
-                                      style={{
-                                        padding: '6px 14px', borderRadius: '10px', fontSize: '0.8rem', fontWeight: '600',
-                                        border: '1.5px solid rgba(239,68,68,0.5)', background: 'rgba(239,68,68,0.1)',
-                                        color: '#ef4444', cursor: 'pointer', transition: 'all 0.15s ease'
-                                      }}
-                                      title="Mark Absent for this Session"
-                                    >
-                                      Mark Absent
-                                    </button>
-                                  ) : (
-                                    <button
-                                      onClick={() => handleManualMark(student, selectedSess)}
-                                      style={{
-                                        padding: '6px 14px', borderRadius: '10px', fontSize: '0.8rem', fontWeight: '700',
-                                        border: 'none', background: 'linear-gradient(135deg, #f59e0b, #d97706)',
-                                        color: '#fff', cursor: 'pointer', boxShadow: '0 4px 12px rgba(245,158,11,0.3)',
-                                        transition: 'all 0.15s ease'
-                                      }}
-                                      title="Mark Present for this Session"
-                                    >
-                                      Mark Present
-                                    </button>
-                                  )}
-                                </td>
-                                <td style={styles.tableTd}>
-                                  {isPhone ? (
-                                    <span style={{
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: '6px',
-                                      padding: '5px 14px',
-                                      borderRadius: '20px',
-                                      background: 'rgba(34,197,94,0.15)',
-                                      color: '#4ade80',
-                                      fontSize: '0.78rem',
-                                      fontWeight: '700',
-                                      border: '1.5px solid rgba(34,197,94,0.35)',
-                                      boxShadow: '0 2px 8px rgba(34,197,94,0.15)'
-                                    }}>
-                                      <Smartphone size={13} /> Present (QR Online)
-                                    </span>
-                                  ) : isManual ? (
-                                    <span style={{
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: '6px',
-                                      padding: '5px 14px',
-                                      borderRadius: '20px',
-                                      background: 'rgba(245,158,11,0.15)',
-                                      color: '#fbbf24',
-                                      fontSize: '0.78rem',
-                                      fontWeight: '700',
-                                      border: '1.5px solid rgba(245,158,11,0.35)'
-                                    }}>
-                                      <ClipboardList size={13} /> Manual Present
-                                    </span>
-                                  ) : (
-                                    <span style={{
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      padding: '5px 14px',
-                                      borderRadius: '20px',
-                                      background: 'rgba(239,68,68,0.1)',
-                                      color: '#f87171',
-                                      fontSize: '0.78rem',
-                                      fontWeight: '600',
-                                      border: '1.5px solid rgba(239,68,68,0.2)'
-                                    }}>
-                                      Absent
-                                    </span>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-          )}
-
-          {/* TAB: LEAVE APPLICATIONS DIRECTORY */}
-          {activeTab === 'leaves' && (
-            <div style={styles.tabContent}>
-              <div className="glass-panel" style={{ padding: '24px', borderRadius: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
-                <div>
-                  <h2 style={{ fontSize: '1.3rem', fontWeight: '700', color: 'var(--text-primary)', margin: 0, display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <FileText size={24} color="#f59e0b" />
-                    Student Leave Applications Directory
-                  </h2>
-                  <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', margin: '4px 0 0 0' }}>
-                    Review and approve or reject absence & leave requests submitted by students.
-                  </p>
-                </div>
-                <button className="btn btn-secondary" onClick={fetchAllLeaves} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '10px 16px' }}>
-                  <RefreshCw size={16} className={leavesLoading ? 'spin' : ''} />
-                  Refresh Requests
-                </button>
-              </div>
-
-              <div className="glass-panel" style={{ padding: '24px', borderRadius: '16px' }}>
-                <div className="custom-table-container">
-                  <table className="custom-table">
-                    <thead>
-                      <tr>
-                        <th>Student Details</th>
-                        <th>Leave Type</th>
-                        <th>Dates</th>
-                        <th>Request Date</th>
-                        <th>Status</th>
-                        <th style={{ textAlign: 'center' }}>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {allLeaves.length === 0 ? (
-                        <tr>
-                          <td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '30px' }}>
-                            No student leave applications found.
-                          </td>
-                        </tr>
-                      ) : (
-                        allLeaves.map((l) => {
-                          const matchedStu = (studentsList || []).find(s => String(s.id) === String(l.student_id) || s.enrollment_no === l.enrollment_no);
-                          const rollNum = l.roll_no || l.roll || (matchedStu ? (matchedStu.roll_no || matchedStu.roll) : '') || 'N/A';
-
-                          return (
-                            <React.Fragment key={l.id}>
-                              <tr>
-                                <td>
-                                  <div style={{ fontWeight: '700', color: 'var(--text-primary)' }}>{l.student_name || 'Student'}</div>
-                                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                                    Roll: {rollNum} • Sem {l.semester} (Div {l.division || 'A'})
-                                  </div>
-                                  <div style={{ fontSize: '0.76rem', color: '#60a5fa', fontWeight: '600', marginTop: '2px' }}>
-                                    To: {l.recipient_name || 'All Admin & Faculty'}
-                                  </div>
-                                </td>
-                                <td>
-                                  <span style={{ fontWeight: '600', color: '#d97706', background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.25)', padding: '6px 12px', borderRadius: '8px', fontSize: '0.82rem', whiteSpace: 'nowrap', display: 'inline-block' }}>
-                                    {l.type}
-                                  </span>
-                                </td>
-                                <td>
-                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '0.84rem' }}>
-                                    <div style={{ fontWeight: '600', color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
-                                      From: {formatDateDDMMYYYY(l.from_date || l.from)}
+                              <React.Fragment key={l.id}>
+                                <tr>
+                                  <td>
+                                    <div style={{ fontWeight: '700', color: 'var(--text-primary)' }}>{l.student_name || 'Student'}</div>
+                                    <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                                      Roll: {rollNum} • Sem {l.semester} (Div {l.division || 'A'})
                                     </div>
-                                    <div style={{ fontWeight: '600', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
-                                      To: {formatDateDDMMYYYY(l.to_date || l.to)}
+                                    <div style={{ fontSize: '0.76rem', color: '#60a5fa', fontWeight: '600', marginTop: '2px' }}>
+                                      To: {l.recipient_name || 'All Admin & Faculty'}
                                     </div>
-                                  </div>
-                                </td>
-                                <td style={{ fontSize: '0.84rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                                  {formatDateDDMMYYYY(l.date_submitted || l.dateSubmitted)}
-                                </td>
-                                <td>
-                                  <span className={`status-badge ${l.status === 'Approved' ? 'success' : l.status === 'Pending' ? 'warning' : 'failed'}`} style={{ whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px' }}>
-                                    {l.status === 'Approved' ? '🟢 Approved' : l.status === 'Pending' ? '🟡 Pending Review' : '🔴 Rejected'}
-                                  </span>
-                                </td>
-                                <td style={{ textAlign: 'center' }}>
-                                  <div style={{ ...styles.actionButtonContainer, justifyContent: 'center' }}>
-                                    <button
-                                      className="btn btn-success"
-                                      disabled={l.status === 'Approved'}
-                                      onClick={() => handleUpdateLeaveStatus(l.id, 'Approved')}
-                                      style={{
-                                        ...styles.actionBtn,
-                                        opacity: l.status === 'Approved' ? 0.4 : 1,
-                                        cursor: l.status === 'Approved' ? 'not-allowed' : 'pointer'
-                                      }}
-                                      title="Approve Leave Application"
-                                    >
-                                      <Check size={16} />
-                                    </button>
-                                    <button
-                                      className="btn btn-secondary"
-                                      disabled={l.status === 'Rejected'}
-                                      onClick={() => handleUpdateLeaveStatus(l.id, 'Rejected')}
-                                      style={{
-                                        ...styles.actionBtn,
-                                        background: l.status === 'Rejected' ? 'rgba(239, 68, 68, 0.2)' : 'rgba(239, 68, 68, 0.15)',
-                                        color: '#ef4444',
-                                        border: '1px solid rgba(239, 68, 68, 0.3)',
-                                        opacity: l.status === 'Rejected' ? 0.4 : 1,
-                                        cursor: l.status === 'Rejected' ? 'not-allowed' : 'pointer'
-                                      }}
-                                      title="Reject Leave Application"
-                                    >
-                                      <X size={16} />
-                                    </button>
-                                    <button
-                                      className="btn btn-danger"
-                                      onClick={() => handleDeleteLeave(l.id)}
-                                      style={styles.actionBtn}
-                                      title="Delete Leave Application Record"
-                                    >
-                                      <Trash2 size={16} />
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                              <tr key={`reason-${l.id}`} style={{ background: 'rgba(255, 255, 255, 0.02)', borderBottom: '1.5px solid var(--border-light)' }}>
-                                <td colSpan="6" style={{ padding: '8px 16px 12px 16px', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
-                                    <div>
-                                      📝 <strong style={{ color: 'var(--text-primary)' }}>Reason / Remarks:</strong> {l.reason || 'No detailed reason provided.'}
-                                    </div>
-                                    {l.attachment && (
-                                      <div>
-                                        <a
-                                          href={l.attachment}
-                                          download={l.file_name || `Leave_Attachment_${l.id}`}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="btn btn-sm btn-primary"
-                                          style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', fontSize: '0.8rem', borderRadius: '8px', textDecoration: 'none', background: '#2563eb', color: '#fff', fontWeight: '600' }}
-                                        >
-                                          <Paperclip size={14} /> Download File ({l.file_name || 'Attachment'})
-                                        </a>
+                                  </td>
+                                  <td>
+                                    <span style={{ fontWeight: '600', color: '#d97706', background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.25)', padding: '6px 12px', borderRadius: '8px', fontSize: '0.82rem', whiteSpace: 'nowrap', display: 'inline-block' }}>
+                                      {l.type}
+                                    </span>
+                                  </td>
+                                  <td>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '0.84rem' }}>
+                                      <div style={{ fontWeight: '600', color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
+                                        From: {formatDateDDMMYYYY(l.from_date || l.from)}
                                       </div>
-                                    )}
-                                  </div>
-                                </td>
-                              </tr>
-                            </React.Fragment>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
+                                      <div style={{ fontWeight: '600', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+                                        To: {formatDateDDMMYYYY(l.to_date || l.to)}
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td style={{ fontSize: '0.84rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                                    {formatDateDDMMYYYY(l.date_submitted || l.dateSubmitted)}
+                                  </td>
+                                  <td>
+                                    <span className={`status-badge ${l.status === 'Approved' ? 'success' : l.status === 'Pending' ? 'warning' : 'failed'}`} style={{ whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px' }}>
+                                      {l.status === 'Approved' ? '🟢 Approved' : l.status === 'Pending' ? '🟡 Pending Review' : '🔴 Rejected'}
+                                    </span>
+                                  </td>
+                                  <td style={{ textAlign: 'center' }}>
+                                    <div style={{ ...styles.actionButtonContainer, justifyContent: 'center' }}>
+                                      <button
+                                        className="btn btn-success"
+                                        disabled={l.status === 'Approved'}
+                                        onClick={() => handleUpdateLeaveStatus(l.id, 'Approved')}
+                                        style={{
+                                          ...styles.actionBtn,
+                                          opacity: l.status === 'Approved' ? 0.4 : 1,
+                                          cursor: l.status === 'Approved' ? 'not-allowed' : 'pointer'
+                                        }}
+                                        title="Approve Leave Application"
+                                      >
+                                        <Check size={16} />
+                                      </button>
+                                      <button
+                                        className="btn btn-secondary"
+                                        disabled={l.status === 'Rejected'}
+                                        onClick={() => handleUpdateLeaveStatus(l.id, 'Rejected')}
+                                        style={{
+                                          ...styles.actionBtn,
+                                          background: l.status === 'Rejected' ? 'rgba(239, 68, 68, 0.2)' : 'rgba(239, 68, 68, 0.15)',
+                                          color: '#ef4444',
+                                          border: '1px solid rgba(239, 68, 68, 0.3)',
+                                          opacity: l.status === 'Rejected' ? 0.4 : 1,
+                                          cursor: l.status === 'Rejected' ? 'not-allowed' : 'pointer'
+                                        }}
+                                        title="Reject Leave Application"
+                                      >
+                                        <X size={16} />
+                                      </button>
+                                      <button
+                                        className="btn btn-danger"
+                                        onClick={() => handleDeleteLeave(l.id)}
+                                        style={styles.actionBtn}
+                                        title="Delete Leave Application Record"
+                                      >
+                                        <Trash2 size={16} />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                                <tr key={`reason-${l.id}`} style={{ background: 'rgba(255, 255, 255, 0.02)', borderBottom: '1.5px solid var(--border-light)' }}>
+                                  <td colSpan="6" style={{ padding: '8px 16px 12px 16px', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+                                      <div>
+                                        📝 <strong style={{ color: 'var(--text-primary)' }}>Reason / Remarks:</strong> {l.reason || 'No detailed reason provided.'}
+                                      </div>
+                                      {l.attachment && (
+                                        <div>
+                                          <a
+                                            href={l.attachment}
+                                            download={l.file_name || `Leave_Attachment_${l.id}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="btn btn-sm btn-primary"
+                                            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', fontSize: '0.8rem', borderRadius: '8px', textDecoration: 'none', background: '#2563eb', color: '#fff', fontWeight: '600' }}
+                                          >
+                                            <Paperclip size={14} /> Download File ({l.file_name || 'Attachment'})
+                                          </a>
+                                        </div>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              </React.Fragment>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
-        </main>
-      </div>
+            )}
+          </main>
+        </div>
 
-      {/* ===== SEMESTER, DIVISION & SUBJECT SELECT MODAL FOR GENERATION ===== */}
-      {semesterModal && (
-        <div
-          style={{
-            position: 'fixed', top: 0, left: 0,
-            width: '100dvw', height: '100dvh', minHeight: '100%',
-            zIndex: 999999,
-            background: 'rgba(15, 23, 42, 0.75)',
-            backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            padding: '16px', boxSizing: 'border-box'
-          }}
-          onClick={() => setSemesterModal(null)}
-        >
+        {/* ===== SEMESTER, DIVISION & SUBJECT SELECT MODAL FOR GENERATION ===== */}
+        {semesterModal && (
           <div
             style={{
-              width: '100%', maxWidth: '440px', borderRadius: '20px',
-              padding: isMobile ? '20px 16px' : '28px',
-              maxHeight: '90dvh', overflowY: 'auto',
-              position: 'relative', textAlign: 'center',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
-              background: '#ffffff',
-              color: '#000000',
-              border: '1px solid #e2e8f0'
+              position: 'fixed', top: 0, left: 0,
+              width: '100dvw', height: '100dvh', minHeight: '100%',
+              zIndex: 999999,
+              background: 'rgba(15, 23, 42, 0.75)',
+              backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              padding: '16px', boxSizing: 'border-box'
             }}
-            onClick={e => e.stopPropagation()}
+            onClick={() => setSemesterModal(null)}
           >
-            <button
-              onClick={() => setSemesterModal(null)}
+            <div
               style={{
-                position: 'absolute', top: '16px', right: '16px', background: 'none',
-                border: 'none', color: '#000000', cursor: 'pointer', fontSize: '1.4rem', fontWeight: 'bold'
+                width: '100%', maxWidth: '440px', borderRadius: '20px',
+                padding: isMobile ? '20px 16px' : '28px',
+                maxHeight: '90dvh', overflowY: 'auto',
+                position: 'relative', textAlign: 'center',
+                boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
+                background: '#ffffff',
+                color: '#000000',
+                border: '1px solid #e2e8f0'
               }}
-            >✕</button>
+              onClick={e => e.stopPropagation()}
+            >
+              <button
+                onClick={() => setSemesterModal(null)}
+                style={{
+                  position: 'absolute', top: '16px', right: '16px', background: 'none',
+                  border: 'none', color: '#000000', cursor: 'pointer', fontSize: '1.4rem', fontWeight: 'bold'
+                }}
+              >✕</button>
 
-            <h3 style={{ fontSize: '1.25rem', fontWeight: '800', color: '#000000', marginBottom: '6px' }}>
-              Start {semesterModal === 'qr' ? 'QR Code' : 'OTP'} Session
-            </h3>
-            <p style={{ color: '#000000', fontSize: '0.88rem', fontWeight: '600', marginBottom: '20px' }}>
-              Select assigned semester, division & teaching subject:
-            </p>
+              <h3 style={{ fontSize: '1.25rem', fontWeight: '800', color: '#000000', marginBottom: '6px' }}>
+                Start {semesterModal === 'qr' ? 'QR Code' : 'OTP'} Session
+              </h3>
+              <p style={{ color: '#000000', fontSize: '0.88rem', fontWeight: '600', marginBottom: '20px' }}>
+                Select assigned semester, division & teaching subject:
+              </p>
 
-            {allFacultySubjects.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '12px 0' }}>
-                <div style={{ fontSize: '2.2rem', marginBottom: '10px' }}>⚠️</div>
-                <h4 style={{ color: '#d97706', fontSize: '1.08rem', fontWeight: '800', margin: '0 0 8px 0' }}>
-                  No Subjects Mapped!
-                </h4>
-                <p style={{ color: '#000000', fontSize: '0.88rem', fontWeight: '600', margin: '0 0 20px 0', lineHeight: '1.5' }}>
-                  Aapke account me koi teaching subject mapped nahi hai. Admin panel se is Faculty ko subject assign karayein tabhi session start kar payenge.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setSemesterModal(null)}
-                  className="btn btn-secondary"
-                  style={{ width: '100%', padding: '10px 16px', fontWeight: '700', borderRadius: '10px', background: '#e2e8f0', color: '#000000', border: 'none', cursor: 'pointer' }}
-                >
-                  Close
-                </button>
-              </div>
-            ) : (
-              <>
-                {/* Step 1: Assigned Semesters Only */}
-                <div style={{ textAlign: 'left', marginBottom: '16px' }}>
-                  <label style={{ fontSize: '0.88rem', fontWeight: '800', color: '#000000', display: 'block', marginBottom: '8px' }}>
-                    1️⃣ Select Semester:
-                  </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
-                    {assignedSemesters.map(s => (
-                      <button
-                        key={s}
-                        type="button"
-                        onClick={() => handleSelectSemesterForModal(String(s))}
-                        style={{
-                          padding: '10px 6px', borderRadius: '10px', fontWeight: '700',
-                          fontSize: '0.85rem', cursor: 'pointer', transition: 'all 0.15s ease',
-                          border: selectedSemester === String(s) ? '2px solid #f59e0b' : '1px solid #cbd5e1',
-                          background: selectedSemester === String(s) ? 'rgba(124, 58, 237, 0.12)' : '#f8fafc',
-                          color: selectedSemester === String(s) ? '#f59e0b' : '#000000'
-                        }}
-                      >
-                        Sem {s}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Step 2: Division Selection (Conditional on Selected Semester) */}
-                {selectedSemester && (
-                  <div style={{ textAlign: 'left', marginBottom: '16px', paddingTop: '14px', borderTop: '1px solid #e2e8f0' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                      <label style={{ fontSize: '0.88rem', fontWeight: '800', color: '#000000', margin: 0 }}>
-                        2️⃣ Select Division (Sem {selectedSemester}):
-                      </label>
-                      {selectedDivision && (
-                        <span style={{ fontSize: '0.78rem', fontWeight: '700', color: '#d97706', background: '#fffbeb', padding: '2px 8px', borderRadius: '6px', border: '1px solid #fde68a' }}>
-                          Selected: {selectedDivision === 'ALL' ? 'All Divisions' : `Div ${selectedDivision}`}
-                        </span>
-                      )}
-                    </div>
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        onClick={() => handleSelectDivisionForModal('ALL')}
-                        style={{
-                          padding: '7px 14px', borderRadius: '8px', fontWeight: '700',
-                          fontSize: '0.82rem', cursor: 'pointer', transition: 'all 0.15s ease',
-                          border: selectedDivision === 'ALL' ? '2px solid #f59e0b' : '1px solid #cbd5e1',
-                          background: selectedDivision === 'ALL' ? '#fffbeb' : '#f8fafc',
-                          color: selectedDivision === 'ALL' ? '#f59e0b' : '#000000',
-                          boxShadow: selectedDivision === 'ALL' ? '0 2px 8px rgba(245, 158, 11, 0.2)' : 'none'
-                        }}
-                      >
-                        All Divisions
-                      </button>
-                      {availableDivisions.map(d => (
-                        <button
-                          key={d}
-                          type="button"
-                          onClick={() => handleSelectDivisionForModal(d)}
-                          style={{
-                            padding: '7px 16px', borderRadius: '8px', fontWeight: '700',
-                            fontSize: '0.82rem', cursor: 'pointer', transition: 'all 0.15s ease',
-                            border: selectedDivision === d ? '2px solid #f59e0b' : '1px solid #cbd5e1',
-                            background: selectedDivision === d ? '#fffbeb' : '#f8fafc',
-                            color: selectedDivision === d ? '#f59e0b' : '#000000',
-                            boxShadow: selectedDivision === d ? '0 2px 8px rgba(245, 158, 11, 0.2)' : 'none'
-                          }}
-                        >
-                          Div {d}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Step 3: Subject Selection (Filtered for Selected Semester, shown only after Division is selected) */}
-                {selectedSemester && selectedDivision && (
-                  <div style={{ textAlign: 'left', marginBottom: '20px', paddingTop: '14px', borderTop: '1px solid #e2e8f0' }}>
-                    <label style={{ fontSize: '0.88rem', fontWeight: '800', color: '#000000', display: 'block', marginBottom: '8px' }}>
-                      3️⃣ Select Subject (Sem {selectedSemester}{selectedDivision !== 'ALL' ? `, Div ${selectedDivision}` : ''}):
-                    </label>
-                    {availableSubjectsForSem.length > 0 ? (
-                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                        {availableSubjectsForSem.map((subObj, subIdx) => {
-                          const subName = String(subObj.subjectName || subObj.name || subObj.subject_name || subObj.subject || subObj.title || '').trim();
-                          const shortName = String(subObj.shortName || subObj.short_name || subObj.shortCode || subObj.short_code || subObj.short || subObj.alias || '').trim();
-                          const subCode = String(subObj.code || subObj.subjectCode || subObj.subject_code || '').trim();
-                          const subType = subObj.type || subObj.subjectType || subObj.subject_type || subObj.category || 'Theory';
-
-                          const isValidText = (str) => Boolean(str && str !== '-' && str !== '--' && str !== 'null' && str !== 'undefined');
-
-                          let subLabel = '';
-                          if (isValidText(shortName)) {
-                            subLabel = shortName;
-                          } else if (isValidText(subName)) {
-                            subLabel = subName;
-                          } else if (isValidText(subCode)) {
-                            subLabel = subCode;
-                          } else {
-                            subLabel = 'Subject';
-                          }
-
-                          const displayName = isValidText(subName) ? subName : subLabel;
-
-                          const subUniqueKey = subObj.id ? String(subObj.id) : `${subLabel}_${subType}_${subCode}_${subIdx}`;
-                          const fullSubValue = subCode ? `${subLabel} (${subCode})` : `${subLabel} (${subType})`;
-                          const isSelected = selectedSubjectKey === subUniqueKey || selectedSubject === fullSubValue || selectedSubject === subLabel;
-
-                          return (
-                            <button
-                              key={subIdx}
-                              type="button"
-                              title={`${displayName} (${subType})`}
-                              onClick={() => {
-                                setSelectedSubjectKey(subUniqueKey);
-                                setSelectedSubject(fullSubValue);
-                              }}
-                              style={{
-                                padding: '8px 14px', borderRadius: '12px', fontWeight: '700',
-                                fontSize: '0.84rem', cursor: 'pointer', transition: 'all 0.15s ease',
-                                border: isSelected ? '2px solid #f59e0b' : '1px solid #cbd5e1',
-                                background: isSelected ? 'rgba(124, 58, 237, 0.12)' : '#f8fafc',
-                                color: isSelected ? '#f59e0b' : '#000000',
-                                display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-start',
-                                gap: '4px', textAlign: 'left'
-                              }}
-                            >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '800', color: isSelected ? '#f59e0b' : '#000000' }}>
-                                📚 {subLabel}
-                              </div>
-                              <div style={{
-                                fontSize: '0.72rem',
-                                fontWeight: '700',
-                                padding: '2px 8px',
-                                borderRadius: '6px',
-                                background: isSelected ? '#f59e0b' : '#e2e8f0',
-                                color: isSelected ? '#ffffff' : '#334155',
-                                letterSpacing: '0.02em'
-                              }}>
-                                {subType} {subCode ? `(${subCode})` : ''}
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <div style={{
-                        background: '#fffbeb',
-                        border: '1px solid #fde68a',
-                        borderRadius: '12px',
-                        padding: '12px 14px',
-                        color: '#92400e',
-                        fontSize: '0.84rem',
-                        lineHeight: '1.4'
-                      }}>
-                        ⚠️ <strong>No Subject Mapped for Sem {selectedSemester}</strong><br />
-                        Admin panel se is semester ke liye subject assign hone ke baad hi attendance session generate ho sakega.
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', gap: '12px', marginTop: '10px' }}>
+              {allFacultySubjects.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '12px 0' }}>
+                  <div style={{ fontSize: '2.2rem', marginBottom: '10px' }}>⚠️</div>
+                  <h4 style={{ color: '#d97706', fontSize: '1.08rem', fontWeight: '800', margin: '0 0 8px 0' }}>
+                    No Subjects Mapped!
+                  </h4>
+                  <p style={{ color: '#000000', fontSize: '0.88rem', fontWeight: '600', margin: '0 0 20px 0', lineHeight: '1.5' }}>
+                    Aapke account me koi teaching subject mapped nahi hai. Admin panel se is Faculty ko subject assign karayein tabhi session start kar payenge.
+                  </p>
                   <button
                     type="button"
                     onClick={() => setSemesterModal(null)}
                     className="btn btn-secondary"
-                    style={{ flex: 1, padding: '10px 16px', fontWeight: '700', borderRadius: '10px', background: '#e2e8f0', color: '#000000', border: 'none', cursor: 'pointer' }}
+                    style={{ width: '100%', padding: '10px 16px', fontWeight: '700', borderRadius: '10px', background: '#e2e8f0', color: '#000000', border: 'none', cursor: 'pointer' }}
                   >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={confirmSemesterAndGenerate}
-                    className="btn btn-primary"
-                    style={{
-                      flex: 1,
-                      padding: '10px 16px',
-                      fontWeight: '800',
-                      borderRadius: '10px',
-                      background: (!selectedSemester || !selectedDivision || availableSubjectsForSem.length === 0 || !selectedSubject) ? '#cbd5e1' : 'linear-gradient(135deg, #f59e0b, #d97706)',
-                      color: (!selectedSemester || !selectedDivision || availableSubjectsForSem.length === 0 || !selectedSubject) ? '#64748b' : '#ffffff',
-                      border: 'none',
-                      cursor: (!selectedSemester || !selectedDivision || availableSubjectsForSem.length === 0 || !selectedSubject) ? 'not-allowed' : 'pointer',
-                      boxShadow: (!selectedSemester || !selectedDivision || availableSubjectsForSem.length === 0 || !selectedSubject) ? 'none' : '0 4px 14px rgba(245, 158, 11, 0.35)'
-                    }}
-                    disabled={!selectedSemester || !selectedDivision || availableSubjectsForSem.length === 0 || !selectedSubject}
-                  >
-                    Start Session →
+                    Close
                   </button>
                 </div>
-              </>
-            )}
+              ) : (
+                <>
+                  {/* Step 1: Assigned Semesters Only */}
+                  <div style={{ textAlign: 'left', marginBottom: '16px' }}>
+                    <label style={{ fontSize: '0.88rem', fontWeight: '800', color: '#000000', display: 'block', marginBottom: '8px' }}>
+                      1️⃣ Select Semester:
+                    </label>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
+                      {assignedSemesters.map(s => (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => handleSelectSemesterForModal(String(s))}
+                          style={{
+                            padding: '10px 6px', borderRadius: '10px', fontWeight: '700',
+                            fontSize: '0.85rem', cursor: 'pointer', transition: 'all 0.15s ease',
+                            border: selectedSemester === String(s) ? '2px solid #f59e0b' : '1px solid #cbd5e1',
+                            background: selectedSemester === String(s) ? 'rgba(124, 58, 237, 0.12)' : '#f8fafc',
+                            color: selectedSemester === String(s) ? '#f59e0b' : '#000000'
+                          }}
+                        >
+                          Sem {s}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Step 2: Division Selection (Conditional on Selected Semester) */}
+                  {selectedSemester && (
+                    <div style={{ textAlign: 'left', marginBottom: '16px', paddingTop: '14px', borderTop: '1px solid #e2e8f0' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                        <label style={{ fontSize: '0.88rem', fontWeight: '800', color: '#000000', margin: 0 }}>
+                          2️⃣ Select Division (Sem {selectedSemester}):
+                        </label>
+                        {selectedDivision && (
+                          <span style={{ fontSize: '0.78rem', fontWeight: '700', color: '#d97706', background: '#fffbeb', padding: '2px 8px', borderRadius: '6px', border: '1px solid #fde68a' }}>
+                            Selected: {selectedDivision === 'ALL' ? 'All Divisions' : `Div ${selectedDivision}`}
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectDivisionForModal('ALL')}
+                          style={{
+                            padding: '7px 14px', borderRadius: '8px', fontWeight: '700',
+                            fontSize: '0.82rem', cursor: 'pointer', transition: 'all 0.15s ease',
+                            border: selectedDivision === 'ALL' ? '2px solid #f59e0b' : '1px solid #cbd5e1',
+                            background: selectedDivision === 'ALL' ? '#fffbeb' : '#f8fafc',
+                            color: selectedDivision === 'ALL' ? '#f59e0b' : '#000000',
+                            boxShadow: selectedDivision === 'ALL' ? '0 2px 8px rgba(245, 158, 11, 0.2)' : 'none'
+                          }}
+                        >
+                          All Divisions
+                        </button>
+                        {availableDivisions.map(d => (
+                          <button
+                            key={d}
+                            type="button"
+                            onClick={() => handleSelectDivisionForModal(d)}
+                            style={{
+                              padding: '7px 16px', borderRadius: '8px', fontWeight: '700',
+                              fontSize: '0.82rem', cursor: 'pointer', transition: 'all 0.15s ease',
+                              border: selectedDivision === d ? '2px solid #f59e0b' : '1px solid #cbd5e1',
+                              background: selectedDivision === d ? '#fffbeb' : '#f8fafc',
+                              color: selectedDivision === d ? '#f59e0b' : '#000000',
+                              boxShadow: selectedDivision === d ? '0 2px 8px rgba(245, 158, 11, 0.2)' : 'none'
+                            }}
+                          >
+                            Div {d}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Step 3: Subject Selection (Filtered for Selected Semester, shown only after Division is selected) */}
+                  {selectedSemester && selectedDivision && (
+                    <div style={{ textAlign: 'left', marginBottom: '20px', paddingTop: '14px', borderTop: '1px solid #e2e8f0' }}>
+                      <label style={{ fontSize: '0.88rem', fontWeight: '800', color: '#000000', display: 'block', marginBottom: '8px' }}>
+                        3️⃣ Select Subject (Sem {selectedSemester}{selectedDivision !== 'ALL' ? `, Div ${selectedDivision}` : ''}):
+                      </label>
+                      {availableSubjectsForSem.length > 0 ? (
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                          {availableSubjectsForSem.map((subObj, subIdx) => {
+                            const subName = String(subObj.subjectName || subObj.name || subObj.subject_name || subObj.subject || subObj.title || '').trim();
+                            const shortName = String(subObj.shortName || subObj.short_name || subObj.shortCode || subObj.short_code || subObj.short || subObj.alias || '').trim();
+                            const subCode = String(subObj.code || subObj.subjectCode || subObj.subject_code || '').trim();
+                            const subType = subObj.type || subObj.subjectType || subObj.subject_type || subObj.category || 'Theory';
+
+                            const isValidText = (str) => Boolean(str && str !== '-' && str !== '--' && str !== 'null' && str !== 'undefined');
+
+                            let subLabel = '';
+                            if (isValidText(shortName)) {
+                              subLabel = shortName;
+                            } else if (isValidText(subName)) {
+                              subLabel = subName;
+                            } else if (isValidText(subCode)) {
+                              subLabel = subCode;
+                            } else {
+                              subLabel = 'Subject';
+                            }
+
+                            const displayName = isValidText(subName) ? subName : subLabel;
+
+                            const subUniqueKey = subObj.id ? String(subObj.id) : `${subLabel}_${subType}_${subCode}_${subIdx}`;
+                            const fullSubValue = subCode ? `${subLabel} (${subCode})` : `${subLabel} (${subType})`;
+                            const isSelected = selectedSubjectKey === subUniqueKey || selectedSubject === fullSubValue || selectedSubject === subLabel;
+
+                            return (
+                              <button
+                                key={subIdx}
+                                type="button"
+                                title={`${displayName} (${subType})`}
+                                onClick={() => {
+                                  setSelectedSubjectKey(subUniqueKey);
+                                  setSelectedSubject(fullSubValue);
+                                }}
+                                style={{
+                                  padding: '8px 14px', borderRadius: '12px', fontWeight: '700',
+                                  fontSize: '0.84rem', cursor: 'pointer', transition: 'all 0.15s ease',
+                                  border: isSelected ? '2px solid #f59e0b' : '1px solid #cbd5e1',
+                                  background: isSelected ? 'rgba(124, 58, 237, 0.12)' : '#f8fafc',
+                                  color: isSelected ? '#f59e0b' : '#000000',
+                                  display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-start',
+                                  gap: '4px', textAlign: 'left'
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '800', color: isSelected ? '#f59e0b' : '#000000' }}>
+                                  📚 {subLabel}
+                                </div>
+                                <div style={{
+                                  fontSize: '0.72rem',
+                                  fontWeight: '700',
+                                  padding: '2px 8px',
+                                  borderRadius: '6px',
+                                  background: isSelected ? '#f59e0b' : '#e2e8f0',
+                                  color: isSelected ? '#ffffff' : '#334155',
+                                  letterSpacing: '0.02em'
+                                }}>
+                                  {subType} {subCode ? `(${subCode})` : ''}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div style={{
+                          background: '#fffbeb',
+                          border: '1px solid #fde68a',
+                          borderRadius: '12px',
+                          padding: '12px 14px',
+                          color: '#92400e',
+                          fontSize: '0.84rem',
+                          lineHeight: '1.4'
+                        }}>
+                          ⚠️ <strong>No Subject Mapped for Sem {selectedSemester}</strong><br />
+                          Admin panel se is semester ke liye subject assign hone ke baad hi attendance session generate ho sakega.
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', gap: '12px', marginTop: '10px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setSemesterModal(null)}
+                      className="btn btn-secondary"
+                      style={{ flex: 1, padding: '10px 16px', fontWeight: '700', borderRadius: '10px', background: '#e2e8f0', color: '#000000', border: 'none', cursor: 'pointer' }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={confirmSemesterAndGenerate}
+                      className="btn btn-primary"
+                      style={{
+                        flex: 1,
+                        padding: '10px 16px',
+                        fontWeight: '800',
+                        borderRadius: '10px',
+                        background: (!selectedSemester || !selectedDivision || availableSubjectsForSem.length === 0 || !selectedSubject) ? '#cbd5e1' : 'linear-gradient(135deg, #f59e0b, #d97706)',
+                        color: (!selectedSemester || !selectedDivision || availableSubjectsForSem.length === 0 || !selectedSubject) ? '#64748b' : '#ffffff',
+                        border: 'none',
+                        cursor: (!selectedSemester || !selectedDivision || availableSubjectsForSem.length === 0 || !selectedSubject) ? 'not-allowed' : 'pointer',
+                        boxShadow: (!selectedSemester || !selectedDivision || availableSubjectsForSem.length === 0 || !selectedSubject) ? 'none' : '0 4px 14px rgba(245, 158, 11, 0.35)'
+                      }}
+                      disabled={!selectedSemester || !selectedDivision || availableSubjectsForSem.length === 0 || !selectedSubject}
+                    >
+                      Start Session →
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+        {showEndSessionConfirmModal && (
+          <div
+            onClick={() => setShowEndSessionConfirmModal(false)}
+            style={{
+              position: 'fixed',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              width: '100vw',
+              height: '100vh',
+              zIndex: 999999,
+              background: 'transparent',
+              backdropFilter: 'blur(5px)',
+              WebkitBackdropFilter: 'blur(5px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '16px',
+              boxSizing: 'border-box'
+            }}
+          >
+            <div
+              className="custom-confirm-modal"
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: '440px',
+                maxWidth: '100%',
+                padding: '28px',
+                borderRadius: '20px',
+                border: '1.5px solid #fca5a5',
+                background: '#ffffff',
+                boxShadow: '0 25px 60px rgba(0, 0, 0, 0.25)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '18px'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                <div style={{
+                  width: '48px',
+                  height: '48px',
+                  borderRadius: '14px',
+                  background: '#fee2e2',
+                  border: '1px solid #fca5a5',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0
+                }}>
+                  <XCircle size={26} color="#ef4444" />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.2rem', color: '#0f172a', fontWeight: '800' }}>
+                    End Current Session?
+                  </h3>
+                  <span style={{ fontSize: '0.78rem', color: '#dc2626', fontWeight: '700' }}>
+                    ⚠️ Active Live Session Action
+                  </span>
+                </div>
+              </div>
+
+              <p style={{ fontSize: '0.94rem', color: '#334155', margin: 0, lineHeight: 1.55 }}>
+                Are you sure you want to end this live attendance session? Students will no longer be able to mark attendance for this session.
+              </p>
+
+              <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', marginTop: '6px' }}>
+                <button
+                  type="button"
+                  className="btn-cancel-modal"
+                  onClick={() => setShowEndSessionConfirmModal(false)}
+                  style={{
+                    padding: '9px 20px',
+                    fontSize: '0.88rem',
+                    fontWeight: '600',
+                    borderRadius: '10px',
+                    border: '1.5px solid #cbd5e1',
+                    background: '#f1f5f9',
+                    color: '#334155',
+                    cursor: 'pointer',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={executeEndCurrentQrSession}
+                  style={{
+                    padding: '9px 22px',
+                    fontSize: '0.88rem',
+                    fontWeight: '700',
+                    background: 'linear-gradient(135deg, #ef4444, #dc2626)',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '10px',
+                    boxShadow: '0 4px 16px rgba(239, 68, 68, 0.35)',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Yes, End Session
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
       <ToastContainer toasts={toasts} removeToast={removeToast} />
     </div>

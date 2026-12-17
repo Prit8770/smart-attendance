@@ -315,6 +315,19 @@ export default function AdminDashboard({
     });
   }, [allDepartmentsList]);
 
+  /** Resolves a stored department name, code, or short name to its configured short name. */
+  const getDepartmentShortName = (rawDept) => {
+    const raw = String(rawDept || '').split('||SUB:')[0].trim();
+    if (!raw) return '';
+    const clean = raw.toLowerCase();
+    const match = (allDepartmentsList || []).find(d =>
+      String(d.name || '').trim().toLowerCase() === clean ||
+      String(d.code || '').trim().toLowerCase() === clean ||
+      String(d.short_name || d.shortName || '').trim().toLowerCase() === clean
+    );
+    return match ? String(match.short_name || match.shortName || match.code || match.name || raw).trim() : raw;
+  };
+
   // Semester CRUD / Management State
   const [customSemesters, setCustomSemesters] = useState(() => {
     try {
@@ -1600,6 +1613,7 @@ export default function AdminDashboard({
       if (res.ok) {
         showToast(`Leave request updated to ${newStatus}`, 'success');
         fetchAllLeaves();
+        notifyDataChanged();
       } else {
         const data = await res.json();
         showToast(data.error || 'Failed to update leave status', 'error');
@@ -3869,6 +3883,7 @@ export default function AdminDashboard({
               color: '#ffffff'
             });
             fetchAllLeaves();
+            notifyDataChanged();
           } else {
             const data = await res.json();
             showToast(data.error || 'Failed to delete leave application', 'error');
@@ -4308,6 +4323,8 @@ export default function AdminDashboard({
         const data = await res.json();
         setFaculties(data);
         try { sessionStorage.setItem('cached_admin_faculties', JSON.stringify(data)); } catch (e) { }
+      } else if (res.status === 401 || res.status === 403) {
+        if (onLogout) onLogout();
       }
     } catch (err) {
       console.error('Error fetching faculties:', err);
@@ -6711,7 +6728,7 @@ export default function AdminDashboard({
         parsedSubjects = [{ subjectName: '', shortName: '', semester: '1' }];
       }
     }
-    const isPrimaryAdmin = faculty.isPrimaryAdmin || faculty.id === 'admin_primary' || String(faculty.id) === '78' || (faculty.email && faculty.email.toLowerCase() === 'admin@ljcca.edu');
+    const isPrimaryAdmin = isPrimaryAdminFaculty(faculty);
     const initialRoles = Array.isArray(faculty.roles) && faculty.roles.length > 0
       ? (isPrimaryAdmin ? Array.from(new Set([...faculty.roles, 'admin'])) : faculty.roles)
       : (isPrimaryAdmin ? ['admin', 'faculty'] : (faculty.role === 'admin' ? ['admin', 'faculty'] : ['faculty']));
@@ -6800,64 +6817,65 @@ export default function AdminDashboard({
       : '/api/faculty';
     const method = isEdit ? 'PUT' : 'POST';
 
-    // Optimistic instant UI update for Edit Faculty (0.1s response time)
+    // Edit Faculty: wait for server verification before confirming success
     if (isEdit) {
       const prevFacs = [...faculties];
       const updatedDept = String(facultyForm.department || '').split('||SUB:')[0].trim();
       const updatedSubjects = Array.isArray(facultyForm.subjects) ? facultyForm.subjects : [];
       const updatedRoles = Array.isArray(facultyForm.roles) && facultyForm.roles.length > 0 ? facultyForm.roles : ['faculty'];
 
-      // Instant local state update (0ms delay)
-      setFaculties(prev => prev.map(f => {
-        if (String(f.id) === String(facultyForm.id)) {
-          return {
-            ...f,
-            name: facultyForm.name,
-            email: facultyForm.email || f.email,
-            department: updatedDept,
-            mobile: facultyForm.mobile,
-            subjects: updatedSubjects,
-            roles: updatedRoles
-          };
-        }
-        return f;
-      }));
-
-      setShowFacultyModal(false);
-      showToast('Faculty member details updated successfully!', 'success');
-
-      // Send update request to backend asynchronously in background
-      fetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify(facultyForm)
-      })
-        .then(async (res) => {
-          const data = await res.json();
-          if (res.ok) {
-            if (facultyForm.isPrimaryAdmin && onUpdateUser) {
-              onUpdateUser({
-                ...user,
-                roles: facultyForm.roles,
-                hasFacultyAccess: (facultyForm.roles || []).includes('faculty')
-              });
-            }
-            fetchFaculties(false);
-            fetchStats();
-            notifyDataChanged();
-          } else {
-            setFaculties(prevFacs);
-            showToast(data.error || 'Failed to save faculty', 'error');
-          }
-        })
-        .catch((err) => {
-          console.error('Error saving faculty:', err);
-          setFaculties(prevFacs);
-          showToast('Error connecting to backend', 'error');
+      try {
+        const res = await fetch(url, {
+          method,
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify(facultyForm)
         });
+        const data = await res.json();
+        if (res.ok) {
+          setFaculties(prev => prev.map(f => {
+            if (String(f.id) === String(facultyForm.id)) {
+              return {
+                ...f,
+                name: facultyForm.name,
+                email: facultyForm.email || f.email,
+                department: updatedDept,
+                mobile: facultyForm.mobile,
+                subjects: updatedSubjects,
+                roles: updatedRoles
+              };
+            }
+            return f;
+          }));
+          setShowFacultyModal(false);
+          showToast('Faculty member details updated successfully!', 'success');
+
+          if (facultyForm.isPrimaryAdmin && onUpdateUser) {
+            onUpdateUser({
+              ...user,
+              roles: updatedRoles,
+              hasFacultyAccess: updatedRoles.includes('faculty')
+            });
+          }
+          fetchFaculties(false);
+          fetchStats();
+          notifyDataChanged();
+        } else {
+          setFaculties(prevFacs);
+          if (res.status === 401 || res.status === 403) {
+            showToast(data.error || 'Your session has expired. Please log in again.', 'error');
+            if (onLogout) onLogout();
+            return;
+          }
+          showToast(data.error || 'Failed to save faculty', 'error');
+        }
+      } catch (err) {
+        console.error('Error saving faculty:', err);
+        setFaculties(prevFacs);
+        showToast('Error connecting to backend', 'error');
+      }
       return;
     }
 
@@ -8219,7 +8237,7 @@ export default function AdminDashboard({
         'S.No': idx + 1,
         'Full Name': f.name || '-',
         'Email ID': f.email || '-',
-        'Department': f.department ? f.department.split('||SUB:')[0].trim() : '-',
+        'Department': getDepartmentShortName(f.department) || '-',
         'Mobile No': f.mobile || '-',
         'Role': roleStr || 'Faculty',
         'Password': f.plain_password || '********'
@@ -11793,7 +11811,7 @@ export default function AdminDashboard({
                                 overflow: 'hidden',
                                 textOverflow: 'ellipsis'
                               }}>
-                                {fac.department || 'Faculty'} • {fac.email || fac.phone || `ID: ${fac.id}`}
+                                {getDepartmentShortName(fac.department) || 'Faculty'} • {fac.email || fac.phone || `ID: ${fac.id}`}
                               </div>
                             </div>
                           </div>
@@ -12315,17 +12333,7 @@ export default function AdminDashboard({
                       </div>
                     ) : (
                       (() => {
-                        const getDeptShortName = (rawDept) => {
-                          const raw = String(rawDept || '').trim();
-                          if (!raw) return '';
-                          const clean = raw.toLowerCase();
-                          const match = (allDepartmentsList || []).find(d =>
-                            String(d.name || '').trim().toLowerCase() === clean ||
-                            String(d.code || '').trim().toLowerCase() === clean ||
-                            String(d.short_name || d.shortName || '').trim().toLowerCase() === clean
-                          );
-                          return match ? String(match.short_name || match.shortName || match.code || match.name || raw).trim() : raw;
-                        };
+                        const getDeptShortName = getDepartmentShortName;
 
                         const filteredSemesters = allSemestersList.filter(sem => {
                           if (!semesterSearchQuery) return true;
@@ -12991,6 +12999,14 @@ export default function AdminDashboard({
                                                 >
                                                   P
                                                 </span>
+                                              ) : status === 'L' ? (
+                                                <span
+                                                  className="matrix-badge-l"
+                                                  onClick={() => setSelectedCellInfo({ student: st, column: col, status: 'On Leave', cell })}
+                                                  title={`On Leave (Approved): ${st.name}\nSubject: ${col.subject}\nDate: ${col.date}${cell?.leaveType ? `\nLeave Type: ${cell.leaveType}` : ''}${cell?.leaveReason ? `\nReason: ${cell.leaveReason}` : ''}`}
+                                                >
+                                                  L
+                                                </span>
                                               ) : status === 'NA' ? (
                                                 <span
                                                   className="matrix-badge-na"
@@ -13312,6 +13328,10 @@ export default function AdminDashboard({
                           {selectedCellInfo.status === 'Present' ? (
                             <span style={{ padding: '4px 12px', borderRadius: '12px', background: '#dcfce7', color: '#15803d', fontWeight: '800', fontSize: '0.85rem' }}>
                               ✓ PRESENT
+                            </span>
+                          ) : selectedCellInfo.status === 'On Leave' ? (
+                            <span style={{ padding: '4px 12px', borderRadius: '12px', background: '#fef3c7', color: '#b45309', fontWeight: '800', fontSize: '0.85rem', border: '1px solid #fcd34d' }}>
+                              ON LEAVE (Approved)
                             </span>
                           ) : selectedCellInfo.status === 'Not Applicable' ? (
                             <span style={{ padding: '4px 12px', borderRadius: '12px', background: '#f1f5f9', color: '#64748b', fontWeight: '800', fontSize: '0.82rem', border: '1px solid #cbd5e1' }}>
@@ -13770,8 +13790,9 @@ export default function AdminDashboard({
                           const fName = (f.name || '').toLowerCase();
                           const fEmail = (f.email || f.username || '').toLowerCase();
                           const fDept = (f.department || '').toLowerCase();
+                          const fDeptShort = getDepartmentShortName(f.department).toLowerCase();
                           const fMob = (f.mobile || '').toLowerCase();
-                          return fName.includes(q) || fEmail.includes(q) || fDept.includes(q) || fMob.includes(q);
+                          return fName.includes(q) || fEmail.includes(q) || fDept.includes(q) || fDeptShort.includes(q) || fMob.includes(q);
                         }).sort((a, b) => {
                           const aIsAdmin = isPrimaryAdminFaculty(a);
                           const bIsAdmin = isPrimaryAdminFaculty(b);
@@ -13832,7 +13853,7 @@ export default function AdminDashboard({
                                       {fac.name}
                                     </td>
                                     <td style={{ color: 'var(--text-secondary)', fontSize: '0.86rem' }}>{fac.email || '—'}</td>
-                                    <td>{fac.department}</td>
+                                    <td>{getDepartmentShortName(fac.department) || '—'}</td>
                                     <td>{fac.mobile}</td>
                                     <td>
                                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
@@ -17026,15 +17047,30 @@ export default function AdminDashboard({
                       </div>
 
                       <div style={styles.formGroup}>
-                        <label style={styles.formLabel}>Email ID</label>
+                        <label style={styles.formLabel}>
+                          Email ID {facultyForm.isPrimaryAdmin ? '(Managed in Profile & Settings)' : ''}
+                        </label>
                         <input
                           type="email"
                           className="glass-input"
                           placeholder="e.g. faculty@college.com"
                           value={facultyForm.email || ''}
-                          onChange={(e) => setFacultyForm({ ...facultyForm, email: e.target.value.toLowerCase() })}
-                          tabIndex={2}
+                          readOnly={Boolean(facultyForm.isPrimaryAdmin)}
+                          disabled={Boolean(facultyForm.isPrimaryAdmin)}
+                          title={facultyForm.isPrimaryAdmin ? 'Primary Admin email can only be edited from Profile & Settings' : ''}
+                          style={facultyForm.isPrimaryAdmin ? {
+                            background: 'rgba(148, 163, 184, 0.14)',
+                            color: 'var(--text-muted)',
+                            cursor: 'not-allowed',
+                            opacity: 0.85
+                          } : undefined}
+                          onChange={(e) => {
+                            if (facultyForm.isPrimaryAdmin) return;
+                            setFacultyForm({ ...facultyForm, email: e.target.value.toLowerCase() });
+                          }}
+                          tabIndex={facultyForm.isPrimaryAdmin ? -1 : 2}
                           onBlur={(e) => {
+                            if (facultyForm.isPrimaryAdmin) return;
                             const val = e.target.value.trim();
                             if (val && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
                               showToast('Please enter a valid email address (e.g. faculty@college.com)', 'warning', 3000);
@@ -17042,6 +17078,11 @@ export default function AdminDashboard({
                           }}
                           required
                         />
+                        {facultyForm.isPrimaryAdmin && (
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px', display: 'block' }}>
+                            Primary Administrator email can only be updated from Profile &amp; Settings.
+                          </span>
+                        )}
                       </div>
 
                       <div style={styles.formGroup}>

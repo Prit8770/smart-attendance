@@ -26,6 +26,43 @@ function getLocalSessionMetaMap() {
   return {};
 }
 
+const leavesFallbackPath = path.join(__dirname, '../data/leaves.json');
+function normalizeLeaveDateStr(val) {
+  if (!val) return '';
+  const raw = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
+    return raw.slice(0, 10);
+  }
+  const ddmmyyyy = raw.match(/^(\d{2})-(\d{2})-(\d{4})$/);
+  if (ddmmyyyy) {
+    return `${ddmmyyyy[3]}-${ddmmyyyy[2]}-${ddmmyyyy[1]}`;
+  }
+  const parsed = new Date(raw);
+  if (!isNaN(parsed.getTime())) {
+    return getLocalDateString(parsed);
+  }
+  return '';
+}
+
+async function getApprovedLeavesList() {
+  try {
+    const { data, error } = await supabase
+      .from('leaves')
+      .select('id, student_id, enrollment_no, student_enrollment, from_date, to_date, status, type, reason, reviewed_by')
+      .ilike('status', 'Approved');
+    if (!error && Array.isArray(data)) {
+      return data;
+    }
+  } catch (e) {}
+  try {
+    if (fs.existsSync(leavesFallbackPath)) {
+      const localList = JSON.parse(fs.readFileSync(leavesFallbackPath, 'utf8')) || [];
+      return localList.filter(l => String(l?.status || '').trim().toLowerCase() === 'approved');
+    }
+  } catch (e) {}
+  return [];
+}
+
 // Helper to resolve all valid faculty table IDs for a user to prevent session/log mismatch
 async function getAllFacultyIdsForUser(user) {
   if (!user) return new Set();
@@ -1953,11 +1990,13 @@ router.get('/semester-matrix', authenticateJWT, requireAdmin, async (req, res) =
     const [
       facultiesRes,
       qrSessionsRes,
-      otpSessionsRes
+      otpSessionsRes,
+      approvedLeavesList
     ] = await Promise.all([
       supabase.from('faculty').select('id, name'),
       qrQuery,
-      otpQuery
+      otpQuery,
+      getApprovedLeavesList()
     ]);
 
     if (qrSessionsRes?.error) {
@@ -2457,12 +2496,44 @@ router.get('/semester-matrix', authenticateJWT, requireAdmin, async (req, res) =
     let totalPossibleOverall = 0;
     const attendanceMatrix = {};
 
+    const leavesByStudentId = new Map();
+    const leavesByEnrollment = new Map();
+    (approvedLeavesList || []).forEach(lv => {
+      if (!lv || String(lv.status || '').trim().toLowerCase() !== 'approved') return;
+      const fromD = normalizeLeaveDateStr(lv.from_date || lv.from || lv.date_submitted);
+      const toD = normalizeLeaveDateStr(lv.to_date || lv.to) || fromD;
+      if (!fromD) return;
+      const range = {
+        fromDate: fromD <= toD ? fromD : toD,
+        toDate: fromD <= toD ? toD : fromD,
+        type: lv.type || 'Approved Leave',
+        reason: lv.reason || '',
+        approvedBy: lv.reviewed_by || ''
+      };
+      if (lv.student_id !== undefined && lv.student_id !== null && String(lv.student_id).trim() !== '') {
+        const k = String(lv.student_id).trim();
+        if (!leavesByStudentId.has(k)) leavesByStudentId.set(k, []);
+        leavesByStudentId.get(k).push(range);
+      }
+      const enrollKey = String(lv.enrollment_no || lv.student_enrollment || '').trim().toLowerCase();
+      if (enrollKey) {
+        if (!leavesByEnrollment.has(enrollKey)) leavesByEnrollment.set(enrollKey, []);
+        leavesByEnrollment.get(enrollKey).push(range);
+      }
+    });
+
     const studentMatrixRows = targetStudents.map(student => {
       const stId = String(student.id);
+      const stEnroll = String(student.enrollment_no || '').trim().toLowerCase();
+      const studentLeaves = [
+        ...(leavesByStudentId.get(stId) || []),
+        ...(stEnroll ? (leavesByEnrollment.get(stEnroll) || []) : [])
+      ];
       attendanceMatrix[stId] = {};
 
       let presentCount = 0;
       let absentCount = 0;
+      let leaveCount = 0;
       let applicableCount = 0;
 
       const studentDiv = String(student.division || 'A').trim().toUpperCase();
@@ -2484,14 +2555,30 @@ router.get('/semester-matrix', authenticateJWT, requireAdmin, async (req, res) =
           presentCount++;
           applicableCount++;
         } else if (isApplicable) {
-          attendanceMatrix[stId][col.columnKey] = {
-            status: 'A',
-            time: null,
-            method: null,
-            distance: null
-          };
-          absentCount++;
-          applicableCount++;
+          const matchedLeave = studentLeaves.find(lv => col.date >= lv.fromDate && col.date <= lv.toDate);
+          if (matchedLeave) {
+            attendanceMatrix[stId][col.columnKey] = {
+              status: 'L',
+              time: null,
+              method: null,
+              distance: null,
+              leaveType: matchedLeave.type,
+              leaveReason: matchedLeave.reason,
+              leaveFrom: matchedLeave.fromDate,
+              leaveTo: matchedLeave.toDate,
+              approvedBy: matchedLeave.approvedBy
+            };
+            leaveCount++;
+          } else {
+            attendanceMatrix[stId][col.columnKey] = {
+              status: 'A',
+              time: null,
+              method: null,
+              distance: null
+            };
+            absentCount++;
+            applicableCount++;
+          }
         } else {
           attendanceMatrix[stId][col.columnKey] = {
             status: 'NA',
@@ -2511,6 +2598,7 @@ router.get('/semester-matrix', authenticateJWT, requireAdmin, async (req, res) =
         ...student,
         presentCount,
         absentCount,
+        leaveCount,
         applicableCount,
         pct
       };
