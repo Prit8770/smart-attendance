@@ -119,6 +119,17 @@ function getFacultyRoles(facultyId, facultyEmail, facultyUsername, employeeNo) {
   return ['faculty'];
 }
 
+// Build compact JWT payloads so base64 photos or large arrays are never sent in every Authorization header
+function buildAdminJwtPayload(adminUser) {
+  const { subjects, ...compact } = adminUser || {};
+  return compact;
+}
+
+function buildStudentJwtPayload(studentUser) {
+  const { profile_photo, photo, avatar, ...compact } = studentUser || {};
+  return compact;
+}
+
 // Universal Unified Login Route (Auto-detect Admin, Faculty, or Student)
 router.post('/login', async (req, res) => {
   const { identifier, email, username, password } = req.body;
@@ -146,12 +157,13 @@ router.post('/login', async (req, res) => {
       }
     };
 
-    // Query admin, faculty, student tables and admin override concurrently for maximum speed
-    const [adminRes, facultyRes, studentRes, override] = await Promise.all([
-      queryWithRetry(() => supabase.from('admin').select('*').eq('email', cleanId).maybeSingle()),
-      queryWithRetry(() => supabase.from('faculty').select('*').or(`email.eq.${cleanId},username.eq.${rawId}`).maybeSingle()),
+    // Query admin, faculty, student tables, admin override, and pending-deleted set concurrently for maximum speed
+    const [adminRes, facultyRes, studentRes, override, pendingDeletedIds] = await Promise.all([
+      queryWithRetry(() => supabase.from('admin').select('id, name, email, mobile, password').eq('email', cleanId).maybeSingle()),
+      queryWithRetry(() => supabase.from('faculty').select('id, name, email, username, employee_no, department, mobile, password, plain_password').or(`email.eq.${cleanId},username.eq.${rawId}`).maybeSingle()),
       queryWithRetry(() => supabase.from('students').select('*').or(`email.eq.${cleanId},username.eq.${rawId},enrollment_no.eq.${rawId}`).maybeSingle()),
-      fetchAdminOverride()
+      fetchAdminOverride(),
+      getPendingDeletedIdSet()
     ]);
 
     let admin = adminRes?.data;
@@ -160,7 +172,7 @@ router.post('/login', async (req, res) => {
 
     // If admin email was changed in override (e.g. RLS prevented updating admin table directly), resolve primary admin row
     if (!admin && overrideEmail && cleanId === overrideEmail) {
-      const { data: primaryAdminRow } = await supabase.from('admin').select('*').limit(1).maybeSingle();
+      const { data: primaryAdminRow } = await supabase.from('admin').select('id, name, email, mobile, password').limit(1).maybeSingle();
       if (primaryAdminRow) admin = primaryAdminRow;
     }
 
@@ -179,7 +191,7 @@ router.post('/login', async (req, res) => {
     // 1. Check Admin Table (or Overridden Primary Admin Email)
     if (admin) {
       const storedAdminHash = (useDbDirectAdmin ? admin.password : (override?.passwordHash || admin.password));
-      const isMatch = storedAdminHash ? bcrypt.compareSync(password, storedAdminHash) : false;
+      const isMatch = storedAdminHash ? await bcrypt.compare(password, storedAdminHash) : false;
       if (isMatch) {
         const adminEmail = (useDbDirectAdmin ? adminDbEmail : (overrideEmail || admin.email || 'admin@ljcca.edu')).toLowerCase();
         if (useDbDirectAdmin) {
@@ -194,11 +206,16 @@ router.post('/login', async (req, res) => {
           }
         } catch(e) {}
 
-        const { data: facMatch } = await supabase.from('faculty')
-          .select('id')
-          .or(`email.eq.${adminEmail},username.eq.${adminEmail}`)
-          .maybeSingle();
-        const facultyId = facMatch ? facMatch.id : admin.id;
+        let facultyId = (faculty && (String(faculty.email || '').toLowerCase() === adminEmail || String(faculty.username || '').toLowerCase() === adminEmail))
+          ? faculty.id
+          : null;
+        if (!facultyId) {
+          const { data: facMatch } = await supabase.from('faculty')
+            .select('id')
+            .or(`email.eq.${adminEmail},username.eq.${adminEmail}`)
+            .maybeSingle();
+          facultyId = facMatch ? facMatch.id : admin.id;
+        }
 
         const assignedAdminRoles = getFacultyRoles(facultyId || 'admin_primary', adminEmail, adminEmail, 'ADMIN-01');
         const cleanAdminRoles = Array.from(new Set([...(assignedAdminRoles || ['admin', 'faculty']), 'admin']));
@@ -219,7 +236,7 @@ router.post('/login', async (req, res) => {
           isPrimaryAdmin: true,
           originalRole: 'admin'
         };
-        const token = jwt.sign(finalAdmin, JWT_SECRET, { expiresIn: '24h' });
+        const token = jwt.sign(buildAdminJwtPayload(finalAdmin), JWT_SECRET, { expiresIn: '24h' });
         return res.json({ token, user: finalAdmin });
       }
     }
@@ -228,13 +245,13 @@ router.post('/login', async (req, res) => {
     if (faculty) {
       const isPrimaryFac = isPrimaryAdminFacultyRow(faculty, override);
       if (isPrimaryFac) {
-        const { data: primaryAdminRow } = await supabase.from('admin').select('id, name, email, password').limit(1).maybeSingle();
+        const primaryAdminRow = admin || (await supabase.from('admin').select('id, name, email, password').limit(1).maybeSingle()).data;
         const activePrimaryEmail = (overrideEmail || primaryAdminRow?.email || faculty.email || '').trim().toLowerCase();
         if (activePrimaryEmail && cleanId !== activePrimaryEmail) {
           // Reject login with stale/old primary admin email
         } else {
           const effectiveHash = override?.passwordHash || primaryAdminRow?.password || faculty.password;
-          const isMatch = effectiveHash ? bcrypt.compareSync(password, effectiveHash) : false;
+          const isMatch = effectiveHash ? await bcrypt.compare(password, effectiveHash) : false;
           if (isMatch) {
             const adminEmail = activePrimaryEmail || 'admin@ljcca.edu';
             const assignedAdminRoles = getFacultyRoles(faculty.id || 'admin_primary', adminEmail, adminEmail, 'ADMIN-01');
@@ -253,12 +270,12 @@ router.post('/login', async (req, res) => {
               isPrimaryAdmin: true,
               originalRole: 'admin'
             };
-            const token = jwt.sign(finalAdmin, JWT_SECRET, { expiresIn: '24h' });
+            const token = jwt.sign(buildAdminJwtPayload(finalAdmin), JWT_SECRET, { expiresIn: '24h' });
             return res.json({ token, user: finalAdmin });
           }
         }
       } else {
-        const isMatch = faculty.password ? bcrypt.compareSync(password, faculty.password) : false;
+        const isMatch = faculty.password ? await bcrypt.compare(password, faculty.password) : false;
         if (isMatch) {
           const assignedRoles = getFacultyRoles(faculty.id, faculty.email, faculty.username, faculty.employee_no);
           const hasAdminAccess = assignedRoles.includes('admin');
@@ -287,46 +304,37 @@ router.post('/login', async (req, res) => {
     }
 
     if (student) {
-      const pendingDeletedIds = await getPendingDeletedIdSet();
       if (pendingDeletedIds.has(String(student.id))) {
         return res.status(403).json({ error: 'Your student account has been deactivated by Admin.' });
       }
-      let isMatch = false;
       const cleanInputPassword = String(password).trim();
       const cleanStudentMobile = student.mobile ? String(student.mobile).trim() : '';
       const cleanStudentPlain = student.plain_password ? String(student.plain_password).trim() : '';
       const cleanStudentEnroll = student.enrollment_no ? String(student.enrollment_no).trim() : '';
 
-      if (student.password) {
+      // Check instant plain/mobile/enrollment match first before running CPU-heavy bcrypt
+      let isMatch = Boolean(
+        (cleanStudentMobile && cleanInputPassword === cleanStudentMobile) ||
+        (cleanStudentPlain && cleanInputPassword === cleanStudentPlain) ||
+        (cleanStudentEnroll && cleanInputPassword === cleanStudentEnroll)
+      );
+
+      if (!isMatch && student.password) {
         try {
-          isMatch = bcrypt.compareSync(password, student.password);
+          isMatch = await bcrypt.compare(password, student.password);
         } catch (e) {}
-      }
-
-      if (!isMatch && cleanStudentMobile && cleanInputPassword === cleanStudentMobile) {
-        isMatch = true;
-      }
-
-      if (!isMatch && cleanStudentPlain && cleanInputPassword === cleanStudentPlain) {
-        isMatch = true;
-      }
-
-      if (!isMatch && cleanStudentEnroll && cleanInputPassword === cleanStudentEnroll) {
-        isMatch = true;
       }
 
       if (isMatch) {
         if (cleanStudentMobile && (cleanStudentPlain !== cleanStudentMobile || !student.password)) {
-          try {
-            const newHash = bcrypt.hashSync(cleanStudentMobile, 10);
-            await supabase.from('students').update({
+          bcrypt.hash(cleanStudentMobile, 10)
+            .then(newHash => supabase.from('students').update({
               password: newHash,
               plain_password: cleanStudentMobile
-            }).eq('id', student.id);
-          } catch (e) {}
+            }).eq('id', student.id))
+            .catch(() => {});
         }
         const deviceId = (req.body?.deviceId || req.body?.device_id || '').trim();
-        const deviceFingerprint = (req.body?.deviceFingerprint || req.body?.device_fingerprint || '').trim();
         
         if (!deviceId) {
           return res.status(400).json({ error: 'Device ID is required for student authentication.' });
@@ -341,10 +349,6 @@ router.post('/login', async (req, res) => {
           }
         }
 
-        // NOTE: Device-level lock removed intentionally.
-        // Only the specific student's own lock is checked (above).
-        // One device = one student binding is enforced via device_id column, not via lockout.
-
         if (maxLockTime > Date.now()) {
           const remainingSec = Math.ceil((maxLockTime - Date.now()) / 1000);
           const mins = Math.floor(remainingSec / 60);
@@ -357,8 +361,14 @@ router.post('/login', async (req, res) => {
           });
         }
 
-        // Single-Device Lock Enforcement:
-        // 1. Exclusive Device Registration Check:
+        // 1. Fail fast in memory if student account is already bound to a different device
+        if (student.device_id && student.device_id !== deviceId) {
+          return res.status(403).json({
+            error: `This student account is bound to another registered device. You can only log in from your registered device. Please contact Admin to reset device binding.`
+          });
+        }
+
+        // 2. Exclusive Device Registration Check:
         // If this physical device (deviceId) is already registered to ANOTHER student in DB -> BLOCK LOGIN!
         try {
           const { data: existingDeviceOwner } = await supabase
@@ -377,16 +387,8 @@ router.post('/login', async (req, res) => {
           console.warn('Device owner check warning:', dCheckErr.message);
         }
 
-        // 2. Student Account Bound to Another Device Check:
-        // If student account is already bound to a specific device_id and request comes from a DIFFERENT device -> BLOCK LOGIN!
-        if (student.device_id && student.device_id !== deviceId) {
-          return res.status(403).json({
-            error: `This student account is bound to another registered device. You can only log in from your registered device. Please contact Admin to reset device binding.`
-          });
-        }
-
         // 3. Bind Device ID on Student Login (First-time or after Admin reset)
-        if (deviceId && (!student.device_id || student.device_id !== deviceId)) {
+        if (!student.device_id) {
           try {
             const { error: updateErr } = await supabase
               .from('students')
@@ -424,7 +426,7 @@ router.post('/login', async (req, res) => {
           device_id: deviceId || student.device_id,
           role: 'student'
         };
-        const token = jwt.sign({ ...stuUser }, JWT_SECRET, { expiresIn: '24h' });
+        const token = jwt.sign(buildStudentJwtPayload(stuUser), JWT_SECRET, { expiresIn: '24h' });
         return res.json({ token, user: stuUser });
       }
     }
@@ -467,7 +469,7 @@ router.post('/admin/login', async (req, res) => {
 
     const useDbDirectAdmin = Boolean(admin.email && String(admin.email).trim().toLowerCase() === cleanEmailInput && overrideEmail && cleanEmailInput !== overrideEmail);
     const effectiveHash = useDbDirectAdmin ? admin.password : (override?.passwordHash || admin.password);
-    const isMatch = effectiveHash ? bcrypt.compareSync(password, effectiveHash) : false;
+    const isMatch = effectiveHash ? await bcrypt.compare(password, effectiveHash) : false;
     if (!isMatch) {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
@@ -509,7 +511,7 @@ router.post('/admin/login', async (req, res) => {
     };
 
     const token = jwt.sign(
-      finalAdmin,
+      buildAdminJwtPayload(finalAdmin),
       JWT_SECRET,
       { expiresIn: '24h' }
     );

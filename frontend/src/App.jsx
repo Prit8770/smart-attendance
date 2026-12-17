@@ -1,11 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import Login from './components/Login';
-import AdminDashboard from './components/AdminDashboard';
-import StudentDashboard from './components/StudentDashboard';
-import FacultyDashboard from './components/FacultyDashboard';
 import LandingPage from './components/LandingPage';
 import PwaInstallPrompt from './components/PwaInstallPrompt';
 import { getApiUrl } from './apiConfig';
+
+const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
+const StudentDashboard = lazy(() => import('./components/StudentDashboard'));
+const FacultyDashboard = lazy(() => import('./components/FacultyDashboard'));
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -73,6 +74,8 @@ export default function App() {
       });
     } else {
       setInitializing(false);
+      // Pre-warm backend server while user views Landing / Login page to eliminate cold-start login delay
+      fetch(getApiUrl('/api/health'), { method: 'GET', cache: 'no-store' }).catch(() => {});
     }
   }, []);
 
@@ -232,48 +235,59 @@ export default function App() {
         ) : (
           <Login onLoginSuccess={handleLoginSuccess} onBack={() => setShowLogin(false)} />
         )
-      ) : effectiveRole === 'admin' ? (
-        <AdminDashboard
-          user={user}
-          token={token}
-          onLogout={handleLogout}
-          theme={theme}
-          toggleTheme={toggleTheme}
-          onUpdateUser={handleUpdateUser}
-          onSwitchRole={handleSwitchRole}
-          activeRole="admin"
-          canSwitchRole={canSwitchRole}
-        />
-      ) : effectiveRole === 'faculty' ? (
-        <FacultyDashboard
-          user={{
-            ...user,
-            role: 'faculty',
-            hasAdminAccess: hasAdminRole,
-            canSwitchRole: canSwitchRole,
-            roles: userRoles,
-            originalRole: hasAdminRole ? 'admin' : 'faculty',
-            name: user.name || (isPrimaryAdmin ? 'Administrative' : 'Faculty Member'),
-            email: user.email || (isPrimaryAdmin ? 'admin@ljcca.edu' : '')
-          }}
-          token={token}
-          onLogout={handleLogout}
-          theme={theme}
-          toggleTheme={toggleTheme}
-          onUpdateUser={handleUpdateUser}
-          onSwitchRole={handleSwitchRole}
-          activeRole="faculty"
-          canSwitchRole={canSwitchRole}
-        />
       ) : (
-        <StudentDashboard
-          user={user}
-          token={token}
-          onLogout={handleLogout}
-          theme={theme}
-          toggleTheme={toggleTheme}
-          onUpdateUser={handleUpdateUser}
-        />
+        <Suspense
+          fallback={
+            <div style={styles.loadingContainer}>
+              <div style={styles.spinner}></div>
+              <p style={{ marginTop: '16px', color: 'var(--text-secondary)' }}>Loading Dashboard...</p>
+            </div>
+          }
+        >
+          {effectiveRole === 'admin' ? (
+            <AdminDashboard
+              user={user}
+              token={token}
+              onLogout={handleLogout}
+              theme={theme}
+              toggleTheme={toggleTheme}
+              onUpdateUser={handleUpdateUser}
+              onSwitchRole={handleSwitchRole}
+              activeRole="admin"
+              canSwitchRole={canSwitchRole}
+            />
+          ) : effectiveRole === 'faculty' ? (
+            <FacultyDashboard
+              user={{
+                ...user,
+                role: 'faculty',
+                hasAdminAccess: hasAdminRole,
+                canSwitchRole: canSwitchRole,
+                roles: userRoles,
+                originalRole: hasAdminRole ? 'admin' : 'faculty',
+                name: user.name || (isPrimaryAdmin ? 'Administrative' : 'Faculty Member'),
+                email: user.email || (isPrimaryAdmin ? 'admin@ljcca.edu' : '')
+              }}
+              token={token}
+              onLogout={handleLogout}
+              theme={theme}
+              toggleTheme={toggleTheme}
+              onUpdateUser={handleUpdateUser}
+              onSwitchRole={handleSwitchRole}
+              activeRole="faculty"
+              canSwitchRole={canSwitchRole}
+            />
+          ) : (
+            <StudentDashboard
+              user={user}
+              token={token}
+              onLogout={handleLogout}
+              theme={theme}
+              toggleTheme={toggleTheme}
+              onUpdateUser={handleUpdateUser}
+            />
+          )}
+        </Suspense>
       )}
     </div>
   );

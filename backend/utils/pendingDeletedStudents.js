@@ -11,6 +11,8 @@ if (!fs.existsSync(dataDir)) {
 }
 
 let memoryCache = null;
+let memoryCacheFetchedAt = 0;
+const PENDING_DELETED_CACHE_TTL_MS = 30000;
 
 function readLocalMap() {
   try {
@@ -34,7 +36,10 @@ function writeLocalMap(map) {
  * Load pending-deleted students map ({ [studentId]: { id, enrollment_no, semester, deleted_at } }).
  * Students deleted mid-semester stay soft-deleted until semester promotion permanently purges them.
  */
-async function getPendingDeletedStudentsMap() {
+async function getPendingDeletedStudentsMap(forceRefresh = false) {
+  if (!forceRefresh && memoryCache && Date.now() - memoryCacheFetchedAt < PENDING_DELETED_CACHE_TTL_MS) {
+    return memoryCache;
+  }
   const localMap = memoryCache || readLocalMap();
   try {
     const { data, error } = await supabase
@@ -47,18 +52,21 @@ async function getPendingDeletedStudentsMap() {
       const remoteMap = JSON.parse(data.value);
       if (remoteMap && typeof remoteMap === 'object' && !Array.isArray(remoteMap)) {
         memoryCache = remoteMap;
+        memoryCacheFetchedAt = Date.now();
         writeLocalMap(remoteMap);
         return remoteMap;
       }
     }
   } catch (e) {}
   memoryCache = localMap;
+  memoryCacheFetchedAt = Date.now();
   return localMap;
 }
 
 async function savePendingDeletedStudentsMap(map) {
   const cleanMap = map && typeof map === 'object' && !Array.isArray(map) ? map : {};
   memoryCache = cleanMap;
+  memoryCacheFetchedAt = Date.now();
   writeLocalMap(cleanMap);
   try {
     await supabase
@@ -74,7 +82,7 @@ async function getPendingDeletedIdSet() {
 }
 
 async function markStudentsPendingDelete(studentsList) {
-  const map = { ...(await getPendingDeletedStudentsMap()) };
+  const map = { ...(await getPendingDeletedStudentsMap(true)) };
   const nowIso = new Date().toISOString();
   (studentsList || []).forEach(stu => {
     if (!stu || stu.id === undefined || stu.id === null) return;

@@ -3,9 +3,10 @@ import { User, ShieldAlert, KeyRound, Mail, GraduationCap, ArrowLeft, Eye, EyeOf
 import { getApiUrl } from '../apiConfig';
 
 export default function Login({ onLoginSuccess, onBack }) {
-  // Automatically enforce Dark Theme for Login Page
+  // Automatically enforce Dark Theme & pre-warm backend server while user enters credentials
   useEffect(() => {
     document.body.classList.remove('light-theme');
+    fetch(getApiUrl('/api/health'), { method: 'GET', cache: 'no-store' }).catch(() => {});
   }, []);
 
   const [identifier, setIdentifier] = useState('');
@@ -157,7 +158,7 @@ export default function Login({ onLoginSuccess, onBack }) {
         for (const endpoint of endpoints) {
           try {
             const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 6000);
+            const timeoutId = setTimeout(() => controller.abort(), 12000);
 
             const response = await fetch(endpoint, {
               method: 'POST',

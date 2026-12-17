@@ -6,6 +6,8 @@ const overrideFile = path.join(__dirname, '../admin_profile_override.json');
 const SETTINGS_KEY = 'admin_profile_override';
 
 let cachedOverride = null;
+let cachedOverrideFetchedAt = 0;
+const OVERRIDE_CACHE_TTL_MS = 30000;
 
 function readLocalAdminOverride() {
   try {
@@ -29,7 +31,10 @@ function getAdminOverrideSync() {
   return cachedOverride || readLocalAdminOverride();
 }
 
-async function fetchAdminOverride() {
+async function fetchAdminOverride(forceRefresh = false) {
+  if (!forceRefresh && cachedOverride && Date.now() - cachedOverrideFetchedAt < OVERRIDE_CACHE_TTL_MS) {
+    return cachedOverride;
+  }
   const local = cachedOverride || readLocalAdminOverride() || {};
   try {
     const { data, error } = await supabase
@@ -43,23 +48,26 @@ async function fetchAdminOverride() {
       if (remote && typeof remote === 'object' && !Array.isArray(remote)) {
         const merged = { ...local, ...remote };
         cachedOverride = merged;
+        cachedOverrideFetchedAt = Date.now();
         writeLocalAdminOverride(merged);
         return merged;
       }
     }
   } catch (e) {}
   cachedOverride = Object.keys(local).length > 0 ? local : null;
+  cachedOverrideFetchedAt = Date.now();
   return cachedOverride;
 }
 
 async function saveAdminOverride(patch) {
-  const current = (await fetchAdminOverride()) || {};
+  const current = (await fetchAdminOverride(true)) || {};
   const next = {
     ...current,
     ...(patch || {}),
     updated_at: new Date().toISOString()
   };
   cachedOverride = next;
+  cachedOverrideFetchedAt = Date.now();
   writeLocalAdminOverride(next);
   try {
     await supabase
