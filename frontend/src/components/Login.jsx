@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { User, ShieldAlert, KeyRound, Mail, GraduationCap, ArrowLeft, Eye, EyeOff, ArrowRight } from 'lucide-react';
-import { getApiUrl } from '../apiConfig';
+import { API_BASE_URL, getApiUrl } from '../apiConfig';
 
 export default function Login({ onLoginSuccess, onBack }) {
   // Automatically enforce Dark Theme & pre-warm backend server while user enters credentials
@@ -142,10 +142,19 @@ export default function Login({ onLoginSuccess, onBack }) {
       deviceFingerprint: devFp
     };
 
-    // Candidate endpoints: proxied route and direct backend port to bypass proxy idle socket resets
-    const endpoints = [
-      getApiUrl('/api/auth/login')
-    ];
+    // Candidate endpoints: proxied route and direct backend port (in local dev) to bypass proxy socket issues
+    const endpoints = [getApiUrl('/api/auth/login')];
+    if (
+      import.meta.env.DEV &&
+      !API_BASE_URL &&
+      typeof window !== 'undefined' &&
+      window.location.port !== '5000'
+    ) {
+      const directDevEndpoint = `${window.location.protocol}//${window.location.hostname}:5000/api/auth/login`;
+      if (!endpoints.includes(directDevEndpoint)) {
+        endpoints.push(directDevEndpoint);
+      }
+    }
 
     let lastError = null;
     let data = null;
@@ -188,7 +197,17 @@ export default function Login({ onLoginSuccess, onBack }) {
               return;
             }
 
-            // 2. Legitimate business rejection from backend (e.g. lockout or invalid credentials)
+            // 2. Transient gateway / proxy / server errors (502, 503, 504): retry next endpoint / attempt
+            if (response.status === 502 || response.status === 503 || response.status === 504) {
+              lastError = new Error(
+                parsed?.code === 'ECONNREFUSED'
+                  ? 'Backend server is offline on port 5000. Please start the backend server and try again.'
+                  : (parsed?.error || 'Server connection error. Please check that the backend is running.')
+              );
+              continue;
+            }
+
+            // 3. Legitimate business rejection from backend (e.g. lockout or invalid credentials)
             if (parsed && (parsed.error || parsed.lockedUntil)) {
               data = parsed;
               if (data.lockedUntil) {
@@ -201,15 +220,17 @@ export default function Login({ onLoginSuccess, onBack }) {
               break;
             }
 
-            // 3. 401 Unauthorized or 400 Bad Request
+            // 4. 401 Unauthorized or 400 Bad Request
             if (response.status === 401 || response.status === 400) {
               lastError = new Error(parsed?.error || 'Invalid Email Address (Gmail) or Password. Please check your credentials.');
               break;
             }
 
-            // 4. If status is 502, 503, 504, or non-JSON HTML error, retry on next endpoint / attempt
+            // 5. Other 5xx / non-JSON HTML error -> retry next endpoint / attempt
+            lastError = new Error('Temporary server error. Please try again.');
           } catch (netErr) {
-            // Socket drop / connection timeout / abort -> continue to fallback endpoint or next attempt
+            // Socket drop / connection refused / timeout -> continue to fallback endpoint or next attempt
+            lastError = new Error('Cannot connect to backend server. Please ensure the server is running.');
           }
         }
 

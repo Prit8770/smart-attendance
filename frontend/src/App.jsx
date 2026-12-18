@@ -1,4 +1,4 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import Login from './components/Login';
 import LandingPage from './components/LandingPage';
 import PwaInstallPrompt from './components/PwaInstallPrompt';
@@ -8,6 +8,70 @@ const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 const StudentDashboard = lazy(() => import('./components/StudentDashboard'));
 const FacultyDashboard = lazy(() => import('./components/FacultyDashboard'));
 
+const getNavigationType = () => {
+  try {
+    const entries = window.performance?.getEntriesByType?.('navigation');
+    if (entries && entries.length > 0 && entries[0].type) {
+      return entries[0].type;
+    }
+    if (window.performance?.navigation) {
+      if (window.performance.navigation.type === 1) return 'reload';
+      if (window.performance.navigation.type === 2) return 'back_forward';
+    }
+  } catch (e) {}
+  return 'navigate';
+};
+
+const clearAuthStorage = () => {
+  try {
+    localStorage.removeItem('attendance_token');
+    localStorage.removeItem('attendance_user');
+    localStorage.removeItem('attendance_active_role');
+  } catch (e) {}
+  try {
+    sessionStorage.removeItem('student_tab_session');
+    sessionStorage.removeItem('student_unload_marker');
+  } catch (e) {}
+};
+
+const triggerStudentLockoutServer = (studentUser, authToken) => {
+  const lockUntil = Date.now() + 3 * 60 * 1000;
+  try {
+    localStorage.setItem('student_lockout_until', lockUntil.toString());
+    let devId = localStorage.getItem('attendance_device_id');
+    if (!devId) {
+      devId = 'dev_' + Math.random().toString(36).substring(2, 11) + '_' + Date.now();
+      localStorage.setItem('attendance_device_id', devId);
+    }
+    const idVal = studentUser?.email || studentUser?.username || studentUser?.enrollment_no || studentUser?.id || '';
+    if (idVal) localStorage.setItem('student_lockout_user_id', String(idVal));
+
+    const payload = JSON.stringify({
+      studentId: studentUser?.id,
+      identifier: studentUser?.email || studentUser?.username || studentUser?.enrollment_no,
+      deviceId: devId,
+      durationMs: 3 * 60 * 1000
+    });
+    const endpoint = getApiUrl('/api/auth/student/lockout');
+    fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
+      },
+      body: payload,
+      keepalive: true
+    }).catch(() => {
+      try {
+        if (navigator.sendBeacon) {
+          const blob = new Blob([payload], { type: 'application/json' });
+          navigator.sendBeacon(endpoint, blob);
+        }
+      } catch (e) {}
+    });
+  } catch (e) {}
+};
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
@@ -15,6 +79,9 @@ export default function App() {
   const [theme, setTheme] = useState(localStorage.getItem('theme') || 'dark');
   const [showLogin, setShowLogin] = useState(false);
   const [activeRole, setActiveRole] = useState(() => localStorage.getItem('attendance_active_role') || 'admin');
+  const sessionEpochRef = useRef(0);
+  const userRoleRef = useRef(null);
+  userRoleRef.current = user?.role || null;
 
   useEffect(() => {
     if (theme === 'light') {
@@ -40,12 +107,59 @@ export default function App() {
     const savedUserStr = localStorage.getItem('attendance_user');
 
     if (savedToken && savedUserStr && !savedToken.startsWith('fallback_admin_token')) {
+      let parsedUser = null;
       try {
-        const parsed = JSON.parse(savedUserStr);
-        setUser(parsed);
-        setToken(savedToken);
+        parsedUser = JSON.parse(savedUserStr);
       } catch (e) {}
-      
+
+      if (parsedUser && parsedUser.role === 'student') {
+        const navType = getNavigationType();
+        let unloadMarker = null;
+        let hasTabSession = false;
+        let lockUntilMs = 0;
+        try {
+          unloadMarker = sessionStorage.getItem('student_unload_marker');
+          hasTabSession = sessionStorage.getItem('student_tab_session') === '1';
+          lockUntilMs = parseInt(localStorage.getItem('student_lockout_until') || '0', 10);
+        } catch (e) {}
+
+        // If student is already locked out, ensure they cannot stay logged in
+        if (lockUntilMs > Date.now()) {
+          clearAuthStorage();
+          setShowLogin(true);
+          setInitializing(false);
+          return;
+        }
+
+        // Page Refresh (F5 / Ctrl+R / Browser Reload): keep student logged in so updated details load cleanly
+        if (navType === 'reload') {
+          try {
+            sessionStorage.removeItem('student_unload_marker');
+            sessionStorage.setItem('student_tab_session', '1');
+          } catch (e) {}
+        } else if (unloadMarker) {
+          // Navigated away to another website in the same tab and came back (Back / URL re-entry): enforce lockout
+          triggerStudentLockoutServer(parsedUser, savedToken);
+          clearAuthStorage();
+          setShowLogin(true);
+          setInitializing(false);
+          return;
+        } else if (!hasTabSession) {
+          // Opened a new tab or reopened browser without an active student tab session: require fresh login
+          clearAuthStorage();
+          setShowLogin(true);
+          setInitializing(false);
+          return;
+        }
+      }
+
+      if (parsedUser) {
+        setUser(parsedUser);
+        setToken(savedToken);
+      }
+
+      const bootEpoch = sessionEpochRef.current;
+
       // Unblock UI immediately for 1-second instant loading
       setInitializing(false);
 
@@ -57,6 +171,9 @@ export default function App() {
         throw new Error('Token expired or invalid');
       })
       .then(data => {
+        if (sessionEpochRef.current !== bootEpoch || localStorage.getItem('attendance_token') !== savedToken) {
+          return;
+        }
         if (data.user) {
           setUser(data.user);
           setToken(savedToken);
@@ -66,9 +183,8 @@ export default function App() {
         }
       })
       .catch(() => {
-        localStorage.removeItem('attendance_token');
-        localStorage.removeItem('attendance_user');
-        localStorage.removeItem('attendance_active_role');
+        if (sessionEpochRef.current !== bootEpoch) return;
+        clearAuthStorage();
         setUser(null);
         setToken(null);
       });
@@ -80,15 +196,28 @@ export default function App() {
   }, []);
 
   const handleLoginSuccess = (loggedInUser, userToken) => {
+    sessionEpochRef.current += 1;
     setUser(loggedInUser);
     setToken(userToken);
     if (loggedInUser?.role === 'student') {
+      try {
+        sessionStorage.setItem('student_tab_session', '1');
+        sessionStorage.removeItem('student_unload_marker');
+      } catch (e) {}
       setActiveRole('student');
       localStorage.setItem('attendance_active_role', 'student');
     } else if (loggedInUser?.role === 'admin' || loggedInUser?.hasAdminAccess) {
+      try {
+        sessionStorage.removeItem('student_tab_session');
+        sessionStorage.removeItem('student_unload_marker');
+      } catch (e) {}
       setActiveRole('admin');
       localStorage.setItem('attendance_active_role', 'admin');
     } else if (loggedInUser?.role === 'faculty') {
+      try {
+        sessionStorage.removeItem('student_tab_session');
+        sessionStorage.removeItem('student_unload_marker');
+      } catch (e) {}
       setActiveRole('faculty');
       localStorage.setItem('attendance_active_role', 'faculty');
     }
@@ -103,13 +232,23 @@ export default function App() {
     }
   };
 
-  const handleLogout = async () => {
-    localStorage.removeItem('attendance_token');
-    localStorage.removeItem('attendance_user');
-    localStorage.removeItem('attendance_active_role');
+  const handleLogout = async (options = {}) => {
+    const { broadcast = true, showLoginView = true } = (options && typeof options === 'object' && !('nativeEvent' in options)) ? options : {};
+    sessionEpochRef.current += 1;
+    clearAuthStorage();
     setActiveRole('admin');
     setUser(null);
     setToken(null);
+    if (showLoginView) {
+      setShowLogin(true);
+    }
+    if (broadcast && typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+      try {
+        const bc = new BroadcastChannel('attendance_system_sync');
+        bc.postMessage({ type: 'STUDENT_FORCE_LOGOUT' });
+        bc.close();
+      } catch (e) {}
+    }
   };
 
   // Real-time synchronization for role changes & session updates
@@ -117,12 +256,24 @@ export default function App() {
     if (!token) return;
 
     const refreshUserRole = async () => {
+      const reqEpoch = sessionEpochRef.current;
+      const activeToken = localStorage.getItem('attendance_token');
+      if (!activeToken || activeToken !== token) {
+        handleLogout({ broadcast: false });
+        return;
+      }
       try {
         const res = await fetch(getApiUrl('/api/auth/me'), {
           headers: { Authorization: `Bearer ${token}` }
         });
+        if (sessionEpochRef.current !== reqEpoch || localStorage.getItem('attendance_token') !== token) {
+          return;
+        }
         if (res.ok) {
           const data = await res.json();
+          if (sessionEpochRef.current !== reqEpoch || localStorage.getItem('attendance_token') !== token) {
+            return;
+          }
           if (data && data.user) {
             setUser(prev => {
               const prevStr = JSON.stringify(prev);
@@ -148,14 +299,34 @@ export default function App() {
       try {
         bc = new BroadcastChannel('attendance_system_sync');
         bc.onmessage = (msg) => {
-          if (msg && msg.data && (msg.data.type === 'DATA_CHANGED' || msg.data.type === 'FACULTY_CHANGED')) {
+          if (!msg || !msg.data) return;
+          if (msg.data.type === 'STUDENT_FORCE_LOGOUT' && userRoleRef.current === 'student') {
+            handleLogout({ broadcast: false });
+            return;
+          }
+          if (msg.data.type === 'DATA_CHANGED' || msg.data.type === 'FACULTY_CHANGED') {
             refreshUserRole();
           }
         };
       } catch (e) {}
     }
 
-    // 2. Server-Sent Events (SSE) across browsers/devices
+    // 2. Cross-tab localStorage sync (log out other open student tabs immediately)
+    const handleStorageChange = (e) => {
+      if (e.key === 'attendance_token' && !e.newValue) {
+        handleLogout({ broadcast: false });
+      } else if (
+        e.key === 'student_lockout_until' &&
+        e.newValue &&
+        userRoleRef.current === 'student' &&
+        parseInt(e.newValue, 10) > Date.now()
+      ) {
+        handleLogout({ broadcast: false });
+      }
+    };
+    window.addEventListener('storage', handleStorageChange);
+
+    // 3. Server-Sent Events (SSE) across browsers/devices
     let eventSource = null;
     if (typeof window !== 'undefined' && 'EventSource' in window) {
       try {
@@ -175,6 +346,7 @@ export default function App() {
     window.addEventListener('focus', refreshUserRole);
 
     return () => {
+      window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('app_data_changed', refreshUserRole);
       window.removeEventListener('focus', refreshUserRole);
       if (bc) bc.close();

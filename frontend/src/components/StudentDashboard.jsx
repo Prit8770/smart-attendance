@@ -14,6 +14,7 @@ import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import AttendanceNotification from './AttendanceNotification';
 import ToastContainer from './ToastContainer';
 import Swal from 'sweetalert2';
+import { getApiUrl } from '../apiConfig';
 
 export default function StudentDashboard({ user, token, onLogout, theme, toggleTheme }) {
   const [departmentsCatalog, setDepartmentsCatalog] = useState([]);
@@ -38,56 +39,216 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
     };
   }, []);
 
+  const latestAuthRef = useRef({ user, token, onLogout });
+  latestAuthRef.current = { user, token, onLogout };
+  const lockoutTriggeredRef = useRef(false);
+  const isUnloadingRef = useRef(false);
+  const reloadIntentUntilRef = useRef(0);
+  const pendingBlurTimeoutRef = useRef(null);
+  const pendingBlurAtRef = useRef(0);
+  const suppressBlurUntilRef = useRef(0);
+  const isFilePickerOpenRef = useRef(false);
+
   const triggerStudentLockout = (reason = 'tab_switch') => {
+    if (lockoutTriggeredRef.current) return;
+    lockoutTriggeredRef.current = true;
+
+    if (pendingBlurTimeoutRef.current) {
+      clearTimeout(pendingBlurTimeoutRef.current);
+      pendingBlurTimeoutRef.current = null;
+    }
+    pendingBlurAtRef.current = 0;
+
+    const { user: activeUser, token: activeToken, onLogout: logoutFn } = latestAuthRef.current;
     const lockUntil = Date.now() + 3 * 60 * 1000;
-    localStorage.setItem('student_lockout_until', lockUntil.toString());
-    let devId = localStorage.getItem('attendance_device_id');
-    if (!devId) {
-      devId = 'dev_' + Math.random().toString(36).substring(2, 11) + '_' + Date.now();
-      localStorage.setItem('attendance_device_id', devId);
-    }
-    if (user) {
-      const idVal = user.email || user.username || user.enrollment_no || user.id || '';
-      if (idVal) localStorage.setItem('student_lockout_user_id', String(idVal));
-    }
+    try {
+      localStorage.setItem('student_lockout_until', lockUntil.toString());
+      let devId = localStorage.getItem('attendance_device_id');
+      if (!devId) {
+        devId = 'dev_' + Math.random().toString(36).substring(2, 11) + '_' + Date.now();
+        localStorage.setItem('attendance_device_id', devId);
+      }
+      if (activeUser) {
+        const idVal = activeUser.email || activeUser.username || activeUser.enrollment_no || activeUser.id || '';
+        if (idVal) localStorage.setItem('student_lockout_user_id', String(idVal));
+      }
+      // Wipe session keys synchronously so even if Chrome throttles/freezes the hidden tab, session is terminated
+      localStorage.removeItem('attendance_token');
+      localStorage.removeItem('attendance_user');
+      localStorage.removeItem('attendance_active_role');
+      sessionStorage.removeItem('student_tab_session');
+      sessionStorage.removeItem('student_unload_marker');
+    } catch (e) {}
+
+    try {
+      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+        const bc = new BroadcastChannel('attendance_system_sync');
+        bc.postMessage({ type: 'STUDENT_FORCE_LOGOUT', reason });
+        bc.close();
+      }
+    } catch (e) {}
 
     try {
       const payload = JSON.stringify({
-        studentId: user?.id,
-        identifier: user?.email || user?.username || user?.enrollment_no,
-        deviceId: devId,
+        studentId: activeUser?.id,
+        identifier: activeUser?.email || activeUser?.username || activeUser?.enrollment_no,
+        deviceId: localStorage.getItem('attendance_device_id') || '',
         durationMs: 3 * 60 * 1000
       });
-      if (navigator.sendBeacon) {
-        const blob = new Blob([payload], { type: 'application/json' });
-        navigator.sendBeacon('/api/auth/student/lockout', blob);
-      } else {
-        fetch('/api/auth/student/lockout', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {})
-          },
-          body: payload
-        }).catch(() => { });
-      }
-    } catch (e) { }
+      const lockoutUrl = getApiUrl('/api/auth/student/lockout');
+      fetch(lockoutUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {})
+        },
+        body: payload,
+        keepalive: true
+      }).catch(() => {
+        try {
+          if (navigator.sendBeacon) {
+            const blob = new Blob([payload], { type: 'application/json' });
+            navigator.sendBeacon(lockoutUrl, blob);
+          }
+        } catch (err) {}
+      });
+    } catch (e) {}
 
-    if (onLogout) onLogout();
+    if (logoutFn) logoutFn({ showLoginView: true });
   };
 
   useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
+    try {
+      sessionStorage.setItem('student_tab_session', '1');
+      sessionStorage.removeItem('student_unload_marker');
+    } catch (e) {}
+
+    const handleKeyDown = (e) => {
+      const keyStr = String(e.key || '').toLowerCase();
+      if (e.key === 'F5' || e.keyCode === 116 || ((e.ctrlKey || e.metaKey) && keyStr === 'r')) {
+        reloadIntentUntilRef.current = Date.now() + 1500;
+      }
+    };
+
+    const markUnloading = (e) => {
+      isUnloadingRef.current = true;
+      if (pendingBlurTimeoutRef.current) {
+        clearTimeout(pendingBlurTimeoutRef.current);
+        pendingBlurTimeoutRef.current = null;
+      }
+      pendingBlurAtRef.current = 0;
+      try {
+        sessionStorage.setItem('student_unload_marker', JSON.stringify({
+          ts: Date.now(),
+          persisted: Boolean(e && e.persisted),
+          userId: latestAuthRef.current.user?.id || ''
+        }));
+      } catch (err) {}
+    };
+
+    const handlePageShow = (e) => {
+      if ((e && e.persisted) || isUnloadingRef.current) {
+        isUnloadingRef.current = false;
+        try {
+          sessionStorage.removeItem('student_unload_marker');
+        } catch (err) {}
         triggerStudentLockout('tab_switch');
       }
     };
 
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    const isSuppressedForRefreshOrPicker = () =>
+      isUnloadingRef.current ||
+      Date.now() < reloadIntentUntilRef.current ||
+      isFilePickerOpenRef.current ||
+      Date.now() < suppressBlurUntilRef.current;
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        if (isSuppressedForRefreshOrPicker()) return;
+        triggerStudentLockout('tab_switch');
+      } else if (document.visibilityState === 'visible') {
+        if (pendingBlurAtRef.current && !isSuppressedForRefreshOrPicker() && !lockoutTriggeredRef.current) {
+          if (Date.now() - pendingBlurAtRef.current >= 80) {
+            triggerStudentLockout('tab_switch');
+          }
+        }
+      }
     };
-  }, [user, token]);
+
+    const handleWindowBlur = () => {
+      if (lockoutTriggeredRef.current || isSuppressedForRefreshOrPicker()) return;
+      pendingBlurAtRef.current = Date.now();
+      if (pendingBlurTimeoutRef.current) {
+        clearTimeout(pendingBlurTimeoutRef.current);
+      }
+      // 80ms check catches Alt+Tab, switching Chrome windows/apps, split screen, or omnibox navigation,
+      // while avoiding false logouts on sub-frame focus flickers or immediate browser unload.
+      pendingBlurTimeoutRef.current = setTimeout(() => {
+        pendingBlurTimeoutRef.current = null;
+        if (lockoutTriggeredRef.current || isSuppressedForRefreshOrPicker()) return;
+        if (!document.hasFocus() || document.visibilityState === 'hidden') {
+          triggerStudentLockout('tab_switch');
+        }
+      }, 80);
+    };
+
+    const handleWindowFocus = () => {
+      if (isFilePickerOpenRef.current) {
+        setTimeout(() => {
+          isFilePickerOpenRef.current = false;
+        }, 250);
+        pendingBlurAtRef.current = 0;
+        if (pendingBlurTimeoutRef.current) {
+          clearTimeout(pendingBlurTimeoutRef.current);
+          pendingBlurTimeoutRef.current = null;
+        }
+        return;
+      }
+
+      if (Date.now() < suppressBlurUntilRef.current) {
+        pendingBlurAtRef.current = 0;
+        if (pendingBlurTimeoutRef.current) {
+          clearTimeout(pendingBlurTimeoutRef.current);
+          pendingBlurTimeoutRef.current = null;
+        }
+        return;
+      }
+
+      if (pendingBlurAtRef.current && !isUnloadingRef.current && Date.now() >= reloadIntentUntilRef.current && !lockoutTriggeredRef.current) {
+        const elapsed = Date.now() - pendingBlurAtRef.current;
+        pendingBlurAtRef.current = 0;
+        if (pendingBlurTimeoutRef.current) {
+          clearTimeout(pendingBlurTimeoutRef.current);
+          pendingBlurTimeoutRef.current = null;
+        }
+        if (elapsed >= 80) {
+          triggerStudentLockout('tab_switch');
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('beforeunload', markUnloading);
+    window.addEventListener('pagehide', markUnloading);
+    window.addEventListener('pageshow', handlePageShow);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('focus', handleWindowFocus);
+
+    return () => {
+      if (pendingBlurTimeoutRef.current) {
+        clearTimeout(pendingBlurTimeoutRef.current);
+        pendingBlurTimeoutRef.current = null;
+      }
+      window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('beforeunload', markUnloading);
+      window.removeEventListener('pagehide', markUnloading);
+      window.removeEventListener('pageshow', handlePageShow);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('focus', handleWindowFocus);
+    };
+  }, []);
 
   const handleLogoutConfirm = () => {
     Swal.fire({
@@ -167,6 +328,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
   const [selectedRecipientId, setSelectedRecipientId] = useState('ADMIN');
 
   const handleLeaveFileChange = (e) => {
+    isFilePickerOpenRef.current = false;
     const file = e.target.files && e.target.files[0];
     if (!file) return;
 
@@ -2226,6 +2388,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             const pdfBlob = doc.output('blob');
             const pdfFile = new File([pdfBlob], fileName, { type: 'application/pdf' });
             if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+              suppressBlurUntilRef.current = Date.now() + 60000;
               await navigator.share({
                 title: `${englishName} - Digital Pass`,
                 text: shareSummary,
@@ -2237,6 +2400,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             if (fileShareErr?.name === 'AbortError') return;
           }
 
+          suppressBlurUntilRef.current = Date.now() + 60000;
           await navigator.share({
             title: `${englishName} - Digital Pass`,
             text: shareSummary
@@ -2258,6 +2422,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
         console.error('Error sharing Digital Pass:', err);
         if (typeof showToast === 'function') showToast('Unable to share Digital Pass right now.', 'error');
       } finally {
+        suppressBlurUntilRef.current = 0;
         setIdActionLoading(null);
       }
     };
@@ -3866,11 +4031,14 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
                         type="file"
                         id="leave-file-input"
                         accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp"
+                        onClick={() => { isFilePickerOpenRef.current = true; }}
                         onChange={handleLeaveFileChange}
+                        onCancel={() => { isFilePickerOpenRef.current = false; }}
                         style={{ display: 'none' }}
                       />
                       <label
                         htmlFor="leave-file-input"
+                        onClick={() => { isFilePickerOpenRef.current = true; }}
                         style={{
                           display: 'flex',
                           alignItems: 'center',

@@ -82,14 +82,52 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Something went wrong on the server' });
 });
 
-// Start Server
-const server = app.listen(PORT, '0.0.0.0', () => {
-  console.log(`=================================================`);
-  console.log(`  College Attendance Server running on port ${PORT}`);
-  console.log(`=================================================`);
-});
+// Start Server with EADDRINUSE retry (handles brief Windows port release during node --watch restarts)
+const server = require('http').createServer(app);
 
 // Configure Keep-Alive timeout higher than reverse proxies (Vite/Nginx)
 // to prevent ECONNRESET on reused idle sockets
 server.keepAliveTimeout = 65000;
 server.headersTimeout = 66000;
+
+let bindRetries = 0;
+const MAX_BIND_RETRIES = 4;
+
+server.on('error', (err) => {
+  if (err && err.code === 'EADDRINUSE') {
+    if (bindRetries < MAX_BIND_RETRIES) {
+      bindRetries += 1;
+      console.warn(`Port ${PORT} busy during restart, retrying (${bindRetries}/${MAX_BIND_RETRIES})...`);
+      setTimeout(() => {
+        try {
+          server.close();
+        } catch (e) {}
+        server.listen(PORT, '0.0.0.0');
+      }, 450);
+      return;
+    }
+    console.error(`\n[ERROR] Port ${PORT} is already in use by another running process.`);
+    console.error(`Stop the existing server holding port ${PORT} (or close the other terminal), then restart.\n`);
+    process.exit(1);
+  }
+  console.error('Server listen error:', err);
+  process.exit(1);
+});
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`=================================================`);
+  console.log(`  College Attendance Server running on port ${PORT}`);
+  console.log(`=================================================`);
+});
+
+// Close active keep-alive / SSE connections immediately on shutdown or watch restart
+const gracefulShutdown = () => {
+  if (typeof server.closeAllConnections === 'function') {
+    server.closeAllConnections();
+  }
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 500).unref();
+};
+
+process.on('SIGINT', gracefulShutdown);
+process.on('SIGTERM', gracefulShutdown);
