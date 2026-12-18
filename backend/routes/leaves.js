@@ -235,6 +235,39 @@ router.get('/my', authenticateJWT, async (req, res) => {
   }
 });
 
+// GET all approved leave applications across all recipients (for Attendance & Reports in Admin & Faculty)
+router.get('/approved', authenticateJWT, async (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'faculty') {
+    return res.status(403).json({ error: 'Admin / Faculty access required.' });
+  }
+
+  try {
+    let allRecords = [];
+    const { data, error } = await supabase
+      .from('leaves')
+      .select('*')
+      .order('id', { ascending: false });
+
+    if (!error) {
+      allRecords = data || [];
+    } else {
+      if (!isMissingLeavesTableError(error)) {
+        console.warn('Supabase fetch approved leaves error:', error.message || error);
+      }
+      allRecords = mergeLeaveLists([], getLocalLeaves());
+    }
+
+    const approvedOnly = (allRecords || [])
+      .filter((l) => String(l?.status || '').trim().toLowerCase() === 'approved')
+      .map(({ attachment, ...rest }) => rest);
+
+    return res.json(approvedOnly);
+  } catch (err) {
+    console.error('Error fetching approved leaves:', err);
+    return res.status(500).json({ error: 'Failed to fetch approved leave applications.' });
+  }
+});
+
 // GET all leave applications (Admin & Faculty)
 router.get('/all', authenticateJWT, async (req, res) => {
   if (req.user.role !== 'admin' && req.user.role !== 'faculty') {

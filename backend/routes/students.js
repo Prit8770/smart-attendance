@@ -9,7 +9,7 @@ const { notifyChange } = require('../syncEmitter');
 const attendanceRouter = require('./attendance');
 const {
   getPendingDeletedIdSet,
-  markStudentsPendingDelete,
+  removePendingDeletedIds,
   clearAllPendingDeletedStudents
 } = require('../utils/pendingDeletedStudents');
 
@@ -141,19 +141,8 @@ function attachExtraFieldsToStudent(student, extraMap = {}) {
  * - otp table (by email, mobile, enrollment_no)
  * - students table (parent record)
  */
-async function purgeStudentRecords(studentIdList) {
-  if (!studentIdList || !Array.isArray(studentIdList) || studentIdList.length === 0) return;
-
-  const idSet = new Set();
-  studentIdList.forEach(id => {
-    if (id !== null && id !== undefined && String(id).trim() !== '') {
-      idSet.add(id);
-      idSet.add(String(id));
-      if (!isNaN(Number(id))) idSet.add(Number(id));
-    }
-  });
-  const targetIds = Array.from(idSet);
-  if (targetIds.length === 0) return;
+async function purgeStudentRecordsBatch(targetIds) {
+  if (!targetIds || targetIds.length === 0) return { dbStudentIds: [], enrollments: [] };
 
   // 1. Fetch target student metadata before deleting
   let targetStudents = [];
@@ -163,6 +152,10 @@ async function purgeStudentRecords(studentIdList) {
   } catch (err) {
     console.warn('Error fetching student details for purge:', err.message);
   }
+
+  const dbStudentIds = targetStudents.length > 0
+    ? Array.from(new Set([...targetStudents.map(s => s.id), ...targetIds]))
+    : targetIds;
 
   const enrollments = Array.from(new Set(
     targetStudents
@@ -185,13 +178,14 @@ async function purgeStudentRecords(studentIdList) {
       .map(m => String(m).trim())
   ));
 
-  // 2. Parallel Child Table Deletions (0.1 sec ultra fast execution)
+  // 2. Parallel Child Table Deletions (ensures FK constraints never block hard delete)
   try {
     const childDeletions = [
-      supabase.from('attendance').delete().in('student_id', targetIds),
-      supabase.from('leaves').delete().in('student_id', targetIds),
-      supabase.from('notices').delete().in('student_id', targetIds),
-      supabase.from('notices').delete().in('studentId', targetIds)
+      supabase.from('attendance').delete().in('student_id', dbStudentIds),
+      supabase.from('leaves').delete().in('student_id', dbStudentIds),
+      supabase.from('notices').delete().in('student_id', dbStudentIds),
+      supabase.from('notices').delete().in('studentId', dbStudentIds),
+      supabase.from('otp').delete().in('student_id', dbStudentIds)
     ];
 
     if (enrollments.length > 0) {
@@ -201,6 +195,7 @@ async function purgeStudentRecords(studentIdList) {
       childDeletions.push(supabase.from('notices').delete().in('student_enrollment', enrollments));
       childDeletions.push(supabase.from('notices').delete().in('studentEnrollment', enrollments));
       childDeletions.push(supabase.from('notices').delete().in('enrollment_no', enrollments));
+      childDeletions.push(supabase.from('otp').delete().in('enrollment_no', enrollments));
     }
     if (emails.length > 0) {
       childDeletions.push(supabase.from('leaves').delete().in('email', emails));
@@ -210,12 +205,57 @@ async function purgeStudentRecords(studentIdList) {
       childDeletions.push(supabase.from('otp').delete().in('mobile', mobiles));
     }
 
-    await Promise.all(childDeletions);
+    await Promise.allSettled(childDeletions);
   } catch (attErr) {
     console.warn('Child table deletion cleanup warning:', attErr.message);
   }
 
-  // 3. Local file cleanups (leaves.json & notices.json)
+  // 3. Hard-delete parent row(s) from students table (checking returned Supabase error)
+  const { error: delByIdErr } = await supabase.from('students').delete().in('id', dbStudentIds);
+  if (delByIdErr) {
+    console.error('Students hard deletion error by id:', delByIdErr);
+    throw delByIdErr;
+  }
+  if (enrollments.length > 0) {
+    const { error: delByEnrollErr } = await supabase.from('students').delete().in('enrollment_no', enrollments);
+    if (delByEnrollErr) {
+      console.error('Students hard deletion error by enrollment_no:', delByEnrollErr);
+      throw delByEnrollErr;
+    }
+  }
+
+  return { dbStudentIds, enrollments, emails };
+}
+
+async function purgeStudentRecords(studentIdList) {
+  if (!studentIdList || !Array.isArray(studentIdList) || studentIdList.length === 0) return;
+
+  const targetIds = Array.from(new Set(
+    studentIdList
+      .filter(id => id !== null && id !== undefined && String(id).trim() !== '')
+      .map(id => (!isNaN(Number(id)) && String(id).trim() !== '' ? Number(id) : String(id).trim()))
+  ));
+  if (targetIds.length === 0) return;
+
+  const allDeletedIds = [];
+  const allEnrollments = [];
+  const allEmails = [];
+
+  // Process in small batches (80) so PostgREST .in() query URLs stay well below URI length limits
+  const batchSize = 80;
+  for (let i = 0; i < targetIds.length; i += batchSize) {
+    const batch = targetIds.slice(i, i + batchSize);
+    const { dbStudentIds, enrollments, emails } = await purgeStudentRecordsBatch(batch);
+    allDeletedIds.push(...dbStudentIds);
+    allEnrollments.push(...enrollments);
+    allEmails.push(...emails);
+  }
+
+  const deletedIdSet = new Set(allDeletedIds.map(id => String(id)));
+  const enrollmentSet = new Set(allEnrollments.map(e => String(e).toLowerCase()));
+  const emailSet = new Set(allEmails.map(e => String(e).toLowerCase()));
+
+  // Local file cleanups (leaves.json & notices.json)
   try {
     const leavesFilePath = path.join(__dirname, '../data/leaves.json');
     if (fs.existsSync(leavesFilePath)) {
@@ -225,9 +265,9 @@ async function purgeStudentRecords(studentIdList) {
         const sId = l.student_id;
         const eNo = l.enrollment_no || l.student_enrollment;
         const em = l.email;
-        if (sId && targetIds.some(id => String(id) === String(sId))) return false;
-        if (eNo && enrollments.some(e => String(e).toLowerCase() === String(eNo).toLowerCase())) return false;
-        if (em && emails.some(e => String(e).toLowerCase() === String(em).toLowerCase())) return false;
+        if (sId && deletedIdSet.has(String(sId))) return false;
+        if (eNo && enrollmentSet.has(String(eNo).toLowerCase())) return false;
+        if (em && emailSet.has(String(em).toLowerCase())) return false;
         return true;
       });
       fs.writeFileSync(leavesFilePath, JSON.stringify(filteredLeaves, null, 2), 'utf8');
@@ -244,16 +284,15 @@ async function purgeStudentRecords(studentIdList) {
       const updatedNotices = noticesList.filter(n => {
         const sId = n.studentId || n.student_id;
         const eNo = n.studentEnrollment || n.student_enrollment || n.enrollment_no;
-        if (sId && targetIds.some(id => String(id) === String(sId))) return false;
-        if (eNo && enrollments.some(e => String(e).toLowerCase() === String(eNo).toLowerCase())) return false;
+        if (sId && deletedIdSet.has(String(sId))) return false;
+        if (eNo && enrollmentSet.has(String(eNo).toLowerCase())) return false;
         return true;
       }).map(n => {
         if (Array.isArray(n.readBy)) {
-          n.readBy = n.readBy.filter(rb => 
-            !targetIds.some(id => String(id).toLowerCase() === String(rb).toLowerCase()) &&
-            !enrollments.some(e => String(e).toLowerCase() === String(rb).toLowerCase()) &&
-            !emails.some(e => String(e).toLowerCase() === String(rb).toLowerCase())
-          );
+          n.readBy = n.readBy.filter(rb => {
+            const key = String(rb).toLowerCase();
+            return !deletedIdSet.has(String(rb)) && !deletedIdSet.has(key) && !enrollmentSet.has(key) && !emailSet.has(key);
+          });
         }
         return n;
       });
@@ -263,29 +302,19 @@ async function purgeStudentRecords(studentIdList) {
     console.warn('Local notices.json purge warning:', localNotErr.message);
   }
 
-  // 4. Delete parent row(s) from students table
-  try {
-    const parentDeletions = [supabase.from('students').delete().in('id', targetIds)];
-    if (enrollments.length > 0) {
-      parentDeletions.push(supabase.from('students').delete().in('enrollment_no', enrollments));
-    }
-    await Promise.all(parentDeletions);
-  } catch (stuErr) {
-    console.error('Students parent table deletion error:', stuErr);
-    throw stuErr;
-  }
+  await removePendingDeletedIds(allDeletedIds);
 
-  if (enrollments.length > 0 || targetIds.length > 0) {
+  if (allEnrollments.length > 0 || allDeletedIds.length > 0) {
     try {
       const extraMap = await fetchStudentExtraMap();
       let mapChanged = false;
-      enrollments.forEach(enr => {
+      allEnrollments.forEach(enr => {
         if (extraMap[enr]) {
           delete extraMap[enr];
           mapChanged = true;
         }
       });
-      targetIds.forEach(id => {
+      allDeletedIds.forEach(id => {
         const key = `id:${String(id)}`;
         if (extraMap[key]) {
           delete extraMap[key];
@@ -296,53 +325,14 @@ async function purgeStudentRecords(studentIdList) {
     } catch (e) {}
   }
 
-  // 7. Realtime broadcast sync
-  try {
-    notifyChange('DATA_CHANGED', { entity: 'students', action: 'delete' });
-    notifyChange('DATA_CHANGED', { entity: 'attendance', action: 'delete' });
-    notifyChange('DATA_CHANGED', { entity: 'leaves', action: 'delete' });
-  } catch (e) {}
-}
-
-/**
- * Soft-delete student(s) mid-semester: hides them from active student lists & blocks login,
- * while preserving their student row & attendance records for the current semester until promotion.
- */
-async function softDeleteStudentsForCurrentSemester(studentIdList) {
-  if (!studentIdList || !Array.isArray(studentIdList) || studentIdList.length === 0) return;
-
-  const idSet = new Set();
-  studentIdList.forEach(id => {
-    if (id !== null && id !== undefined && String(id).trim() !== '') {
-      idSet.add(id);
-      idSet.add(String(id));
-      if (!isNaN(Number(id))) idSet.add(Number(id));
-    }
-  });
-  const targetIds = Array.from(idSet);
-  if (targetIds.length === 0) return;
-
-  const { data: targetStudents, error: fetchErr } = await supabase
-    .from('students')
-    .select('id, enrollment_no, semester')
-    .in('id', targetIds);
-  if (fetchErr) throw fetchErr;
-
-  if (targetStudents && targetStudents.length > 0) {
-    await markStudentsPendingDelete(targetStudents);
-    try {
-      await supabase
-        .from('students')
-        .update({ device_id: null, locked_until: null })
-        .in('id', targetStudents.map(s => s.id));
-    } catch (e) {}
-  }
-
+  // Invalidate matrix cache & realtime broadcast sync
   try {
     if (typeof attendanceRouter.invalidateMatrixCache === 'function') {
       attendanceRouter.invalidateMatrixCache();
     }
     notifyChange('DATA_CHANGED', { entity: 'students', action: 'delete' });
+    notifyChange('DATA_CHANGED', { entity: 'attendance', action: 'delete' });
+    notifyChange('DATA_CHANGED', { entity: 'leaves', action: 'delete' });
   } catch (e) {}
 }
 
@@ -444,7 +434,18 @@ router.get('/', authenticateJWT, async (req, res) => {
       }
     }
 
-    const pendingDeletedIds = await getPendingDeletedIdSet();
+    let pendingDeletedIds = await getPendingDeletedIdSet();
+    if (pendingDeletedIds.size > 0 && req.query.includeDeleted !== 'true') {
+      try {
+        await purgeStudentRecords(Array.from(pendingDeletedIds));
+        await clearAllPendingDeletedStudents();
+        const purgedSet = new Set(Array.from(pendingDeletedIds));
+        allStudents = (allStudents || []).filter(s => !purgedSet.has(String(s.id)));
+        pendingDeletedIds = new Set();
+      } catch (purgeErr) {
+        console.warn('Auto-purge pending deleted students warning:', purgeErr.message);
+      }
+    }
     const visibleStudents = req.query.includeDeleted === 'true'
       ? (allStudents || [])
       : (allStudents || []).filter(s => !pendingDeletedIds.has(String(s.id)));
@@ -973,6 +974,14 @@ router.post('/import', authenticateJWT, requireAdmin, async (req, res) => {
   }
 
   try {
+    // 0. Permanently purge any legacy soft-deleted student records so their IDs/enrollments can be reused cleanly
+    let pendingDeletedIds = await getPendingDeletedIdSet();
+    if (pendingDeletedIds.size > 0) {
+      await purgeStudentRecords(Array.from(pendingDeletedIds));
+      await clearAllPendingDeletedStudents();
+      pendingDeletedIds = new Set();
+    }
+
     // 1. Fetch all existing students from DB for duplicate checking
     let allDbStudents = [];
     let from = 0;
@@ -992,7 +1001,6 @@ router.post('/import', authenticateJWT, requireAdmin, async (req, res) => {
       }
     }
 
-    const pendingDeletedIds = await getPendingDeletedIdSet();
     const dbEnrollMap = new Map();
     const dbMobileMap = new Map();
     const dbEmailMap = new Map();
@@ -1237,7 +1245,7 @@ router.post('/import', authenticateJWT, requireAdmin, async (req, res) => {
   }
 });
 
-// POST bulk delete students (Soft-delete mid-semester; permanently purged on semester promotion)
+// POST bulk delete students (Hard-delete students and all associated records immediately)
 router.post('/bulk-delete', authenticateJWT, requireAdmin, async (req, res) => {
   const { studentIds } = req.body;
 
@@ -1246,23 +1254,17 @@ router.post('/bulk-delete', authenticateJWT, requireAdmin, async (req, res) => {
   }
 
   try {
-    const idSet = new Set();
-    studentIds.forEach(id => {
-      idSet.add(id);
-      idSet.add(String(id));
-      if (!isNaN(Number(id))) idSet.add(Number(id));
-    });
-    const allIds = Array.from(idSet);
+    const cleanIds = Array.from(new Set(
+      studentIds
+        .filter(id => id !== null && id !== undefined && String(id).trim() !== '')
+        .map(id => (!isNaN(Number(id)) ? Number(id) : String(id).trim()))
+    ));
 
-    const chunkSize = 500;
-    for (let i = 0; i < allIds.length; i += chunkSize) {
-      const chunkIds = allIds.slice(i, i + chunkSize);
-      await softDeleteStudentsForCurrentSemester(chunkIds);
-    }
+    await purgeStudentRecords(cleanIds);
 
     res.json({
       success: true,
-      message: `Successfully deleted ${studentIds.length} student(s). Current semester attendance records will remain until semester promotion.`
+      message: `Successfully permanently deleted ${studentIds.length} student(s).`
     });
   } catch (err) {
     console.error('Bulk delete error:', err);
@@ -1270,15 +1272,15 @@ router.post('/bulk-delete', authenticateJWT, requireAdmin, async (req, res) => {
   }
 });
 
-// DELETE single student (Soft-delete mid-semester; permanently purged on semester promotion)
+// DELETE single student (Hard-delete student and all associated records immediately)
 router.delete('/:id', authenticateJWT, requireAdmin, async (req, res) => {
   const { id } = req.params;
 
   try {
-    await softDeleteStudentsForCurrentSemester([id]);
+    await purgeStudentRecords([id]);
     res.json({
       success: true,
-      message: 'Student removed. Current semester attendance record will remain until semester promotion.'
+      message: 'Student permanently deleted from database.'
     });
   } catch (err) {
     console.error('Error deleting student:', err);

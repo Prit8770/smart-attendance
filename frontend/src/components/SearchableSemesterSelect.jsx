@@ -21,11 +21,12 @@ const SearchableSemesterSelect = ({
   onChange,
   placeholder = 'Select Semester',
   options,
+  emptyMessage = 'No semesters created yet. Add from Semester menu.',
   isDark = false,
   tabIndex
 }) => {
   const semesters = useMemo(() => {
-    if (Array.isArray(options) && options.length > 0) return options;
+    if (Array.isArray(options)) return options;
 
     try {
       const saved = localStorage.getItem('admin_custom_semesters');
@@ -53,7 +54,7 @@ const SearchableSemesterSelect = ({
       onChange={onChange}
       options={semesters}
       placeholder={placeholder}
-      emptyMessage="No semesters created yet. Add from Semester menu."
+      emptyMessage={emptyMessage}
       noMatchMessage="No matching semester"
       isDark={isDark}
       tabIndex={tabIndex}

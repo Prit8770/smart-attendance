@@ -13,6 +13,8 @@ import Swal from 'sweetalert2';
 import ToastContainer from './ToastContainer';
 import SearchableSemesterSelect from './SearchableSemesterSelect';
 import SemesterAttendanceMatrix from './SemesterAttendanceMatrix';
+import { compareSubjectSemRows, buildSubjectWiseReportRows, buildApprovedLeaveLookup, hasApprovedLeaveOnDate, mergeManualLogsIntoSessionMap } from '../utils/leaveReportHelper';
+import DeleteConfirmModal from './DeleteConfirmModal';
 
 // Global Division Normalizer and Matcher Helpers
 const normalizeDiv = (d) => String(d || '').replace(/div/gi, '').trim().toUpperCase();
@@ -136,6 +138,7 @@ export default function FacultyDashboard({
   const [folderSearchDate, setFolderSearchDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [selectedSessionFolder, setSelectedSessionFolder] = useState(null);
   const [showEndSessionConfirmModal, setShowEndSessionConfirmModal] = useState(false);
+  const [leaveDeleteConfirm, setLeaveDeleteConfirm] = useState({ isOpen: false, leaveId: null, studentName: '' });
 
   // Floating Mobile Hamburger Toggle Setting (ON/OFF)
   const [showFloatingMobileMenu, setShowFloatingMobileMenu] = useState(() => {
@@ -192,7 +195,22 @@ export default function FacultyDashboard({
 
   // Leave Applications Management State
   const [allLeaves, setAllLeaves] = useState([]);
+  const [approvedLeaves, setApprovedLeaves] = useState([]);
   const [leavesLoading, setLeavesLoading] = useState(false);
+
+  const fetchApprovedLeaves = async () => {
+    try {
+      const res = await fetch('/api/leaves/approved', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setApprovedLeaves(Array.isArray(data) ? data : []);
+      }
+    } catch (err) {
+      console.error('Error fetching approved leaves:', err);
+    }
+  };
 
   const fetchAllLeaves = async () => {
     setLeavesLoading(true);
@@ -224,6 +242,7 @@ export default function FacultyDashboard({
       if (res.ok) {
         showToast(`Leave request updated to ${newStatus}`, 'success');
         fetchAllLeaves();
+        fetchApprovedLeaves();
         try { window.dispatchEvent(new CustomEvent('matrix_sync_reset', { detail: { action: 'leave_status_updated', status: newStatus } })); } catch (e) { }
       } else {
         const data = await res.json();
@@ -245,50 +264,37 @@ export default function FacultyDashboard({
     return str;
   };
 
-  const handleDeleteLeave = (id) => {
-    Swal.fire({
-      title: 'Are you sure?',
-      text: 'Do you really want to delete this leave application record? This action cannot be undone.',
-      icon: 'warning',
-      showCancelButton: true,
-      confirmButtonColor: '#ef4444',
-      cancelButtonColor: '#64748b',
-      confirmButtonText: 'Yes, Delete it!',
-      cancelButtonText: 'Cancel',
-      background: '#0f172a',
-      color: '#ffffff',
-      customClass: {
-        popup: 'swal2-custom-dark'
-      }
-    }).then(async (result) => {
-      if (result.isConfirmed) {
-        try {
-          const res = await fetch(`/api/leaves/${id}`, {
-            method: 'DELETE',
-            headers: { Authorization: `Bearer ${token}` }
-          });
-          if (res.ok) {
-            Swal.fire({
-              title: 'Deleted!',
-              text: 'Leave application record deleted successfully.',
-              icon: 'success',
-              timer: 2000,
-              showConfirmButton: false,
-              background: '#0f172a',
-              color: '#ffffff'
-            });
-            fetchAllLeaves();
-            try { window.dispatchEvent(new CustomEvent('matrix_sync_reset', { detail: { action: 'leave_deleted' } })); } catch (e) { }
-          } else {
-            const data = await res.json();
-            showToast(data.error || 'Failed to delete leave application', 'error');
-          }
-        } catch (err) {
-          console.error('Error deleting leave:', err);
-          showToast('Network error while deleting leave application', 'error');
-        }
-      }
+  const handleDeleteLeave = (id, studentName = 'this leave application') => {
+    setLeaveDeleteConfirm({
+      isOpen: true,
+      leaveId: id,
+      studentName: studentName || 'this leave application'
     });
+  };
+
+  const executeConfirmedDeleteLeave = async () => {
+    const { leaveId } = leaveDeleteConfirm;
+    setLeaveDeleteConfirm({ isOpen: false, leaveId: null, studentName: '' });
+    if (!leaveId) return;
+
+    try {
+      const res = await fetch(`/api/leaves/${leaveId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        showToast('Leave application record deleted successfully.', 'success');
+        fetchAllLeaves();
+        fetchApprovedLeaves();
+        try { window.dispatchEvent(new CustomEvent('matrix_sync_reset', { detail: { action: 'leave_deleted' } })); } catch (e) { }
+      } else {
+        const data = await res.json();
+        showToast(data.error || 'Failed to delete leave application', 'error');
+      }
+    } catch (err) {
+      console.error('Error deleting leave:', err);
+      showToast('Network error while deleting leave application', 'error');
+    }
   };
 
   const fetchQrSettings = async () => {
@@ -417,6 +423,7 @@ export default function FacultyDashboard({
     if (token) {
       fetchMyProfile();
       fetchAllLeaves();
+      fetchApprovedLeaves();
       fetchQrSettings();
     }
   }, [token]);
@@ -877,7 +884,8 @@ export default function FacultyDashboard({
       await Promise.all([
         fetchLiveLogs(),
         fetchTodaySessions(manualDate),
-        fetchTodayAllAttendance(manualDate)
+        fetchTodayAllAttendance(manualDate),
+        fetchApprovedLeaves()
       ]);
     } catch (err) {
       console.error('Error reloading directory:', err);
@@ -892,6 +900,7 @@ export default function FacultyDashboard({
       setManualSessionFolder(null);
       fetchTodaySessions(manualDate);
       fetchTodayAllAttendance(manualDate);
+      fetchApprovedLeaves();
     }
   }, [manualDate]);
 
@@ -1059,6 +1068,9 @@ export default function FacultyDashboard({
     setManualSessionFolder(null);
     setManualDivFilter('ALL');
     setManualSearchName('');
+    if (activeTab === 'manual' && token) {
+      fetchApprovedLeaves();
+    }
   }, [activeTab]);
 
   // Instant Cross-Panel BroadcastChannel, Server-Sent Events (SSE) & Custom Event Sync
@@ -1097,6 +1109,8 @@ export default function FacultyDashboard({
         fetchLiveLogs();
         fetchTodaySessions(manualDateRef.current);
         fetchTodayAllAttendance(manualDateRef.current);
+        fetchApprovedLeaves();
+        fetchAllLeaves();
       }, 400);
     };
 
@@ -1355,6 +1369,34 @@ export default function FacultyDashboard({
   // Synchronized faculty assigned semesters
   const facultyAssignedSemesters = assignedSemesters;
 
+  // Semesters shown in Start QR/OTP Session modal: must BOTH have enrolled students AND at least one subject assigned to this faculty
+  const sessionEligibleSemesters = React.useMemo(() => {
+    const studentSemSet = new Set(
+      (studentsList || [])
+        .map(st => String(st?.semester || st?.sem || '').replace(/\D/g, '').trim())
+        .filter(Boolean)
+    );
+    const subjectSemSet = new Set(
+      (allFacultySubjects || [])
+        .filter(s => {
+          if (!s) return false;
+          const sName = String(s.subjectName || s.name || s.subject_name || s.subject || '').trim();
+          const sShort = String(s.shortName || s.short_name || s.shortCode || s.short || '').trim();
+          const sCode = String(s.code || s.subjectCode || s.subject_code || '').trim();
+          return Boolean(
+            (sName && sName !== '-' && sName !== '--') ||
+            (sShort && sShort !== '-' && sShort !== '--') ||
+            (sCode && sCode !== '-' && sCode !== '--')
+          );
+        })
+        .map(s => String(s.semester || '1').replace(/\D/g, '').trim())
+        .filter(Boolean)
+    );
+    return Array.from(subjectSemSet)
+      .filter(sem => studentSemSet.has(sem))
+      .sort((a, b) => Number(a) - Number(b));
+  }, [studentsList, allFacultySubjects]);
+
   // Filter teaching subjects for the currently selected semester
   const availableSubjectsForSem = (() => {
     if (!selectedSemester) return [];
@@ -1392,160 +1434,24 @@ export default function FacultyDashboard({
     return list;
   })();
 
-  const subjectReportData = (() => {
-    const rows = [];
-    const allLogs = [...(dateLogs || []), ...(reportData || [])];
+  const combinedApprovedLeaves = [
+    ...(approvedLeaves || []),
+    ...((allLeaves || []).filter(l => String(l?.status || '').trim().toLowerCase() === 'approved'))
+  ];
+  const approvedLeaveLookup = buildApprovedLeaveLookup(combinedApprovedLeaves);
 
-    const normDateStr = (raw) => {
-      if (!raw) return '';
-      let s = String(raw);
-      if (s.includes('T')) s = s.split('T')[0];
-      return s.trim();
-    };
-
-    const getSemNum = (val) => {
-      if (!val) return '';
-      return String(val).replace(/\D/g, '').trim();
-    };
-
-    (studentsList || []).forEach((std, sIdx) => {
-      const stdSem = getSemNum(std.semester || std.sem || '1');
-      const stdDiv = String(std.division || std.div || 'A').trim().toUpperCase();
-      const studentEnroll = String(std.enrollment_no || std.id || std.roll_no || '').trim().toLowerCase();
-
-      let studentSubjects = [];
-
-      if (reportSubjectFilter && reportSubjectFilter !== 'ALL') {
-        const matchInAll = (allFacultySubjects || []).find(s => (s.subjectName || s.name || '').trim().toLowerCase() === reportSubjectFilter.trim().toLowerCase());
-        const subSem = matchInAll ? getSemNum(matchInAll.semester) : null;
-
-        if (subSem && stdSem && subSem !== stdSem) {
-          return;
-        }
-
-        studentSubjects = [{
-          name: reportSubjectFilter,
-          code: matchInAll ? (matchInAll.code || matchInAll.subjectCode || matchInAll.shortName || '') : '',
-          semester: stdSem
-        }];
-      } else {
-        const semSubjects = (allFacultySubjects || []).filter(s => getSemNum(s.semester) === stdSem);
-
-        const seenNames = new Set();
-        const uniqueSemSubjects = [];
-        semSubjects.forEach(s => {
-          const sName = (s.subjectName || s.name || '').trim();
-          if (sName && !seenNames.has(sName.toLowerCase())) {
-            seenNames.add(sName.toLowerCase());
-            uniqueSemSubjects.push({
-              name: sName,
-              code: s.code || s.subjectCode || s.shortName || '',
-              semester: stdSem
-            });
-          }
-        });
-
-        studentSubjects = uniqueSemSubjects;
-      }
-
-      studentSubjects.forEach(subObj => {
-        const targetSubName = (subObj.name || '').trim();
-        if (!targetSubName || targetSubName === '-') return;
-
-        // 1. Calculate UNIQUE conducted sessions for this specific subject, semester, and division
-        const conductedSessionKeys = new Set();
-        const allSessionSources = [...(dateLogs || []), ...(reportData || [])];
-
-        allSessionSources.forEach(sess => {
-          if (!sess) return;
-          const sSem = getSemNum(sess.semester || '1');
-          if (sSem && sSem !== stdSem) return;
-
-          const sDiv = String(sess.division || 'ALL').trim().toUpperCase();
-          if (sDiv !== 'ALL' && sDiv !== stdDiv) return;
-
-          const sName = (sess.subject_name || sess.subject || '').trim().toLowerCase();
-          if (sName && sName !== targetSubName.toLowerCase()) return;
-
-          const sKey = sess.qr_session_id ? `qr_${sess.qr_session_id}` :
-            sess.otp_id ? `otp_${sess.otp_id}` :
-              sess.id ? `sess_${sess.id}` :
-                (sess.date && sess.time ? `${normDateStr(sess.date)}_${sess.time}` : (sess.date ? normDateStr(sess.date) : null));
-
-          if (sKey) {
-            conductedSessionKeys.add(sKey);
-          }
-        });
-
-        let totalLectures = conductedSessionKeys.size;
-
-        // 2. Calculate real unique attended sessions for this student & subject
-        const uniqueAttendedKeys = new Set();
-        allLogs.forEach(log => {
-          if (!log) return;
-          const status = String(log.status || '').toLowerCase();
-          if (status !== 'success' && status !== 'present') return;
-
-          const logEnroll = String(log.enrollment_no || log.student_id || log.roll_no || '').trim().toLowerCase();
-          if (logEnroll !== studentEnroll) return;
-
-          if (log.subject && String(log.subject).trim().toLowerCase() !== targetSubName.toLowerCase()) return;
-
-          const logKey = log.qr_session_id ? `qr_${log.qr_session_id}` : log.otp_id ? `otp_${log.otp_id}` : `${normDateStr(log.date || log.created_at)}_${log.time || log.id}`;
-          uniqueAttendedKeys.add(logKey);
-        });
-
-        const rawAttended = uniqueAttendedKeys.size;
-        const attended = totalLectures > 0 ? Math.min(totalLectures, rawAttended) : rawAttended;
-        const absent = totalLectures > 0 ? Math.max(0, totalLectures - attended) : 0;
-        const pct = totalLectures > 0 ? Math.min(100, Math.round((attended / totalLectures) * 100)) : 0;
-
-        const semStr = `Sem ${stdSem || '1'}`;
-        const divStr = `Div ${stdDiv || 'A'}`;
-        const rawSubCode = subObj.code || (allFacultySubjects || []).find(s => (s.subjectName || s.name || '').toLowerCase().trim() === targetSubName.toLowerCase())?.code;
-        const subjCode = (rawSubCode && String(rawSubCode).trim() !== '' && String(rawSubCode).trim() !== 'SUB101') ? String(rawSubCode).trim() : '-';
-
-        rows.push({
-          id: `${std.id || sIdx}_${targetSubName}`,
-          roll_no: std.roll_no || std.roll || std.enrollment_no || '-',
-          name: std.name || 'Student',
-          semester: semStr,
-          division: divStr,
-          subject: targetSubName,
-          subject_code: subjCode,
-          total_attendance: totalLectures,
-          present: attended,
-          absent: absent,
-          attendance_percentage: `${pct}%`,
-          raw_percentage: pct
-        });
-      });
-    });
-
-    rows.sort((a, b) => {
-      const subA = String(a.subject || '').toLowerCase();
-      const subB = String(b.subject || '').toLowerCase();
-      if (subA !== subB) return subA.localeCompare(subB);
-
-      const semA = parseInt(String(a.semester || '').replace(/\D/g, '')) || 0;
-      const semB = parseInt(String(b.semester || '').replace(/\D/g, '')) || 0;
-      if (semA !== semB) return semA - semB;
-
-      const divA = String(a.division || '').toLowerCase();
-      const divB = String(b.division || '').toLowerCase();
-      if (divA !== divB) return divA.localeCompare(divB);
-
-      const rollA = parseInt(String(a.roll_no || '').replace(/\D/g, '')) || 0;
-      const rollB = parseInt(String(b.roll_no || '').replace(/\D/g, '')) || 0;
-      return rollA - rollB;
-    });
-
-    return rows;
-  })();
+  const subjectReportData = buildSubjectWiseReportRows({
+    students: studentsList,
+    subjects: allFacultySubjects,
+    sessionHistory: facultySessionsToday,
+    logs: [...(reportData || []), ...(dateLogs || []), ...(manualTodayLogs || []), ...(liveLogs || [])],
+    selectedSubject: reportSubjectFilter,
+    approvedLeaves: combinedApprovedLeaves
+  });
 
   const subjectDateWiseMatrixData = (() => {
     const targetSubName = (reportSubjectFilter && reportSubjectFilter !== 'ALL') ? reportSubjectFilter.trim().toLowerCase() : null;
-    const targetSem = reportSemFilter && reportSemFilter !== 'ALL' ? String(reportSemFilter).replace(/\D/g, '').trim() : null;
+    const targetSem = null; // Include all semesters' subjects in Subject Attendance with Dates
     const targetDiv = reportDivFilter && reportDivFilter !== 'ALL' ? String(reportDivFilter).trim().toUpperCase() : null;
 
     const filteredStudents = (studentsList || []).filter(std => {
@@ -1618,6 +1524,7 @@ export default function FacultyDashboard({
       }
     });
 
+    const subjectManualLogs = [];
     allSystemLogs.forEach(l => {
       if (!l) return;
       const sDate = normDateStr(l.date || l.created_at);
@@ -1636,7 +1543,8 @@ export default function FacultyDashboard({
             semester: l.semester || l.session_semester,
             division: l.division || l.session_division || 'ALL',
             subject: l.subject,
-            time: l.time
+            time: l.time,
+            logIds: new Set(l.id ? [String(l.id)] : [])
           });
         } else {
           const existing = sessionMap.get(sId);
@@ -1652,24 +1560,16 @@ export default function FacultyDashboard({
           if (!existing.created_at && (l.created_at || l.time)) {
             existing.created_at = l.created_at || `${sDate}T${l.time}`;
           }
+          if (l.id) {
+            if (!existing.logIds) existing.logIds = new Set();
+            existing.logIds.add(String(l.id));
+          }
         }
       } else if (l.device_id === 'Manual') {
-        const manKey = `manual_${sDate}_${cleanSubTitle(l.subject || 'class').replace(/\s+/g, '_')}_${(l.time || '00').replace(/:/g, '')}_${l.id}`;
-        if (!sessionMap.has(manKey)) {
-          sessionMap.set(manKey, {
-            id: manKey,
-            qr_session_id: null,
-            otp_id: null,
-            date: sDate,
-            created_at: l.created_at || (l.date && l.time ? `${l.date}T${l.time}` : null) || sDate,
-            semester: l.semester,
-            division: l.division || 'ALL',
-            subject: l.subject,
-            time: l.time
-          });
-        }
+        subjectManualLogs.push(l);
       }
     });
+    mergeManualLogsIntoSessionMap(sessionMap, subjectManualLogs, cleanSubTitle, normDateStr);
 
     const activeSessions = Array.from(sessionMap.values()).filter(sess => {
       if (!sess) return false;
@@ -1698,45 +1598,41 @@ export default function FacultyDashboard({
       return idA - idB;
     });
 
-    const subDateCounts = {};
-    activeSessions.forEach(s => {
-      const subClean = cleanSubTitle(s.subject);
-      const k = `${s.date}_${subClean}`;
-      subDateCounts[k] = (subDateCounts[k] || 0) + 1;
+    const formatDDMMYYYY = (isoDate) => {
+      const dParts = String(isoDate || '').split('-');
+      return dParts.length === 3 ? `${dParts[2]}-${dParts[1]}-${dParts[0]}` : String(isoDate || '');
+    };
+
+    const dateSubCounts = new Map();
+    const activeDatesSet = new Set();
+    activeSessions.forEach(sess => {
+      if (!sess.date) return;
+      activeDatesSet.add(sess.date);
+      const subCleanLower = cleanSubTitle(sess.subject).toLowerCase();
+      const k = `${sess.date}||${subCleanLower}`;
+      dateSubCounts.set(k, (dateSubCounts.get(k) || 0) + 1);
     });
 
-    const subDateCurrentIdx = {};
-    const sessionCols = activeSessions.map((sess, idx) => {
-      const subClean = cleanSubTitle(sess.subject);
-      const k = `${sess.date}_${subClean}`;
-      const totalCountForSubDate = subDateCounts[k] || 1;
-      const currentSubIdx = (subDateCurrentIdx[k] || 0) + 1;
-      subDateCurrentIdx[k] = currentSubIdx;
-
-      const dParts = sess.date.split('-');
-      const formattedDate = dParts.length === 3 ? `${dParts[2]}-${dParts[1]}-${dParts[0]}` : sess.date;
-
-      const colKey = totalCountForSubDate > 1 ? `${formattedDate} (Session ${currentSubIdx})` : formattedDate;
-
-      return {
-        colKey,
-        dateStr: formattedDate,
-        rawDate: sess.date,
-        sessId: sess.id,
-        qr_session_id: sess.qr_session_id,
-        otp_id: sess.otp_id,
-        sessDiv: sess.division || 'ALL',
-        subject: subClean,
-        semester: String(sess.semester || targetSem || '1'),
-        created_at: sess.created_at,
-        time: sess.time
-      };
+    const sortedActiveDates = Array.from(activeDatesSet).sort();
+    const dateSlotCols = [];
+    sortedActiveDates.forEach(rawDate => {
+      let maxLecturesOnDate = 1;
+      dateSubCounts.forEach((cnt, key) => {
+        if (key.startsWith(`${rawDate}||`) && cnt > maxLecturesOnDate) {
+          maxLecturesOnDate = cnt;
+        }
+      });
+      const formattedDate = formatDDMMYYYY(rawDate);
+      for (let slotIdx = 0; slotIdx < maxLecturesOnDate; slotIdx++) {
+        const colKey = maxLecturesOnDate > 1 ? `${formattedDate} (L${slotIdx + 1})` : formattedDate;
+        dateSlotCols.push({ colKey, rawDate, slotIdx });
+      }
     });
 
     const columns = [
       'Roll No', 'Student Name', 'Sem', 'Division', 'Subject', 'Subject Code',
-      ...sessionCols.map(c => c.colKey),
-      'Total Attendance', 'Present', 'Absent', 'Attendance %'
+      ...dateSlotCols.map(c => c.colKey),
+      'Total Attendance', 'Present', 'Absent', 'Leave', 'Attendance %'
     ];
 
     const presentMap = new Set();
@@ -1744,7 +1640,7 @@ export default function FacultyDashboard({
       if (!log) return;
       const status = String(log.status || '').toLowerCase();
       if (status === 'success' || status === 'present') {
-        const enrolls = [log.enrollment_no, log.student_id, log.roll_no].filter(Boolean).map(x => String(x).trim().toLowerCase());
+        const enrolls = [log.enrollment_no, log.student_id, log.roll_no, log.id].filter(Boolean).map(x => String(x).trim().toLowerCase());
         enrolls.forEach(enroll => {
           if (log.qr_session_id) {
             presentMap.add(`${enroll}_qr_${log.qr_session_id}`);
@@ -1766,100 +1662,144 @@ export default function FacultyDashboard({
       }
     });
 
-    const rows = filteredStudents.map((std, sIdx) => {
-      const semStr = std.semester ? `${std.semester}` : (targetSem || '1');
+    const targetSubClean = targetSubName ? cleanSubTitle(reportSubjectFilter).toLowerCase() : null;
+    const rows = [];
+    filteredStudents.forEach((std, sIdx) => {
+      const semNum = String(std.semester || std.sem || targetSem || '1').replace(/\D/g, '').trim() || '1';
+      const semStr = std.semester ? `${std.semester}` : semNum;
       const divCode = String(std.division || std.div || 'A').trim().toUpperCase();
       const studentKeys = [std.enrollment_no, std.student_id, std.roll_no, std.id].filter(Boolean).map(x => String(x).trim().toLowerCase());
 
-      let subjName = '';
-      let subjCode = '-';
-
-      if (reportSubjectFilter && reportSubjectFilter !== 'ALL') {
-        subjName = reportSubjectFilter;
-        const matchedSub = (allFacultySubjects || []).find(s => (s.subjectName || s.name || '').toLowerCase().trim() === reportSubjectFilter.toLowerCase().trim());
-        const rawSubCode = matchedSub ? (matchedSub.code || matchedSub.subjectCode || matchedSub.shortName) : null;
-        subjCode = (rawSubCode && String(rawSubCode).trim() !== '' && String(rawSubCode).trim() !== 'SUB101') ? String(rawSubCode).trim() : '-';
+      let studentSubjects = [];
+      if (targetSubName) {
+        const matchingSubs = (allFacultySubjects || []).filter(s => {
+          const sTitle = cleanSubTitle(s.subjectName || s.name || '').toLowerCase();
+          return sTitle === targetSubClean || (s.subjectName || s.name || '').trim().toLowerCase() === targetSubName;
+        });
+        if (matchingSubs.length > 0 && semNum && !matchingSubs.some(s => String(s.semester || '').replace(/\D/g, '').trim() === semNum)) {
+          return;
+        }
+        const matchInAll = matchingSubs.find(s => String(s.semester || '').replace(/\D/g, '').trim() === semNum) || matchingSubs[0];
+        const rawCode = matchInAll ? (matchInAll.code || matchInAll.subjectCode || matchInAll.shortName) : null;
+        studentSubjects = [{
+          name: reportSubjectFilter,
+          cleanLower: targetSubClean,
+          code: (rawCode && String(rawCode).trim() !== '' && String(rawCode).trim() !== 'SUB101') ? String(rawCode).trim() : '-'
+        }];
       } else {
-        const semClean = String(semStr).replace(/\D/g, '').trim();
-        const semSubs = (allFacultySubjects || []).filter(s => String(s.semester || '').replace(/\D/g, '').trim() === semClean);
+        const seenSubKeys = new Set();
+        (allFacultySubjects || [])
+          .filter(s => String(s.semester || '').replace(/\D/g, '').trim() === semNum)
+          .forEach(s => {
+            const rawName = (s.subjectName || s.name || '').trim();
+            const cleanLower = cleanSubTitle(rawName).toLowerCase();
+            if (rawName && !seenSubKeys.has(cleanLower)) {
+              seenSubKeys.add(cleanLower);
+              const rawCode = s.code || s.subjectCode || s.shortName;
+              studentSubjects.push({
+                name: rawName,
+                cleanLower,
+                code: (rawCode && String(rawCode).trim() !== '' && String(rawCode).trim() !== 'SUB101') ? String(rawCode).trim() : '-'
+              });
+            }
+          });
 
-        const names = [];
-        const codes = [];
-        const seenName = new Set();
-
-        semSubs.forEach(s => {
-          const n = (s.subjectName || s.name || '').trim();
-          const c = (s.code || s.subjectCode || s.shortName || '').trim();
-          if (n && !seenName.has(n.toLowerCase())) {
-            seenName.add(n.toLowerCase());
-            names.push(n);
-            if (c && c !== 'SUB101' && c !== '-') codes.push(c);
+        activeSessions.forEach(sess => {
+          const sSem = String(sess.semester || '').replace(/\D/g, '').trim();
+          const sDiv = String(sess.division || 'ALL').trim().toUpperCase();
+          if (sSem && sSem !== semNum) return;
+          if (sDiv !== 'ALL' && sDiv !== divCode) return;
+          const rawName = cleanSubTitle(sess.subject);
+          const cleanLower = rawName.toLowerCase();
+          if (rawName && cleanLower !== 'subject' && !seenSubKeys.has(cleanLower)) {
+            seenSubKeys.add(cleanLower);
+            studentSubjects.push({ name: rawName, cleanLower, code: '-' });
           }
         });
-
-        if (names.length === 0) {
-          const sessSubs = Array.from(new Set(sessionCols.map(c => c.subject).filter(Boolean)));
-          if (sessSubs.length > 0) {
-            names.push(...sessSubs);
-          }
-        }
-
-        subjName = names.length > 0 ? names.join(', ') : '-';
-        subjCode = codes.length > 0 ? codes.join(', ') : '-';
       }
 
-      let totalPresent = 0;
-      let totalAbsent = 0;
-      let conductedForStudentCount = 0;
+      studentSubjects.forEach(subObj => {
+        const subCleanLower = subObj.cleanLower;
+        const sessionsByDateForSub = new Map();
+        activeSessions.forEach(sess => {
+          const sessSem = String(sess.semester || '').replace(/\D/g, '').trim();
+          if (sessSem && sessSem !== semNum) return;
+          const sessDiv = String(sess.division || 'ALL').trim().toUpperCase();
+          if (sessDiv !== 'ALL' && sessDiv !== divCode) return;
+          const sClean = cleanSubTitle(sess.subject).toLowerCase();
+          if (sClean !== subCleanLower) return;
+          if (!sessionsByDateForSub.has(sess.date)) sessionsByDateForSub.set(sess.date, []);
+          sessionsByDateForSub.get(sess.date).push(sess);
+        });
 
-      const rowObj = {
-        'Roll No': std.roll_no || std.roll || std.enrollment_no || (sIdx + 1),
-        'Student Name': std.name || 'Student',
-        'Sem': semStr,
-        'Division': divCode,
-        'Subject': subjName,
-        'Subject Code': subjCode
-      };
+        let totalPresent = 0;
+        let totalAbsent = 0;
+        let totalLeave = 0;
+        let conductedForStudentCount = 0;
 
-      sessionCols.forEach(colObj => {
-        const colDiv = String(colObj.sessDiv || 'ALL').trim().toUpperCase();
-        const isApplicableForStudentDiv = (colDiv === 'ALL' || colDiv === divCode);
+        const rowObj = {
+          'Roll No': std.roll_no || std.roll || std.enrollment_no || (sIdx + 1),
+          'Student Name': std.name || 'Student',
+          'Sem': semStr,
+          'Division': divCode,
+          'Subject': subObj.name,
+          'Subject Code': subObj.code || '-'
+        };
 
-        if (!isApplicableForStudentDiv) {
-          rowObj[colObj.colKey] = '-';
-        } else {
+        dateSlotCols.forEach(colObj => {
+          const daySessions = sessionsByDateForSub.get(colObj.rawDate) || [];
+          const matchedSess = daySessions[colObj.slotIdx];
+          if (!matchedSess) {
+            rowObj[colObj.colKey] = '-';
+            return;
+          }
+
           conductedForStudentCount++;
-          const qId = colObj.qr_session_id;
-          const oId = colObj.otp_id;
-          const sId = colObj.sessId;
+          const qId = matchedSess.qr_session_id;
+          const oId = matchedSess.otp_id;
+          const sId = matchedSess.id;
 
           const isPresent = studentKeys.some(enroll => {
             if (qId && (presentMap.has(`${enroll}_qr_${qId}`) || presentMap.has(`${enroll}_${qId}`))) return true;
             if (oId && (presentMap.has(`${enroll}_otp_${oId}`) || presentMap.has(`${enroll}_${oId}`))) return true;
             if (sId && presentMap.has(`${enroll}_${sId}`)) return true;
+            if (matchedSess.logIds) {
+              for (const lid of matchedSess.logIds) {
+                if (presentMap.has(`${enroll}_${lid}`)) return true;
+              }
+            }
             return false;
           });
 
           if (isPresent) {
             rowObj[colObj.colKey] = 'P';
             totalPresent++;
+          } else if (hasApprovedLeaveOnDate(approvedLeaveLookup, std, colObj.rawDate)) {
+            rowObj[colObj.colKey] = 'L';
+            totalLeave++;
           } else {
             rowObj[colObj.colKey] = 'A';
             totalAbsent++;
           }
-        }
+        });
+
+        const totalAttendance = conductedForStudentCount;
+        const applicableForPct = totalPresent + totalAbsent;
+        const attPct = applicableForPct > 0
+          ? `${Math.round((totalPresent / applicableForPct) * 100)}%`
+          : (totalAttendance > 0 ? '100%' : '0%');
+
+        rowObj['Total Attendance'] = totalAttendance;
+        rowObj['Present'] = totalPresent;
+        rowObj['Absent'] = totalAbsent;
+        rowObj['Leave'] = totalLeave;
+        rowObj['Attendance %'] = attPct;
+
+        rows.push(rowObj);
       });
-
-      const totalAttendance = conductedForStudentCount;
-      const attPct = totalAttendance > 0 ? `${Math.round((totalPresent / totalAttendance) * 100)}%` : '0%';
-
-      rowObj['Total Attendance'] = totalAttendance;
-      rowObj['Present'] = totalPresent;
-      rowObj['Absent'] = totalAbsent;
-      rowObj['Attendance %'] = attPct;
-
-      return rowObj;
     });
+
+    rows.sort(compareSubjectSemRows);
 
     return { columns, dates, rows };
   })();
@@ -1940,6 +1880,7 @@ export default function FacultyDashboard({
     });
 
     // 2. Discover distinct sessions from all logs (has past dates too)
+    const semManualLogs = [];
     allSystemLogs.forEach(l => {
       if (!l) return;
       const sDate = normDateStr(l.date || l.created_at);
@@ -1958,7 +1899,8 @@ export default function FacultyDashboard({
             semester: l.semester || l.session_semester,
             division: l.division || l.session_division || 'ALL',
             subject: l.subject,
-            time: l.time
+            time: l.time,
+            logIds: new Set(l.id ? [String(l.id)] : [])
           });
         } else {
           const existing = sessionMap.get(sId);
@@ -1974,24 +1916,16 @@ export default function FacultyDashboard({
           if (!existing.created_at && (l.created_at || l.time)) {
             existing.created_at = l.created_at || `${sDate}T${l.time}`;
           }
+          if (l.id) {
+            if (!existing.logIds) existing.logIds = new Set();
+            existing.logIds.add(String(l.id));
+          }
         }
       } else if (l.device_id === 'Manual') {
-        const manKey = `manual_${sDate}_${cleanSubTitle(l.subject || 'class').replace(/\s+/g, '_')}_${(l.time || '00').replace(/:/g, '')}_${l.id}`;
-        if (!sessionMap.has(manKey)) {
-          sessionMap.set(manKey, {
-            id: manKey,
-            qr_session_id: null,
-            otp_id: null,
-            date: sDate,
-            created_at: l.created_at || (l.date && l.time ? `${l.date}T${l.time}` : null) || sDate,
-            semester: l.semester,
-            division: l.division || 'ALL',
-            subject: l.subject,
-            time: l.time
-          });
-        }
+        semManualLogs.push(l);
       }
     });
+    mergeManualLogsIntoSessionMap(sessionMap, semManualLogs, cleanSubTitle, normDateStr);
 
     // Filter active sessions by date range and semester/division
     const activeSessions = Array.from(sessionMap.values()).filter(sess => {
@@ -2050,6 +1984,7 @@ export default function FacultyDashboard({
         sessId: sess.id,
         qr_session_id: sess.qr_session_id,
         otp_id: sess.otp_id,
+        logIds: sess.logIds || null,
         sessDiv: sess.division || 'ALL',
         subject: subClean,
         semester: String(sess.semester || targetSem || '1'),
@@ -2093,6 +2028,7 @@ export default function FacultyDashboard({
 
       let totalPresent = 0;
       let totalAbsent = 0;
+      let totalLeave = 0;
       let conductedForStudentCount = 0;
       const sessionAttendance = {};
 
@@ -2112,12 +2048,20 @@ export default function FacultyDashboard({
             if (qId && (presentMap.has(`${enroll}_qr_${qId}`) || presentMap.has(`${enroll}_${qId}`))) return true;
             if (oId && (presentMap.has(`${enroll}_otp_${oId}`) || presentMap.has(`${enroll}_${oId}`))) return true;
             if (sId && presentMap.has(`${enroll}_${sId}`)) return true;
+            if (col.logIds) {
+              for (const lid of col.logIds) {
+                if (presentMap.has(`${enroll}_${lid}`)) return true;
+              }
+            }
             return false;
           });
 
           if (isPresent) {
             sessionAttendance[col.key] = 'P';
             totalPresent++;
+          } else if (hasApprovedLeaveOnDate(approvedLeaveLookup, std, col.rawDate)) {
+            sessionAttendance[col.key] = 'L';
+            totalLeave++;
           } else {
             sessionAttendance[col.key] = 'A';
             totalAbsent++;
@@ -2126,7 +2070,10 @@ export default function FacultyDashboard({
       });
 
       const totalLectures = conductedForStudentCount;
-      const attPct = totalLectures > 0 ? ((totalPresent / totalLectures) * 100).toFixed(1) + '%' : '0.0%';
+      const applicableForPct = totalPresent + totalAbsent;
+      const attPct = applicableForPct > 0
+        ? ((totalPresent / applicableForPct) * 100).toFixed(1) + '%'
+        : (totalLectures > 0 ? '100.0%' : '0.0%');
 
       return {
         roll_no: std.roll_no || std.roll || std.enrollment_no || (sIdx + 1),
@@ -2137,6 +2084,7 @@ export default function FacultyDashboard({
         totalLectures,
         totalPresent,
         totalAbsent,
+        totalLeave,
         attPct
       };
     });
@@ -2218,44 +2166,25 @@ export default function FacultyDashboard({
   };
 
   const getDivisionsForSemester = (semStr) => {
-    const cleanSem = String(semStr || '').replace(/\D/g, '');
+    const cleanSem = String(semStr || '').replace(/\D/g, '').trim();
     const semDivs = new Set();
-    const allDivs = new Set();
 
-    if (studentsList && Array.isArray(studentsList)) {
+    if (studentsList && Array.isArray(studentsList) && cleanSem) {
       studentsList.forEach(st => {
         if (!st) return;
-        const rawDiv = String(st.division || '').replace(/Div(ision)?\s*/i, '').trim().toUpperCase();
+        const sSem = String(st.semester || st.sem || '').replace(/\D/g, '').trim();
+        if (sSem !== cleanSem) return;
+        const rawDiv = String(st.division || st.div || '')
+          .replace(/Div(ision)?\s*/i, '')
+          .trim()
+          .toUpperCase();
         if (rawDiv && rawDiv !== 'ALL') {
-          allDivs.add(rawDiv);
-          const sSem = String(st.semester || '').replace(/\D/g, '');
-          if (cleanSem && sSem === cleanSem) {
-            semDivs.add(rawDiv);
-          }
+          semDivs.add(rawDiv);
         }
       });
     }
 
-    [facultySessionsToday, liveLogs, dateLogs].forEach(arr => {
-      if (Array.isArray(arr)) {
-        arr.forEach(item => {
-          if (item && item.division && item.division !== 'ALL') {
-            const rawDiv = String(item.division).replace(/Div(ision)?\s*/i, '').trim().toUpperCase();
-            if (rawDiv) {
-              allDivs.add(rawDiv);
-              const sSem = String(item.semester || '').replace(/\D/g, '');
-              if (cleanSem && sSem === cleanSem) semDivs.add(rawDiv);
-            }
-          }
-        });
-      }
-    });
-
-    const combined = new Set([...semDivs, ...allDivs]);
-    if (combined.size > 0) {
-      return Array.from(combined).sort();
-    }
-    return ['A', 'B', 'C'];
+    return Array.from(semDivs).sort();
   };
 
   const handleSelectSemesterForModal = (semStr) => {
@@ -2469,12 +2398,12 @@ export default function FacultyDashboard({
       const headerRow1 = [
         'Roll No', 'Student Name', 'Sem', 'Division',
         ...sessionCols.map(col => col.dateStr),
-        'Total Lectures', 'Total Present', 'Total Absent', 'Att %'
+        'Total Lectures', 'Total Present', 'Total Absent', 'Total Leave', 'Att %'
       ];
       const headerRow2 = [
         '', '', '', '',
         ...sessionCols.map(col => col.sessionLabel),
-        '', '', '', ''
+        '', '', '', '', ''
       ];
       const tableRows = rows.map(r => [
         r.roll_no,
@@ -2485,6 +2414,7 @@ export default function FacultyDashboard({
         r.totalLectures,
         r.totalPresent,
         r.totalAbsent,
+        r.totalLeave || 0,
         r.attPct
       ]);
 
@@ -2517,7 +2447,7 @@ export default function FacultyDashboard({
 
     const tableColumn = [
       'Roll No', 'Name', 'Division', 'Subject', 'Subject Code',
-      'Total Attendance', 'Present', 'Absent', 'Attendance %'
+      'Total Attendance', 'Present', 'Absent', 'Leave', 'Attendance %'
     ];
     const tableRows = targetData.map(row => [
       row.roll_no,
@@ -2528,6 +2458,7 @@ export default function FacultyDashboard({
       row.total_attendance,
       row.present,
       row.absent,
+      row.leave || 0,
       row.attendance_percentage
     ]);
 
@@ -2539,8 +2470,8 @@ export default function FacultyDashboard({
       headStyles: { fillColor: [0, 45, 98] },
       styles: { fontSize: 8, cellPadding: 2 },
       columnStyles: {
-        7: { fontStyle: 'bold' },
-        8: { fontStyle: 'bold' }
+        8: { fontStyle: 'bold' },
+        9: { fontStyle: 'bold' }
       }
     });
 
@@ -2577,12 +2508,12 @@ export default function FacultyDashboard({
       const headerRow1 = [
         'Roll No', 'Student Name', 'Sem', 'Division',
         ...sessionCols.map(col => col.dateStr),
-        'Total Lectures', 'Total Present', 'Total Absent', 'Attendance %'
+        'Total Lectures', 'Total Present', 'Total Absent', 'Total Leave', 'Attendance %'
       ];
       const headerRow2 = [
         '', '', '', '',
         ...sessionCols.map(col => col.sessionLabel),
-        '', '', '', ''
+        '', '', '', '', ''
       ];
       const dataRows = rows.map(r => [
         r.roll_no,
@@ -2593,6 +2524,7 @@ export default function FacultyDashboard({
         r.totalLectures,
         r.totalPresent,
         r.totalAbsent,
+        r.totalLeave || 0,
         r.attPct
       ]);
 
@@ -2602,7 +2534,7 @@ export default function FacultyDashboard({
       worksheet['!cols'] = [
         { wch: 10 }, { wch: 22 }, { wch: 8 }, { wch: 10 },
         ...sessionCols.map(() => ({ wch: 12 })),
-        { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }
+        { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 14 }
       ];
 
       const workbook = XLSX.utils.book_new();
@@ -2622,13 +2554,14 @@ export default function FacultyDashboard({
       'Total Attendance': row.total_attendance,
       'Present': row.present,
       'Absent': row.absent,
+      'Leave': row.leave || 0,
       'Attendance %': row.attendance_percentage
     }));
 
     const worksheet = XLSX.utils.json_to_sheet(cleanSubjectData);
     worksheet['!cols'] = [
       { wch: 12 }, { wch: 22 }, { wch: 12 }, { wch: 12 }, { wch: 28 }, { wch: 16 },
-      { wch: 16 }, { wch: 12 }, { wch: 12 }, { wch: 16 }
+      { wch: 16 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 16 }
     ];
 
     if (worksheet['!ref']) worksheet['!autofilter'] = { ref: 'C1:E1' };
@@ -2653,12 +2586,12 @@ export default function FacultyDashboard({
       const headerRow1 = [
         'Roll No', 'Student Name', 'Sem', 'Division',
         ...sessionCols.map(col => col.dateStr),
-        'Total Lectures', 'Total Present', 'Total Absent', 'Attendance %'
+        'Total Lectures', 'Total Present', 'Total Absent', 'Total Leave', 'Attendance %'
       ];
       const headerRow2 = [
         '', '', '', '',
         ...sessionCols.map(col => col.sessionLabel),
-        '', '', '', ''
+        '', '', '', '', ''
       ];
       const dataRows = rows.map(r => [
         r.roll_no,
@@ -2669,6 +2602,7 @@ export default function FacultyDashboard({
         r.totalLectures,
         r.totalPresent,
         r.totalAbsent,
+        r.totalLeave || 0,
         r.attPct
       ]);
       const aoa = [headerRow1, headerRow2, ...dataRows];
@@ -2690,6 +2624,7 @@ export default function FacultyDashboard({
       'Total Attendance': row.total_attendance,
       'Present': row.present,
       'Absent': row.absent,
+      'Leave': row.leave || 0,
       'Attendance %': row.attendance_percentage
     }));
 
@@ -2702,6 +2637,7 @@ export default function FacultyDashboard({
   useEffect(() => {
     if (activeTab === 'reports') {
       fetchReportData();
+      fetchApprovedLeaves();
     }
   }, [reportType, reportStudentId, reportStartDate, reportEndDate, activeTab]);
 
@@ -5824,6 +5760,8 @@ export default function FacultyDashboard({
                               const isManual = sessionRecord && sessionRecord.device_id === 'Manual';
                               const isPhone = isPresent && !isManual;
                               const isActionPending = manualActionMsg.id === student.id;
+                              const sessionDateStr = selectedSess.date || (selectedSess.created_at ? getLocalDateStr(selectedSess.created_at) : '') || manualDate || getLocalDateStr(new Date());
+                              const isOnApprovedLeave = !isPresent && hasApprovedLeaveOnDate(approvedLeaveLookup, student, sessionDateStr);
 
                               return (
                                 <tr key={student.id} style={{ transition: 'background 0.15s' }}>
@@ -5865,6 +5803,20 @@ export default function FacultyDashboard({
                                         title="Mark Absent for this Session"
                                       >
                                         Mark Absent
+                                      </button>
+                                    ) : isOnApprovedLeave ? (
+                                      <button
+                                        type="button"
+                                        disabled
+                                        style={{
+                                          padding: '6px 16px', borderRadius: '10px', fontSize: '0.8rem', fontWeight: '700',
+                                          border: '1.5px solid rgba(59,130,246,0.4)', background: 'rgba(59,130,246,0.12)',
+                                          color: '#3b82f6', cursor: 'not-allowed', display: 'inline-flex', alignItems: 'center', gap: '6px',
+                                          opacity: 0.9
+                                        }}
+                                        title="Student has an approved leave for this date."
+                                      >
+                                        Leave
                                       </button>
                                     ) : (
                                       <button
@@ -5912,6 +5864,20 @@ export default function FacultyDashboard({
                                         border: '1.5px solid rgba(245,158,11,0.35)'
                                       }}>
                                         <ClipboardList size={13} /> Manual Present
+                                      </span>
+                                    ) : isOnApprovedLeave ? (
+                                      <span style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        padding: '5px 14px',
+                                        borderRadius: '20px',
+                                        background: 'rgba(59,130,246,0.15)',
+                                        color: '#3b82f6',
+                                        fontSize: '0.78rem',
+                                        fontWeight: '700',
+                                        border: '1.5px solid rgba(59,130,246,0.35)'
+                                      }}>
+                                        Leave
                                       </span>
                                     ) : (
                                       <span style={{
@@ -6053,7 +6019,7 @@ export default function FacultyDashboard({
                                       </button>
                                       <button
                                         className="btn btn-danger"
-                                        onClick={() => handleDeleteLeave(l.id)}
+                                        onClick={() => handleDeleteLeave(l.id, l.student_name || 'this leave application')}
                                         style={styles.actionBtn}
                                         title="Delete Leave Application Record"
                                       >
@@ -6160,29 +6126,35 @@ export default function FacultyDashboard({
                 </div>
               ) : (
                 <>
-                  {/* Step 1: Assigned Semesters Only */}
+                  {/* Step 1: Eligible Semesters Only (Has Enrolled Students + Faculty Subject Assigned) */}
                   <div style={{ textAlign: 'left', marginBottom: '16px' }}>
                     <label style={{ fontSize: '0.88rem', fontWeight: '800', color: '#000000', display: 'block', marginBottom: '8px' }}>
                       1️⃣ Select Semester:
                     </label>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
-                      {assignedSemesters.map(s => (
-                        <button
-                          key={s}
-                          type="button"
-                          onClick={() => handleSelectSemesterForModal(String(s))}
-                          style={{
-                            padding: '10px 6px', borderRadius: '10px', fontWeight: '700',
-                            fontSize: '0.85rem', cursor: 'pointer', transition: 'all 0.15s ease',
-                            border: selectedSemester === String(s) ? '2px solid #f59e0b' : '1px solid #cbd5e1',
-                            background: selectedSemester === String(s) ? 'rgba(124, 58, 237, 0.12)' : '#f8fafc',
-                            color: selectedSemester === String(s) ? '#f59e0b' : '#000000'
-                          }}
-                        >
-                          Sem {s}
-                        </button>
-                      ))}
-                    </div>
+                    {sessionEligibleSemesters.length === 0 ? (
+                      <div style={{ padding: '12px', borderRadius: '10px', background: '#fff7ed', border: '1px solid #fed7aa', color: '#9a3412', fontSize: '0.84rem', fontWeight: '600', textAlign: 'center' }}>
+                        Aapke assigned subjects wale kisi semester me abhi students ka data available nahi hai.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
+                        {sessionEligibleSemesters.map(s => (
+                          <button
+                            key={s}
+                            type="button"
+                            onClick={() => handleSelectSemesterForModal(String(s))}
+                            style={{
+                              padding: '10px 6px', borderRadius: '10px', fontWeight: '700',
+                              fontSize: '0.85rem', cursor: 'pointer', transition: 'all 0.15s ease',
+                              border: selectedSemester === String(s) ? '2px solid #f59e0b' : '1px solid #cbd5e1',
+                              background: selectedSemester === String(s) ? 'rgba(124, 58, 237, 0.12)' : '#f8fafc',
+                              color: selectedSemester === String(s) ? '#f59e0b' : '#000000'
+                            }}
+                          >
+                            Sem {s}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {/* Step 2: Division Selection (Conditional on Selected Semester) */}
@@ -6213,7 +6185,7 @@ export default function FacultyDashboard({
                         >
                           All Divisions
                         </button>
-                        {availableDivisions.map(d => (
+                        {(selectedSemester ? getDivisionsForSemester(selectedSemester) : availableDivisions).map(d => (
                           <button
                             key={d}
                             type="button"
@@ -6355,6 +6327,13 @@ export default function FacultyDashboard({
             </div>
           </div>
         )}
+        <DeleteConfirmModal
+          isOpen={leaveDeleteConfirm.isOpen}
+          entityType="leave"
+          itemName={leaveDeleteConfirm.studentName}
+          onCancel={() => setLeaveDeleteConfirm({ isOpen: false, leaveId: null, studentName: '' })}
+          onConfirm={executeConfirmedDeleteLeave}
+        />
         {showEndSessionConfirmModal && (
           <div
             onClick={() => setShowEndSessionConfirmModal(false)}

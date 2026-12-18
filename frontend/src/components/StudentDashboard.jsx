@@ -1318,6 +1318,8 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
       totalSessions,
       attendedSessions,
       absentSessions,
+      leaveSessions = 0,
+      leaveDaysInWeek = 0,
       percentage,
       days
     } = weeklyAnalysis;
@@ -1357,8 +1359,8 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
           </div>
         </div>
 
-        {/* 4 Core Metric Cards (Glass Style) */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px' }}>
+        {/* 5 Core Metric Cards (Glass Style) */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: '14px' }}>
           {/* Total Sessions Conducted */}
           <div style={{ padding: '16px', borderRadius: '12px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600 }}>
@@ -1401,6 +1403,20 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             </span>
           </div>
 
+          {/* Total Weekly Leave */}
+          <div style={{ padding: '16px', borderRadius: '12px', background: 'rgba(59, 130, 246, 0.08)', border: '1px solid rgba(59, 130, 246, 0.25)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <span style={{ fontSize: '0.78rem', color: '#3b82f6', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600 }}>
+              Total Leave
+            </span>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
+              <span style={{ fontSize: '1.8rem', fontWeight: 800, color: '#3b82f6' }}>{leaveSessions}</span>
+              <span style={{ fontSize: '0.78rem', color: '#3b82f6', fontWeight: 600 }}>Leave</span>
+            </div>
+            <span style={{ fontSize: '0.72rem', color: '#3b82f6' }}>
+              {leaveDaysInWeek > 0 ? `${leaveDaysInWeek} day${leaveDaysInWeek > 1 ? 's' : ''} approved leave` : 'Approved leave this week'}
+            </span>
+          </div>
+
           {/* Weekly Attendance Rate */}
           <div style={{ padding: '16px', borderRadius: '12px', background: pctBg, border: pctBorder, display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <span style={{ fontSize: '0.78rem', color: pctTextColor, textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600 }}>
@@ -1430,11 +1446,16 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             {(days || []).map((d, i) => {
               const dayTotal = d.total;
               const dayAttended = d.attended;
+              const dayLeave = d.leave || 0;
 
               let dayBg = 'rgba(255,255,255,0.04)';
               let dayBorder = 'rgba(255,255,255,0.08)';
-              let statusText = 'No Class';
-              let statusColor = 'var(--text-muted)';
+              let statusText = d.onLeave ? 'On Leave' : 'No Class';
+              let statusColor = d.onLeave ? '#3b82f6' : 'var(--text-muted)';
+              if (d.onLeave && dayTotal === 0) {
+                dayBg = 'rgba(59, 130, 246, 0.06)';
+                dayBorder = 'rgba(59, 130, 246, 0.2)';
+              }
 
               if (dayTotal > 0) {
                 if (dayAttended === dayTotal) {
@@ -1442,11 +1463,21 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
                   statusColor = '#4ade80';
                   dayBg = 'rgba(34, 197, 94, 0.06)';
                   dayBorder = 'rgba(34, 197, 94, 0.2)';
+                } else if (dayLeave > 0 && dayAttended === 0 && dayLeave === dayTotal) {
+                  statusText = `${dayLeave}/${dayTotal} Leave`;
+                  statusColor = '#3b82f6';
+                  dayBg = 'rgba(59, 130, 246, 0.06)';
+                  dayBorder = 'rgba(59, 130, 246, 0.2)';
                 } else if (dayAttended > 0) {
                   statusText = `${dayAttended}/${dayTotal} Attended`;
                   statusColor = '#fbbf24';
                   dayBg = 'rgba(245, 158, 11, 0.06)';
                   dayBorder = 'rgba(245, 158, 11, 0.2)';
+                } else if (dayLeave > 0) {
+                  statusText = `${dayLeave}/${dayTotal} Leave`;
+                  statusColor = '#3b82f6';
+                  dayBg = 'rgba(59, 130, 246, 0.06)';
+                  dayBorder = 'rgba(59, 130, 246, 0.2)';
                 } else {
                   statusText = `0/${dayTotal} Missed`;
                   statusColor = '#f87171';
@@ -3089,20 +3120,28 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
         {/* GPS Section */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-            <label style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: '500' }}>
+            <label style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: '500', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
               GPS Location Verification
-              {isGpsRefreshed && <span style={{ color: '#34d399', fontSize: '0.75rem', marginLeft: '8px' }}>✓ Ready</span>}
+              {locLoading ? (
+                <span style={{ color: '#fbbf24', fontSize: '0.75rem', marginLeft: '4px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  <RefreshCw size={11} className="spin-slow" /> Refreshing...
+                </span>
+              ) : isGpsRefreshed && !locError ? (
+                <span style={{ color: '#34d399', fontSize: '0.75rem', marginLeft: '4px' }}>✓ Ready</span>
+              ) : null}
             </label>
-            <button
-              type="button"
-              className="btn btn-secondary gps-refresh-btn"
-              onClick={handleGetLocation}
-              disabled={locLoading}
-              style={{ padding: '6px 12px', fontSize: '0.8rem', gap: '6px', border: !isGpsRefreshed ? '1px solid #34d399' : '1px solid rgba(255,255,255,0.1)' }}
-            >
-              <RefreshCw size={12} className={locLoading ? 'spin-slow' : ''} />
-              {locLoading ? 'Refreshing...' : 'Refresh GPS'}
-            </button>
+            {!isMobile && (
+              <button
+                type="button"
+                className="btn btn-secondary gps-refresh-btn"
+                onClick={handleGetLocation}
+                disabled={locLoading}
+                style={{ padding: '6px 12px', fontSize: '0.8rem', gap: '6px', border: !isGpsRefreshed ? '1px solid #34d399' : '1px solid rgba(255,255,255,0.1)' }}
+              >
+                <RefreshCw size={12} className={locLoading ? 'spin-slow' : ''} />
+                {locLoading ? 'Refreshing...' : 'Refresh GPS'}
+              </button>
+            )}
           </div>
 
           {locError && <div style={{ fontSize: '0.85rem', color: '#f87171', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.2)', padding: '8px 12px', borderRadius: '6px' }}>{locError}</div>}
@@ -4295,8 +4334,9 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
               onClick={() => {
                 setActiveTab('mark-attendance');
                 fetchSessionStatus();
+                handleGetLocation();
               }}
-              title="Mark Attendance"
+              title="Mark Attendance & Refresh GPS"
             >
               <ScanQrCode size={22} color="#ffffff" strokeWidth={2.4} />
             </button>

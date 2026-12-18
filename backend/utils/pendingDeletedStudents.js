@@ -98,6 +98,23 @@ async function markStudentsPendingDelete(studentsList) {
   return map;
 }
 
+async function removePendingDeletedIds(studentIdList) {
+  if (!Array.isArray(studentIdList) || studentIdList.length === 0) return;
+  const removeSet = new Set(studentIdList.map(id => String(id).trim()).filter(Boolean));
+  if (removeSet.size === 0) return;
+  const map = { ...(await getPendingDeletedStudentsMap(true)) };
+  let changed = false;
+  removeSet.forEach(k => {
+    if (Object.prototype.hasOwnProperty.call(map, k)) {
+      delete map[k];
+      changed = true;
+    }
+  });
+  if (changed) {
+    await savePendingDeletedStudentsMap(map);
+  }
+}
+
 async function clearAllPendingDeletedStudents() {
   await savePendingDeletedStudentsMap({});
 }
@@ -106,5 +123,6 @@ module.exports = {
   getPendingDeletedStudentsMap,
   getPendingDeletedIdSet,
   markStudentsPendingDelete,
+  removePendingDeletedIds,
   clearAllPendingDeletedStudents
 };

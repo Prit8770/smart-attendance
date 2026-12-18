@@ -623,6 +623,30 @@ router.post('/manual', authenticateJWT, requireAdmin, async (req, res) => {
 
     const targetDate = date || sessionDate || today;
 
+    // Prevent manual present marking if student has an Approved leave covering targetDate
+    const [{ data: targetStu }, approvedLeaves] = await Promise.all([
+      supabase.from('students').select('id, enrollment_no').eq('id', student_id).maybeSingle(),
+      getApprovedLeavesList()
+    ]);
+    const stuEnroll = String(targetStu?.enrollment_no || '').trim().toLowerCase();
+    const stuIdStr = String(student_id).trim();
+    const normDateOnly = String(targetDate).slice(0, 10);
+    const hasApprovedLeave = (approvedLeaves || []).some(lv => {
+      if (!lv || String(lv.status || '').trim().toLowerCase() !== 'approved') return false;
+      const matchId = lv.student_id !== undefined && lv.student_id !== null && String(lv.student_id).trim() === stuIdStr;
+      const matchEnroll = stuEnroll && [lv.enrollment_no, lv.student_enrollment].some(e => e && String(e).trim().toLowerCase() === stuEnroll);
+      if (!matchId && !matchEnroll) return false;
+      const rawFrom = String(lv.from_date || lv.from || lv.date_submitted || '').trim().slice(0, 10);
+      const rawTo = String(lv.to_date || lv.to || '').trim().slice(0, 10) || rawFrom;
+      if (!rawFrom) return false;
+      const fromD = rawFrom <= rawTo ? rawFrom : rawTo;
+      const toD = rawFrom <= rawTo ? rawTo : rawFrom;
+      return normDateOnly >= fromD && normDateOnly <= toD;
+    });
+    if (hasApprovedLeave) {
+      return res.status(400).json({ error: 'Student is on approved leave for this date and cannot be marked present manually.' });
+    }
+
     let dupQuery = supabase.from('attendance')
       .select('id, device_id, status')
       .eq('student_id', student_id)
@@ -1340,7 +1364,7 @@ router.get('/weekly-analysis', authenticateJWT, async (req, res) => {
     let studentDiv = req.user.division ? String(req.user.division).trim().toUpperCase() : '';
 
     const { data: dbStudent } = await supabase.from('students')
-      .select('semester, division')
+      .select('id, enrollment_no, username, semester, division')
       .eq('id', req.user.id)
       .maybeSingle();
 
@@ -1387,15 +1411,16 @@ router.get('/weekly-analysis', authenticateJWT, async (req, res) => {
         dayName: dayNames[i],
         date: dateStr,
         total: 0,
-        attended: 0
+        attended: 0,
+        leave: 0
       });
     }
 
     const startOfWeekStr = formatISOStr(startOfWeek);
     const endOfWeekStr = formatISOStr(endOfWeek);
 
-    // 3. Fetch QR sessions, OTP sessions and student attendance for current week ONLY
-    const [{ data: qrSessions }, { data: otps }, { data: studentAtt }] = await Promise.all([
+    // 3. Fetch QR sessions, OTP sessions, student attendance, and approved leaves for current week
+    const [{ data: qrSessions }, { data: otps }, { data: studentAtt }, approvedLeavesList] = await Promise.all([
       supabase.from('qr_sessions')
         .select('id, created_at, date, semester, division')
         .gte('date', startOfWeekStr),
@@ -1406,8 +1431,46 @@ router.get('/weekly-analysis', authenticateJWT, async (req, res) => {
         .select('id, status, date, time, qr_session_id, otp_id, device_id')
         .eq('student_id', req.user.id)
         .eq('status', 'Success')
-        .gte('date', startOfWeekStr)
+        .gte('date', startOfWeekStr),
+      getApprovedLeavesList()
     ]);
+
+    // Match approved leave date ranges belonging to this student
+    const stuIdKeys = new Set();
+    const stuEnrollKeys = new Set();
+    [req.user.id, dbStudent?.id].forEach(v => {
+      if (v !== undefined && v !== null && String(v).trim() !== '') stuIdKeys.add(String(v).trim());
+    });
+    [req.user.enrollment_no, req.user.username, dbStudent?.enrollment_no, dbStudent?.username].forEach(v => {
+      if (v !== undefined && v !== null && String(v).trim() !== '') stuEnrollKeys.add(String(v).trim().toLowerCase());
+    });
+
+    const normalizeLeaveIso = (raw) => {
+      if (!raw) return '';
+      const s = String(raw).trim();
+      if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+      const parsed = new Date(s);
+      return isNaN(parsed.getTime()) ? '' : formatISOStr(parsed);
+    };
+
+    const studentLeaveRanges = [];
+    (approvedLeavesList || []).forEach(lv => {
+      if (!lv || String(lv.status || '').trim().toLowerCase() !== 'approved') return;
+      const matchId = lv.student_id !== undefined && lv.student_id !== null && stuIdKeys.has(String(lv.student_id).trim());
+      const matchEnroll = [lv.enrollment_no, lv.student_enrollment].some(e => e && stuEnrollKeys.has(String(e).trim().toLowerCase()));
+      if (!matchId && !matchEnroll) return;
+      const fDate = normalizeLeaveIso(lv.from_date || lv.from || lv.date_submitted);
+      const tDate = normalizeLeaveIso(lv.to_date || lv.to) || fDate;
+      if (fDate) {
+        studentLeaveRanges.push({
+          from: fDate <= tDate ? fDate : tDate,
+          to: fDate <= tDate ? tDate : fDate
+        });
+      }
+    });
+
+    const isDateOnApprovedLeave = (dStr) => Boolean(dStr && studentLeaveRanges.some(r => dStr >= r.from && dStr <= r.to));
+    const leaveDaysInWeek = weekDaysMap.filter(d => isDateOnApprovedLeave(d.date)).length;
 
     const parseSemNum = (val) => {
       if (val === null || val === undefined) return null;
@@ -1444,6 +1507,7 @@ router.get('/weekly-analysis', authenticateJWT, async (req, res) => {
 
     let totalSessions = 0;
     let attendedSessions = 0;
+    let leaveSessions = 0;
 
     // Process QR sessions
     (qrSessions || []).forEach(q => {
@@ -1456,6 +1520,9 @@ router.get('/weekly-analysis', authenticateJWT, async (req, res) => {
         if (studentPresentQrIds.has(String(q.id))) {
           attendedSessions++;
           if (dayItem) dayItem.attended++;
+        } else if (isDateOnApprovedLeave(dateStr)) {
+          leaveSessions++;
+          if (dayItem) dayItem.leave++;
         }
       }
     });
@@ -1471,6 +1538,9 @@ router.get('/weekly-analysis', authenticateJWT, async (req, res) => {
         if (studentPresentOtpIds.has(String(o.id))) {
           attendedSessions++;
           if (dayItem) dayItem.attended++;
+        } else if (isDateOnApprovedLeave(dateStr)) {
+          leaveSessions++;
+          if (dayItem) dayItem.leave++;
         }
       }
     });
@@ -1491,8 +1561,9 @@ router.get('/weekly-analysis', authenticateJWT, async (req, res) => {
       }
     });
 
-    const absentSessions = Math.max(0, totalSessions - attendedSessions);
-    const percentage = totalSessions > 0 ? Math.round((attendedSessions / totalSessions) * 100) : 100;
+    const absentSessions = Math.max(0, totalSessions - attendedSessions - leaveSessions);
+    const applicableSessions = attendedSessions + absentSessions;
+    const percentage = applicableSessions > 0 ? Math.round((attendedSessions / applicableSessions) * 100) : 100;
 
     const options = { day: 'numeric', month: 'short' };
     const weekRangeStr = `${startOfWeek.toLocaleDateString('en-US', options)} - ${endOfWeek.toLocaleDateString('en-US', options)}`;
@@ -1506,13 +1577,17 @@ router.get('/weekly-analysis', authenticateJWT, async (req, res) => {
       totalSessions,
       attendedSessions,
       absentSessions,
+      leaveSessions,
+      leaveDaysInWeek,
       percentage,
       days: weekDaysMap.map(d => ({
         dayName: d.dayName,
         date: d.date,
         total: d.total,
         attended: d.attended,
-        absent: Math.max(0, d.total - d.attended)
+        leave: d.leave,
+        onLeave: isDateOnApprovedLeave(d.date),
+        absent: Math.max(0, d.total - d.attended - d.leave)
       }))
     });
   } catch (err) {

@@ -159,8 +159,8 @@ router.post('/login', async (req, res) => {
 
     // Query admin, faculty, student tables, admin override, and pending-deleted set concurrently for maximum speed
     const [adminRes, facultyRes, studentRes, override, pendingDeletedIds] = await Promise.all([
-      queryWithRetry(() => supabase.from('admin').select('id, name, email, mobile, password').eq('email', cleanId).maybeSingle()),
-      queryWithRetry(() => supabase.from('faculty').select('id, name, email, username, employee_no, department, mobile, password, plain_password').or(`email.eq.${cleanId},username.eq.${rawId}`).maybeSingle()),
+      queryWithRetry(() => supabase.from('admin').select('*').eq('email', cleanId).maybeSingle()),
+      queryWithRetry(() => supabase.from('faculty').select('*').or(`email.eq.${cleanId},username.eq.${rawId}`).maybeSingle()),
       queryWithRetry(() => supabase.from('students').select('*').or(`email.eq.${cleanId},username.eq.${rawId},enrollment_no.eq.${rawId}`).maybeSingle()),
       fetchAdminOverride(),
       getPendingDeletedIdSet()
@@ -172,7 +172,7 @@ router.post('/login', async (req, res) => {
 
     // If admin email was changed in override (e.g. RLS prevented updating admin table directly), resolve primary admin row
     if (!admin && overrideEmail && cleanId === overrideEmail) {
-      const { data: primaryAdminRow } = await supabase.from('admin').select('id, name, email, mobile, password').limit(1).maybeSingle();
+      const { data: primaryAdminRow } = await supabase.from('admin').select('*').limit(1).maybeSingle();
       if (primaryAdminRow) admin = primaryAdminRow;
     }
 
