@@ -149,11 +149,17 @@ router.get('/check-session', authenticateJWT, async (req, res) => {
     const normStudentDiv = normalizeDiv(studentDiv);
     const metaMap = getLocalSessionMetaMap();
 
-    // 1. Check active QR sessions matching student's Semester & Division
-    const { data: activeQrSessions } = await supabase.from('qr_sessions')
-      .select('*, faculty:created_by_faculty_id(name)')
-      .order('id', { ascending: false })
-      .limit(25);
+    // 1 & 2. Check active QR and OTP sessions matching student's Semester & Division in parallel
+    const [{ data: activeQrSessions }, { data: activeOtpSessions }] = await Promise.all([
+      supabase.from('qr_sessions')
+        .select('*, faculty:created_by_faculty_id(name)')
+        .order('id', { ascending: false })
+        .limit(25),
+      supabase.from('otp')
+        .select('*, faculty:generated_by(name)')
+        .order('id', { ascending: false })
+        .limit(25)
+    ]);
 
     let matchingQrSession = null;
     let matchingQrMeta = null;
@@ -186,6 +192,76 @@ router.get('/check-session', authenticateJWT, async (req, res) => {
       }
     }
 
+    let matchingOtpSession = null;
+    let matchingOtpMeta = null;
+    let otpSecondsLeft = 0;
+
+    if (activeOtpSessions && activeOtpSessions.length > 0) {
+      for (const sess of activeOtpSessions) {
+        const expireTime = new Date(sess.expire_time).getTime();
+        if (nowMs < expireTime) {
+          const otpMeta = metaMap[`otp_${sess.id}`] || {};
+          const resolvedSem = sess.semester || otpMeta.semester || null;
+          const resolvedDiv = (sess.division !== undefined && sess.division !== null && String(sess.division).trim() !== '')
+            ? sess.division
+            : otpMeta.division;
+
+          const sessSem = resolvedSem ? parseInt(String(resolvedSem).replace(/\D/g, ''), 10) : null;
+          const sessDiv = resolvedDiv ? String(resolvedDiv).trim().toUpperCase() : null;
+          const normSessDiv = normalizeDiv(sessDiv);
+
+          const semMatches = (!sessSem || (studentSem && sessSem === studentSem));
+          const divMatches = (!sessDiv || sessDiv === 'ALL' || !normSessDiv || (normStudentDiv && normSessDiv === normStudentDiv));
+
+          if (semMatches && divMatches) {
+            matchingOtpSession = sess;
+            matchingOtpMeta = otpMeta;
+            otpSecondsLeft = Math.max(0, Math.floor((expireTime - nowMs) / 1000));
+            break;
+          }
+        }
+      }
+    }
+
+    // If both QR and OTP are somehow active for the same student, prefer whichever started more recently
+    const qrStartMs = matchingQrSession ? new Date(matchingQrSession.created_at || 0).getTime() : 0;
+    const otpStartMs = matchingOtpSession ? new Date(matchingOtpSession.generated_time || matchingOtpSession.created_at || 0).getTime() : 0;
+    const preferOtp = Boolean(matchingOtpSession && (!matchingQrSession || otpStartMs >= qrStartMs));
+
+    if (preferOtp && matchingOtpSession) {
+      let alreadySubmitted = false;
+      const { data: existingAtt } = await supabase.from('attendance')
+        .select('id, status')
+        .eq('student_id', req.user.id)
+        .eq('otp_id', matchingOtpSession.id)
+        .eq('status', 'Success')
+        .limit(1)
+        .maybeSingle();
+
+      if (existingAtt) {
+        alreadySubmitted = true;
+      }
+
+      const resolvedSem = matchingOtpSession.semester || matchingOtpMeta?.semester || studentSem;
+      const resolvedDiv = (matchingOtpSession.division !== undefined && matchingOtpSession.division !== null && String(matchingOtpSession.division).trim() !== '')
+        ? matchingOtpSession.division
+        : (matchingOtpMeta?.division || 'ALL');
+
+      return res.json({
+        unlocked: true,
+        qrUnlocked: false,
+        otpUnlocked: true,
+        alreadySubmitted,
+        type: 'OTP',
+        otpId: matchingOtpSession.id,
+        semester: resolvedSem,
+        division: resolvedDiv || 'ALL',
+        subject: matchingOtpSession.subject || matchingOtpMeta?.subject || null,
+        facultyName: matchingOtpMeta?.facultyName || matchingOtpSession.faculty?.name || 'Faculty',
+        secondsLeft: otpSecondsLeft
+      });
+    }
+
     if (matchingQrSession) {
       // Check if student has ALREADY submitted attendance for this active QR session
       let alreadySubmitted = false;
@@ -201,6 +277,7 @@ router.get('/check-session', authenticateJWT, async (req, res) => {
         alreadySubmitted = true;
       }
 
+      const resolvedSem = matchingQrSession.semester || matchingQrMeta?.semester || studentSem;
       const resolvedDiv = (matchingQrSession.division !== undefined && matchingQrSession.division !== null && String(matchingQrSession.division).trim() !== '')
         ? matchingQrSession.division
         : (matchingQrMeta?.division || 'ALL');
@@ -208,9 +285,10 @@ router.get('/check-session', authenticateJWT, async (req, res) => {
       return res.json({
         unlocked: true,
         qrUnlocked: true,
+        otpUnlocked: false,
         alreadySubmitted,
         type: 'QR',
-        semester: matchingQrSession.semester || studentSem,
+        semester: resolvedSem,
         division: resolvedDiv || 'ALL',
         subject: matchingQrSession.subject || matchingQrMeta?.subject || null,
         facultyName: matchingQrSession.faculty?.name || 'Faculty',
@@ -221,7 +299,9 @@ router.get('/check-session', authenticateJWT, async (req, res) => {
     return res.json({
       unlocked: false,
       qrUnlocked: false,
-      message: `No active attendance session for Semester ${studentSem || ''}${studentDiv ? ' - Div ' + studentDiv : ''}. Scan button is locked until faculty starts attendance for your semester & division.`
+      otpUnlocked: false,
+      type: null,
+      message: `No active attendance session for Semester ${studentSem || ''}${studentDiv ? ' - Div ' + studentDiv : ''}. Attendance is locked until faculty starts a QR or OTP session for your semester & division.`
     });
   } catch (err) {
     console.error('Error checking active session for student:', err);
@@ -265,6 +345,7 @@ router.post('/submit', authenticateJWT, async (req, res) => {
     }
 
     let qrSessionRecord = null;
+    let otpRecord = null;
     let attendanceLinkCol = 'otp_id';
     let attendanceLinkId = null;
     let existingFailedId = null;
@@ -415,31 +496,133 @@ router.post('/submit', authenticateJWT, async (req, res) => {
       attendanceLinkCol = 'qr_session_id';
       attendanceLinkId = sessionId;
     } else {
-      // 2. Legacy OTP Submission
-      const { data: otpRecord } = await supabase.from('otp').select('*').eq('otp', otp).order('id', { ascending: false }).limit(1).maybeSingle();
+      // 2. OTP Submission & Verification
+      const cleanOtpInput = String(otp || '').trim();
+      if (!cleanOtpInput) {
+        return res.status(400).json({ error: 'Please enter the 6-digit OTP code.' });
+      }
+
+      // Fetch fresh student profile from DB to prevent stale JWT claims
+      let studentSem = req.user.semester ? parseInt(req.user.semester, 10) : null;
+      let studentDiv = req.user.division ? String(req.user.division).trim().toUpperCase() : '';
+
+      try {
+        const { data: dbStudent } = await supabase.from('students')
+          .select('id, name, semester, division, course')
+          .eq('id', req.user.id)
+          .maybeSingle();
+        if (dbStudent) {
+          if (dbStudent.semester) studentSem = parseInt(dbStudent.semester, 10);
+          if (dbStudent.division) studentDiv = String(dbStudent.division).trim().toUpperCase();
+        }
+      } catch (e) {}
+
+      const normalizeDiv = (str) => {
+        if (!str) return '';
+        return String(str).replace(/DIV(ISION)?/gi, '').replace(/[^A-Z0-9]/gi, '').trim().toUpperCase();
+      };
+
+      const submitMetaMap = getLocalSessionMetaMap();
+      let defaultOtpIntervalSec = 60;
+      try {
+        const [{ data: secSetting }, { data: otpTimeSetting }] = await Promise.all([
+          supabase.from('settings').select('value').eq('key', 'otp_regen_seconds').maybeSingle(),
+          supabase.from('settings').select('value').eq('key', 'otp_regen_time').maybeSingle()
+        ]);
+        const secVal = secSetting ? parseInt(secSetting.value, 10) : NaN;
+        if (!isNaN(secVal) && secVal >= 3) {
+          defaultOtpIntervalSec = secVal;
+        } else if (otpTimeSetting && otpTimeSetting.value) {
+          defaultOtpIntervalSec = (parseInt(otpTimeSetting.value, 10) || 1) * 60;
+        }
+      } catch (e) {}
+
+      const { data: recentOtpSessions } = await supabase
+        .from('otp')
+        .select('*')
+        .order('id', { ascending: false })
+        .limit(20);
+
+      const allOtps = Array.isArray(recentOtpSessions) ? recentOtpSessions : [];
+      const activeOtps = allOtps.filter(sess => {
+        const expMs = new Date(sess.expire_time).getTime();
+        return !isNaN(expMs) && nowMs <= expMs;
+      });
+
+      const getOtpWindowInfo = (sess) => {
+        const meta = submitMetaMap[`otp_${sess.id}`] || {};
+        const tokens = (Array.isArray(meta.otpTokens) && meta.otpTokens.length > 0)
+          ? meta.otpTokens.map(t => String(t || '').trim())
+          : [String(sess.otp || '').trim()];
+        const intervalSec = meta.otpTime ? (parseInt(meta.otpTime, 10) || defaultOtpIntervalSec) : defaultOtpIntervalSec;
+        const startMs = new Date(sess.generated_time || sess.created_at || 0).getTime();
+        const elapsedMs = !isNaN(startMs) ? Math.max(0, nowMs - startMs) : 0;
+        const expectedIdx = Math.min(tokens.length - 1, Math.floor(elapsedMs / (intervalSec * 1000)));
+        return { tokens, expectedIdx, currentOtp: tokens[expectedIdx] || String(sess.otp || '').trim() };
+      };
+
+      // 1. Check active live OTP sessions where the CURRENT active OTP matches user's input
+      const semDivMatch = (sess) => {
+        const meta = submitMetaMap[`otp_${sess.id}`] || {};
+        const sSem = sess.semester || meta.semester || null;
+        const sDiv = (sess.division !== undefined && sess.division !== null && String(sess.division).trim() !== '') ? sess.division : meta.division;
+        const semInt = sSem ? parseInt(String(sSem).replace(/\D/g, ''), 10) : null;
+        const semOk = !semInt || !studentSem || semInt === studentSem;
+        const divStr = sDiv ? String(sDiv).trim().toUpperCase() : '';
+        const divOk = !divStr || divStr === 'ALL' || !normalizeDiv(divStr) || normalizeDiv(divStr) === normalizeDiv(studentDiv);
+        return semOk && divOk;
+      };
+
+      otpRecord = activeOtps.find(sess => semDivMatch(sess) && getOtpWindowInfo(sess).currentOtp === cleanOtpInput)
+        || activeOtps.find(sess => getOtpWindowInfo(sess).currentOtp === cleanOtpInput)
+        || null;
 
       if (!otpRecord) {
-        return res.status(400).json({ error: 'Invalid OTP. Please enter the correct code.' });
+        // Check if student entered an old/rotated OTP from an active session
+        const rotatedOldMatch = activeOtps.find(sess => {
+          const info = getOtpWindowInfo(sess);
+          const idx = info.tokens.indexOf(cleanOtpInput);
+          return idx !== -1 && idx < info.expectedIdx;
+        });
+        if (rotatedOldMatch) {
+          return res.status(400).json({ error: 'Invalid OTP! This OTP has regenerated/expired. Please enter the current live OTP shown on the faculty screen.' });
+        }
+
+        // Check if student entered an OTP from an already ended/expired session
+        const expiredMatch = allOtps.find(sess => {
+          const meta = submitMetaMap[`otp_${sess.id}`] || {};
+          const tokens = (Array.isArray(meta.otpTokens) && meta.otpTokens.length > 0)
+            ? meta.otpTokens.map(t => String(t || '').trim())
+            : [String(sess.otp || '').trim()];
+          return tokens.includes(cleanOtpInput);
+        });
+        if (expiredMatch) {
+          return res.status(400).json({ error: 'This OTP has expired or the session has ended. Please request a new OTP.' });
+        }
+
+        return res.status(400).json({ error: 'Invalid OTP. Please enter the correct 6-digit OTP shown by your faculty.' });
       }
+
+      const otpMeta = submitMetaMap[`otp_${otpRecord.id}`] || {};
+      const resolvedOtpSem = otpRecord.semester || otpMeta.semester || null;
+      const resolvedOtpDiv = (otpRecord.division !== undefined && otpRecord.division !== null && String(otpRecord.division).trim() !== '')
+        ? otpRecord.division
+        : otpMeta.division;
+      const resolvedOtpSub = otpRecord.subject || otpMeta.subject || null;
+      if (!otpRecord.subject && resolvedOtpSub) otpRecord.subject = resolvedOtpSub;
 
       // Check semester & division match for OTP
-      if (otpRecord.semester && req.user.semester) {
-        if (parseInt(otpRecord.semester, 10) !== parseInt(req.user.semester, 10)) {
-          return res.status(400).json({ error: `This OTP session is for Semester ${otpRecord.semester}, but your profile is Semester ${req.user.semester}.` });
-        }
+      const otpSemInt = resolvedOtpSem ? parseInt(String(resolvedOtpSem).replace(/\D/g, ''), 10) : null;
+      if (otpSemInt && studentSem && otpSemInt !== studentSem) {
+        return res.status(400).json({ error: `Attendance Rejected. This OTP session is for Semester ${otpSemInt}, but your profile is Semester ${studentSem}.` });
       }
-      if (otpRecord.division && String(otpRecord.division).trim().toUpperCase() !== 'ALL') {
-        const sessDiv = String(otpRecord.division).trim().toUpperCase();
-        const stuDiv = String(req.user.division || '').trim().toUpperCase();
-        if (sessDiv !== stuDiv) {
-          return res.status(400).json({ error: `This OTP session is for Division ${sessDiv}, but your profile is Division ${stuDiv || 'None'}.` });
+      if (resolvedOtpDiv && String(resolvedOtpDiv).trim().toUpperCase() !== 'ALL') {
+        const sessDiv = String(resolvedOtpDiv).trim().toUpperCase();
+        const normSessDiv = normalizeDiv(sessDiv);
+        const normStuDiv = normalizeDiv(studentDiv);
+        if (normSessDiv && normSessDiv !== normStuDiv) {
+          return res.status(400).json({ error: `Attendance Rejected. This OTP session is for Division ${sessDiv}, but your profile is Division ${studentDiv || 'None'}.` });
         }
-      }
-
-      // Check if OTP is expired (allow 60s grace period)
-      const expireTime = new Date(otpRecord.expire_time).getTime();
-      if (nowMs > expireTime + 60000) {
-        return res.status(400).json({ error: 'This OTP has expired. Please request a new one.' });
       }
 
       // Check duplicate submission for student in this OTP session
@@ -965,26 +1148,31 @@ router.get('/monitor', authenticateJWT, requireAdmin, async (req, res) => {
     const isFacultyUser = req.query.view === 'faculty' || (req.user.role === 'faculty' || req.user.isFacultyUser || req.user.hasFacultyAccess) && req.query.view !== 'admin';
     if (isFacultyUser) {
       const allowedFacIds = await getAllFacultyIdsForUser(req.user);
+      const localMetaMonitor = getLocalSessionMetaMap();
 
       filteredLogs = filteredLogs.filter(log => {
         const qrSess = log.qr_session_id ? qrMap.get(String(log.qr_session_id)) : null;
         const otpSess = log.otp_id ? otpMap.get(String(log.otp_id)) : null;
+        const otpMeta = log.otp_id ? (localMetaMonitor[`otp_${log.otp_id}`] || {}) : {};
+        const effectiveOtpFacId = otpMeta.facultyId || (otpSess ? otpSess.generated_by : null);
         const isQrMatch = qrSess && allowedFacIds.has(String(qrSess.created_by_faculty_id));
-        const isOtpMatch = otpSess && allowedFacIds.has(String(otpSess.generated_by));
+        const isOtpMatch = effectiveOtpFacId && allowedFacIds.has(String(effectiveOtpFacId));
         if (!qrSess && !otpSess && log.device_id === 'Manual') return true;
         return isQrMatch || isOtpMatch;
       });
     }
 
+    const localMetaMonitor = getLocalSessionMetaMap();
     const flatLogs = filteredLogs.map(log => {
       const qrSess = log.qr_session_id ? qrMap.get(String(log.qr_session_id)) : null;
       const otpSess = log.otp_id ? otpMap.get(String(log.otp_id)) : null;
+      const otpMeta = log.otp_id ? (localMetaMonitor[`otp_${log.otp_id}`] || {}) : {};
 
       let facName = 'Faculty';
       if (qrSess) {
         facName = facMap.get(String(qrSess.created_by_faculty_id)) || facName;
       } else if (otpSess) {
-        facName = facMap.get(String(otpSess.generated_by)) || facName;
+        facName = otpMeta.facultyName || facMap.get(String(otpMeta.facultyId || otpSess.generated_by)) || facName;
       } else if (log.device_id === 'Manual') {
         facName = 'Faculty (Manual)';
       }
@@ -1209,7 +1397,7 @@ router.get('/stats', authenticateJWT, requireAdmin, async (req, res) => {
     const presentToday = new Set(filteredPresent.map(r => r.student_id)).size;
     const totalSessionsToday = (otpsGenerated || 0) + (qrSessionsGenerated || 0) + (presentToday > 0 ? 1 : 0);
     const absentToday = totalSessionsToday > 0 ? Math.max(0, (totalStudents || 0) - presentToday) : 0;
-    const otpsRemaining = Math.max(0, 5 - (otpsGenerated || 0));
+    const otpsRemaining = Math.max(0, qrDailyLimit - (otpsGenerated || 0));
 
     let activeOtp = null;
     if (latestOtp) {

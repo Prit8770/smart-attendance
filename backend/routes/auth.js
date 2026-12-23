@@ -68,6 +68,107 @@ const resolveStudentDepartmentShortName = (courseVal) => {
 
 const facultyRolesFilePath = path.join(__dirname, '../data/faculty_roles.json');
 const facultySubjectsFilePath = path.join(__dirname, '../data/faculty_subjects.json');
+const staffAttemptsFilePath = path.join(__dirname, '../data/staff_login_attempts.json');
+
+const STAFF_MAX_FAILED_ATTEMPTS = 5;
+const STAFF_LOCKOUT_DURATION_MS = 3 * 60 * 1000;
+
+const loadStaffAttemptsMap = () => {
+  try {
+    if (fs.existsSync(staffAttemptsFilePath)) {
+      const parsed = JSON.parse(fs.readFileSync(staffAttemptsFilePath, 'utf8'));
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch (e) {}
+  return {};
+};
+
+let staffAttemptsCache = loadStaffAttemptsMap();
+
+const saveStaffAttemptsMap = () => {
+  try {
+    const dir = path.dirname(staffAttemptsFilePath);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(staffAttemptsFilePath, JSON.stringify(staffAttemptsCache, null, 2), 'utf8');
+  } catch (e) {}
+};
+
+const formatLockDurationText = (remainingSec) => {
+  const mins = Math.floor(remainingSec / 60);
+  const secs = remainingSec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+};
+
+/** Checks whether an Admin/Faculty account is currently locked after failed attempts. */
+const getStaffLockStatus = (lockKey) => {
+  if (!lockKey) return null;
+  const entry = staffAttemptsCache[lockKey];
+  if (!entry) return null;
+  const now = Date.now();
+  if (entry.lockedUntil && entry.lockedUntil > now) {
+    const remainingSeconds = Math.ceil((entry.lockedUntil - now) / 1000);
+    return {
+      locked: true,
+      lockedUntil: entry.lockedUntil,
+      remainingSeconds,
+      attempts: STAFF_MAX_FAILED_ATTEMPTS
+    };
+  }
+  if (entry.lockedUntil && entry.lockedUntil <= now) {
+    delete staffAttemptsCache[lockKey];
+    saveStaffAttemptsMap();
+  }
+  return null;
+};
+
+/** Records a failed Admin/Faculty password attempt and applies a 3-minute lock on the 5th failure. */
+const recordStaffFailedAttempt = (lockKey, accountLabel = 'Admin / Faculty') => {
+  if (!lockKey) return null;
+  const now = Date.now();
+  const prev = staffAttemptsCache[lockKey] || { attempts: 0, lockedUntil: 0 };
+  const baseAttempts = (prev.lockedUntil && prev.lockedUntil <= now) ? 0 : (Number(prev.attempts) || 0);
+  const nextAttempts = baseAttempts + 1;
+
+  if (nextAttempts >= STAFF_MAX_FAILED_ATTEMPTS) {
+    const lockedUntil = now + STAFF_LOCKOUT_DURATION_MS;
+    staffAttemptsCache[lockKey] = {
+      attempts: STAFF_MAX_FAILED_ATTEMPTS,
+      lockedUntil,
+      updatedAt: now
+    };
+    saveStaffAttemptsMap();
+    const remainingSeconds = Math.ceil(STAFF_LOCKOUT_DURATION_MS / 1000);
+    return {
+      locked: true,
+      lockedUntil,
+      remainingSeconds,
+      attempts: STAFF_MAX_FAILED_ATTEMPTS,
+      remainingAttempts: 0,
+      message: `Too many wrong password attempts (${STAFF_MAX_FAILED_ATTEMPTS}/${STAFF_MAX_FAILED_ATTEMPTS}) for ${accountLabel} account. Login is locked for ${formatLockDurationText(remainingSeconds)}.`
+    };
+  }
+
+  staffAttemptsCache[lockKey] = {
+    attempts: nextAttempts,
+    lockedUntil: 0,
+    updatedAt: now
+  };
+  saveStaffAttemptsMap();
+  const remainingAttempts = STAFF_MAX_FAILED_ATTEMPTS - nextAttempts;
+  return {
+    locked: false,
+    attempts: nextAttempts,
+    remainingAttempts,
+    message: `Invalid password for ${accountLabel} account. ${remainingAttempts} attempt${remainingAttempts === 1 ? '' : 's'} remaining before 3-minute security lockout.`
+  };
+};
+
+/** Clears failed login attempt counter and lockout after a successful Admin/Faculty sign-in. */
+const clearStaffFailedAttempts = (lockKey) => {
+  if (!lockKey || !staffAttemptsCache[lockKey]) return;
+  delete staffAttemptsCache[lockKey];
+  saveStaffAttemptsMap();
+};
 
 const loadFacultyRolesMap = () => {
   try {
@@ -188,11 +289,43 @@ router.post('/login', async (req, res) => {
     const faculty = facultyRes?.data;
     const student = studentRes?.data;
 
+    const isPrimaryFacultyAccount = Boolean(faculty && isPrimaryAdminFacultyRow(faculty, override));
+    const isStalePrimaryFacultyEmail = Boolean(
+      isPrimaryFacultyAccount &&
+      (() => {
+        const activePrimaryEmail = (overrideEmail || admin?.email || faculty?.email || '').trim().toLowerCase();
+        return activePrimaryEmail && cleanId !== activePrimaryEmail;
+      })()
+    );
+    const isAdminTarget = Boolean(admin || (isPrimaryFacultyAccount && !isStalePrimaryFacultyEmail));
+    const isFacultyTarget = Boolean(faculty && !isPrimaryFacultyAccount);
+    const staffLockKey = isAdminTarget
+      ? 'staff:admin_primary'
+      : (isFacultyTarget ? `staff:faculty:${String(faculty.id)}` : '');
+    const staffAccountLabel = isAdminTarget ? 'Admin' : 'Faculty';
+
+    if (staffLockKey) {
+      const activeLock = getStaffLockStatus(staffLockKey);
+      if (activeLock && activeLock.locked) {
+        return res.status(429).json({
+          error: `${staffAccountLabel} login is locked due to 5 wrong password attempts. Please wait ${formatLockDurationText(activeLock.remainingSeconds)} before trying again.`,
+          lockedUntil: activeLock.lockedUntil,
+          remainingSeconds: activeLock.remainingSeconds,
+          lockType: 'staff',
+          accountType: staffAccountLabel.toLowerCase(),
+          identifier: cleanId,
+          failedAttempts: STAFF_MAX_FAILED_ATTEMPTS,
+          maxAttempts: STAFF_MAX_FAILED_ATTEMPTS
+        });
+      }
+    }
+
     // 1. Check Admin Table (or Overridden Primary Admin Email)
     if (admin) {
       const storedAdminHash = (useDbDirectAdmin ? admin.password : (override?.passwordHash || admin.password));
       const isMatch = storedAdminHash ? await bcrypt.compare(password, storedAdminHash) : false;
       if (isMatch) {
+        clearStaffFailedAttempts(staffLockKey);
         const adminEmail = (useDbDirectAdmin ? adminDbEmail : (overrideEmail || admin.email || 'admin@ljcca.edu')).toLowerCase();
         if (useDbDirectAdmin) {
           saveAdminOverride({ email: adminEmail, previousEmail: overrideEmail, passwordHash: admin.password }).catch(() => {});
@@ -253,6 +386,7 @@ router.post('/login', async (req, res) => {
           const effectiveHash = override?.passwordHash || primaryAdminRow?.password || faculty.password;
           const isMatch = effectiveHash ? await bcrypt.compare(password, effectiveHash) : false;
           if (isMatch) {
+            clearStaffFailedAttempts(staffLockKey);
             const adminEmail = activePrimaryEmail || 'admin@ljcca.edu';
             const assignedAdminRoles = getFacultyRoles(faculty.id || 'admin_primary', adminEmail, adminEmail, 'ADMIN-01');
             const cleanAdminRoles = Array.from(new Set([...(assignedAdminRoles || ['admin', 'faculty']), 'admin']));
@@ -277,6 +411,7 @@ router.post('/login', async (req, res) => {
       } else {
         const isMatch = faculty.password ? await bcrypt.compare(password, faculty.password) : false;
         if (isMatch) {
+          clearStaffFailedAttempts(staffLockKey);
           const assignedRoles = getFacultyRoles(faculty.id, faculty.email, faculty.username, faculty.employee_no);
           const hasAdminAccess = assignedRoles.includes('admin');
           const hasFacultyAccess = assignedRoles.includes('faculty') || !hasAdminAccess;
@@ -431,8 +566,35 @@ router.post('/login', async (req, res) => {
       }
     }
 
-    // 4. No matching account or wrong password
-    return res.status(401).json({ error: 'Invalid Email / Enrollment No or Password.' });
+    // 4. Track failed attempt for Admin / Faculty account (5 wrong passwords -> 3-minute lock)
+    if (staffLockKey) {
+      const attemptOutcome = recordStaffFailedAttempt(staffLockKey, staffAccountLabel);
+      if (attemptOutcome && attemptOutcome.locked) {
+        return res.status(429).json({
+          error: attemptOutcome.message,
+          lockedUntil: attemptOutcome.lockedUntil,
+          remainingSeconds: attemptOutcome.remainingSeconds,
+          lockType: 'staff',
+          accountType: staffAccountLabel.toLowerCase(),
+          identifier: cleanId,
+          failedAttempts: attemptOutcome.attempts,
+          maxAttempts: STAFF_MAX_FAILED_ATTEMPTS
+        });
+      }
+      if (attemptOutcome) {
+        return res.status(401).json({
+          error: attemptOutcome.message,
+          lockType: 'staff',
+          accountType: staffAccountLabel.toLowerCase(),
+          failedAttempts: attemptOutcome.attempts,
+          remainingAttempts: attemptOutcome.remainingAttempts,
+          maxAttempts: STAFF_MAX_FAILED_ATTEMPTS
+        });
+      }
+    }
+
+    // 5. No matching account or wrong password
+    return res.status(401).json({ error: 'Invalid Email or Password.' });
   } catch (err) {
     console.error('Universal login error:', err);
     res.status(500).json({ error: 'Internal server error during login.' });
@@ -467,12 +629,49 @@ router.post('/admin/login', async (req, res) => {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
 
+    const adminLockKey = 'staff:admin_primary';
+    const activeAdminLock = getStaffLockStatus(adminLockKey);
+    if (activeAdminLock && activeAdminLock.locked) {
+      return res.status(429).json({
+        error: `Admin login is locked due to 5 wrong password attempts. Please wait ${formatLockDurationText(activeAdminLock.remainingSeconds)} before trying again.`,
+        lockedUntil: activeAdminLock.lockedUntil,
+        remainingSeconds: activeAdminLock.remainingSeconds,
+        lockType: 'staff',
+        accountType: 'admin',
+        identifier: cleanEmailInput,
+        failedAttempts: STAFF_MAX_FAILED_ATTEMPTS,
+        maxAttempts: STAFF_MAX_FAILED_ATTEMPTS
+      });
+    }
+
     const useDbDirectAdmin = Boolean(admin.email && String(admin.email).trim().toLowerCase() === cleanEmailInput && overrideEmail && cleanEmailInput !== overrideEmail);
     const effectiveHash = useDbDirectAdmin ? admin.password : (override?.passwordHash || admin.password);
     const isMatch = effectiveHash ? await bcrypt.compare(password, effectiveHash) : false;
     if (!isMatch) {
-      return res.status(401).json({ error: 'Invalid email or password' });
+      const attemptOutcome = recordStaffFailedAttempt(adminLockKey, 'Admin');
+      if (attemptOutcome && attemptOutcome.locked) {
+        return res.status(429).json({
+          error: attemptOutcome.message,
+          lockedUntil: attemptOutcome.lockedUntil,
+          remainingSeconds: attemptOutcome.remainingSeconds,
+          lockType: 'staff',
+          accountType: 'admin',
+          identifier: cleanEmailInput,
+          failedAttempts: attemptOutcome.attempts,
+          maxAttempts: STAFF_MAX_FAILED_ATTEMPTS
+        });
+      }
+      return res.status(401).json({
+        error: attemptOutcome ? attemptOutcome.message : 'Invalid email or password',
+        lockType: 'staff',
+        accountType: 'admin',
+        failedAttempts: attemptOutcome?.attempts,
+        remainingAttempts: attemptOutcome?.remainingAttempts,
+        maxAttempts: STAFF_MAX_FAILED_ATTEMPTS
+      });
     }
+
+    clearStaffFailedAttempts(adminLockKey);
 
     const adminEmail = (overrideEmail || admin.email || 'admin@ljcca.edu').toLowerCase();
     let fileSubjects = [];
@@ -687,10 +886,50 @@ router.post('/faculty/login', async (req, res) => {
       return res.status(401).json({ error: 'Invalid email address or password' });
     }
 
+    const override = await fetchAdminOverride();
+    const isPrimaryFac = isPrimaryAdminFacultyRow(faculty, override);
+    const facLockKey = isPrimaryFac ? 'staff:admin_primary' : `staff:faculty:${String(faculty.id)}`;
+    const facLabel = isPrimaryFac ? 'Admin' : 'Faculty';
+    const activeFacLock = getStaffLockStatus(facLockKey);
+    if (activeFacLock && activeFacLock.locked) {
+      return res.status(429).json({
+        error: `${facLabel} login is locked due to 5 wrong password attempts. Please wait ${formatLockDurationText(activeFacLock.remainingSeconds)} before trying again.`,
+        lockedUntil: activeFacLock.lockedUntil,
+        remainingSeconds: activeFacLock.remainingSeconds,
+        lockType: 'staff',
+        accountType: facLabel.toLowerCase(),
+        identifier: loginId.toLowerCase(),
+        failedAttempts: STAFF_MAX_FAILED_ATTEMPTS,
+        maxAttempts: STAFF_MAX_FAILED_ATTEMPTS
+      });
+    }
+
     const isMatch = bcrypt.compareSync(password, faculty.password);
     if (!isMatch) {
-      return res.status(401).json({ error: 'Invalid email address or password' });
+      const attemptOutcome = recordStaffFailedAttempt(facLockKey, facLabel);
+      if (attemptOutcome && attemptOutcome.locked) {
+        return res.status(429).json({
+          error: attemptOutcome.message,
+          lockedUntil: attemptOutcome.lockedUntil,
+          remainingSeconds: attemptOutcome.remainingSeconds,
+          lockType: 'staff',
+          accountType: facLabel.toLowerCase(),
+          identifier: loginId.toLowerCase(),
+          failedAttempts: attemptOutcome.attempts,
+          maxAttempts: STAFF_MAX_FAILED_ATTEMPTS
+        });
+      }
+      return res.status(401).json({
+        error: attemptOutcome ? attemptOutcome.message : 'Invalid email address or password',
+        lockType: 'staff',
+        accountType: facLabel.toLowerCase(),
+        failedAttempts: attemptOutcome?.attempts,
+        remainingAttempts: attemptOutcome?.remainingAttempts,
+        maxAttempts: STAFF_MAX_FAILED_ATTEMPTS
+      });
     }
+
+    clearStaffFailedAttempts(facLockKey);
 
     const token = jwt.sign(
       {

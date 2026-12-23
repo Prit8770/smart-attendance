@@ -15,7 +15,9 @@ import SearchableSemesterSelect from './SearchableSemesterSelect';
 import SearchableDepartmentSelect from './SearchableDepartmentSelect';
 import AdminModalCloseBtn from './AdminModalCloseBtn';
 import DeleteConfirmModal from './DeleteConfirmModal';
-import { buildApprovedLeaveLookup, hasApprovedLeaveOnDate, computeSessionsLeaveSummary, compareSubjectSemRows, mergeManualLogsIntoSessionMap, buildSubjectWiseReportRows } from '../utils/leaveReportHelper';
+import SidebarCollapseButton from './SidebarCollapseButton';
+import SidebarNavSearch from './SidebarNavSearch';
+import { buildApprovedLeaveLookup, hasApprovedLeaveOnDate, computeSessionsLeaveSummary, compareSubjectSemRows, mergeManualLogsIntoSessionMap, buildSubjectWiseReportRows, cleanSubjectTitle } from '../utils/leaveReportHelper';
 
 // Bulletproof Helper to get local date string YYYY-MM-DD
 const getLocalDateStr = (dInput) => {
@@ -366,11 +368,13 @@ export default function AdminDashboard({
   const departmentSelectOptions = useMemo(() => {
     return allDepartmentsList.map(d => {
       const sn = String(d.short_name || d.shortName || '').trim();
+      const display = sn || String(d.code || d.name || '').trim();
       return {
-        id: d.name,
+        id: display,
+        name: d.name,
         code: d.code,
         shortName: sn,
-        label: sn || String(d.name || '').trim()
+        label: display
       };
     });
   }, [allDepartmentsList]);
@@ -457,7 +461,7 @@ export default function AdminDashboard({
     semNumber: '',
     name: '',
     department: '',
-    program: "Bachelor's of Computer Applications",
+    program: '',
     term: 'Odd'
   });
   const [semesterSearchQuery, setSemesterSearchQuery] = useState('');
@@ -484,7 +488,10 @@ export default function AdminDashboard({
     setIsEditingSemester(false);
     setEditingSemId(null);
     const nextSemNum = String(allSemestersList.length + 1);
-    const firstDept = allDepartmentsList[0]?.name || "Bachelor of Computer Applications";
+    const firstDeptObj = allDepartmentsList[0];
+    const firstDept = firstDeptObj
+      ? String(firstDeptObj.short_name || firstDeptObj.shortName || firstDeptObj.code || firstDeptObj.name || '').trim()
+      : '';
     setSemesterFormData({
       semNumber: nextSemNum,
       name: `Semester ${nextSemNum}`,
@@ -498,12 +505,13 @@ export default function AdminDashboard({
   const handleOpenEditSemesterModal = (sem) => {
     setIsEditingSemester(true);
     setEditingSemId(sem.id);
-    const semDept = sem.department || sem.program || (allDepartmentsList[0]?.name || '');
+    const rawDept = sem.department || sem.program || '';
+    const semDept = getDepartmentShortName(rawDept) || rawDept;
     setSemesterFormData({
       semNumber: sem.semNumber || sem.id,
       name: sem.name || `Semester ${sem.id}`,
       department: semDept,
-      program: sem.program || sem.department || semDept || "Bachelor's of Computer Applications",
+      program: semDept,
       term: sem.term || 'Odd'
     });
     setShowAddSemesterModal(true);
@@ -909,7 +917,7 @@ export default function AdminDashboard({
   };
 
   const handleDownloadSemesterSampleTemplate = () => {
-    const headers = [['Semester Number', 'Semester Name', 'Term Type']];
+    const headers = [['Semester Number', 'Semester Name', 'Department', 'Term Type']];
     const worksheet = XLSX.utils.aoa_to_sheet(headers);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Semester Sample');
@@ -1023,6 +1031,7 @@ export default function AdminDashboard({
           }
           if (semNumber) {
             const cleanName = name || `Semester ${semNumber}`;
+            const normalizedDept = deptVal ? (getDepartmentShortName(deptVal) || deptVal) : '';
             const resolveBulkDeptKey = (val) => {
               const clean = String(val || '').trim().toLowerCase();
               if (!clean) return '';
@@ -1033,7 +1042,7 @@ export default function AdminDashboard({
               );
               return match ? String(match.code || match.name || clean).trim().toLowerCase() : clean;
             };
-            const cleanDeptKey = resolveBulkDeptKey(deptVal);
+            const cleanDeptKey = resolveBulkDeptKey(normalizedDept);
             const exists = allSemestersList.some(s =>
               resolveBulkDeptKey(s.department || s.program || '') === cleanDeptKey &&
               (String(s.semNumber || s.id || '').trim() === String(semNumber).trim() ||
@@ -1049,7 +1058,7 @@ export default function AdminDashboard({
               semester_number: parseInt(semNumber, 10) || 1,
               semester_display_name: cleanName,
               term_type: normalizedTerm,
-              ...(deptVal ? { department: deptVal } : {})
+              ...(normalizedDept ? { department: normalizedDept } : {})
             };
 
             if (exists || alreadyInBatch) {
@@ -1207,6 +1216,7 @@ export default function AdminDashboard({
         'S.No': idx + 1,
         'Semester Number': s.semNumber || s.id,
         'Semester Name': s.name || `Semester ${s.semNumber}`,
+        'Department': getDepartmentShortName(s.department || s.program || '') || s.department || '-',
         'Term Type': s.term || 'Odd',
         'Total Students': semStudentCount,
         'Total Subjects': semSubjectCount
@@ -1733,9 +1743,29 @@ export default function AdminDashboard({
     }
   };
 
-  const handleUpdateLeaveStatus = async (id, newStatus) => {
+  const [leaveStatusConfirm, setLeaveStatusConfirm] = useState({
+    isOpen: false,
+    leaveId: null,
+    newStatus: '',
+    studentName: ''
+  });
+
+  const handleUpdateLeaveStatus = (id, newStatus, studentName = 'this student') => {
+    setLeaveStatusConfirm({
+      isOpen: true,
+      leaveId: id,
+      newStatus,
+      studentName: studentName || 'this student'
+    });
+  };
+
+  const executeConfirmedLeaveStatus = async () => {
+    const { leaveId, newStatus } = leaveStatusConfirm;
+    setLeaveStatusConfirm({ isOpen: false, leaveId: null, newStatus: '', studentName: '' });
+    if (!leaveId || !newStatus) return;
+
     try {
-      const res = await fetch(`/api/leaves/${id}/status`, {
+      const res = await fetch(`/api/leaves/${leaveId}/status`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -1761,6 +1791,7 @@ export default function AdminDashboard({
   const [newSubName, setNewSubName] = useState('');
   const [newSubShort, setNewSubShort] = useState('');
   const [newSubCode, setNewSubCode] = useState('');
+  const [newSubDept, setNewSubDept] = useState('');
   const [newSubSem, setNewSubSem] = useState('');
   const [newSubType, setNewSubType] = useState('Theory');
   const [newSubFacultyId, setNewSubFacultyId] = useState('');
@@ -1845,6 +1876,7 @@ export default function AdminDashboard({
               shortName: dbSub.short_name || dbSub.shortName || '-',
               code: dbSub.subject_code || dbSub.code || '',
               subjectCode: dbSub.subject_code || dbSub.code || '',
+              department: dbSub.department ? (getDepartmentShortName(dbSub.department) || dbSub.department) : '',
               semester: String(dbSub.semester || '1'),
               type: dbSub.type || 'Theory',
               globalKey: `supabase_${dbSub.id || Date.now()}`,
@@ -2047,10 +2079,10 @@ export default function AdminDashboard({
   const [reportSubjectFilter, setReportSubjectFilter] = useState('ALL');
   const [reportSemFilter, setReportSemFilter] = useState('1');
   const [reportSubjectSemFilter, setReportSubjectSemFilter] = useState('ALL');
-  const [reportStartDate, setReportStartDate] = useState(new Date().toISOString().split('T')[0]);
-  const [reportEndDate, setReportEndDate] = useState(new Date().toISOString().split('T')[0]);
+  const [reportStartDate, setReportStartDate] = useState(() => getLocalDateStr(new Date()));
+  const [reportEndDate, setReportEndDate] = useState(() => getLocalDateStr(new Date()));
   const [reportDivFilter, setReportDivFilter] = useState('ALL');
-  const [reportDate, setReportDate] = useState(new Date().toISOString().split('T')[0]);
+  const [reportDate, setReportDate] = useState(() => getLocalDateStr(new Date()));
   const [reportMonth, setReportMonth] = useState(() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -2117,12 +2149,15 @@ export default function AdminDashboard({
       const subCodeVal = (s.code || s.subjectCode || s.subject_code || s.subCode || s.sub_code || '').toString().trim();
       const subType = (s.type || s.subjectType || 'Theory').toString().trim();
       const shortCode = (s.shortName || s.shortCode || '').toString().trim();
+      const rawSubDept = String(s.department || s.course || '').trim();
+      const subDeptShort = rawSubDept ? (getDepartmentShortName(rawSubDept) || rawSubDept) : '';
+      const deptKey = subDeptShort ? subDeptShort.toLowerCase() : '';
 
       const codeKey = subCodeVal ? subCodeVal.toLowerCase() : '';
       const typeKey = subType ? subType.toLowerCase() : 'theory';
       const groupKey = codeKey
         ? `code_${codeKey}_sem_${semNum}_type_${typeKey}`
-        : `name_${subName.toLowerCase()}_sem_${semNum}_type_${typeKey}`;
+        : `name_${subName.toLowerCase()}_sem_${semNum}_type_${typeKey}${deptKey ? `_dept_${deptKey}` : ''}`;
 
       const globalKey = s.globalKey || `global_${groupKey}_${idx}`;
 
@@ -2150,6 +2185,7 @@ export default function AdminDashboard({
         shortName: shortCode,
         code: subCodeVal,
         subjectCode: subCodeVal,
+        department: subDeptShort,
         semester: semNum,
         type: subType,
         subKey: globalKey,
@@ -2177,26 +2213,42 @@ export default function AdminDashboard({
           const semNum = String(s.semester || '1').replace(/\D/g, '') || '1';
           const subCodeVal = (s.code || s.subjectCode || s.subject_code || s.subCode || s.sub_code || '').toString().trim();
           const subType = (s.type || s.subjectType || 'Theory').toString().trim();
+          const rawSubDept = String(s.department || s.course || '').trim();
+          const subDeptShort = rawSubDept ? (getDepartmentShortName(rawSubDept) || rawSubDept) : '';
+          const deptKey = subDeptShort ? subDeptShort.toLowerCase() : '';
 
           const codeKey = subCodeVal ? subCodeVal.toLowerCase() : '';
           const typeKey = subType ? subType.toLowerCase() : 'theory';
           const groupKey = codeKey
             ? `code_${codeKey}_sem_${semNum}_type_${typeKey}`
-            : `name_${subName.toLowerCase()}_sem_${semNum}_type_${typeKey}`;
+            : `name_${subName.toLowerCase()}_sem_${semNum}_type_${typeKey}${deptKey ? `_dept_${deptKey}` : ''}`;
 
           const facIdStr = String(f.id);
           const facName = f.name || 'Faculty';
 
-          if (subjectMap.has(groupKey)) {
-            const existing = subjectMap.get(groupKey);
-            if (!existing.facultyIds.includes(facIdStr)) {
-              existing.facultyIds.push(facIdStr);
+          let targetEntry = subjectMap.get(groupKey);
+          if (!targetEntry && !codeKey) {
+            const basePrefix = `name_${subName.toLowerCase()}_sem_${semNum}_type_${typeKey}`;
+            for (const [k, v] of subjectMap.entries()) {
+              if (k === basePrefix || (!deptKey && k.startsWith(`${basePrefix}_dept_`))) {
+                targetEntry = v;
+                break;
+              }
             }
-            if (facName && !existing.facultyNamesList.includes(facName)) {
-              existing.facultyNamesList.push(facName);
+          }
+
+          if (targetEntry) {
+            if (!targetEntry.department && subDeptShort) {
+              targetEntry.department = subDeptShort;
             }
-            if (existing.facultyNamesList.length > 0) {
-              existing.facultyName = existing.facultyNamesList.join(', ');
+            if (!targetEntry.facultyIds.includes(facIdStr)) {
+              targetEntry.facultyIds.push(facIdStr);
+            }
+            if (facName && !targetEntry.facultyNamesList.includes(facName)) {
+              targetEntry.facultyNamesList.push(facName);
+            }
+            if (targetEntry.facultyNamesList.length > 0) {
+              targetEntry.facultyName = targetEntry.facultyNamesList.join(', ');
             }
           }
         });
@@ -2303,33 +2355,55 @@ export default function AdminDashboard({
       return item.id ? `id_${item.id}` : null;
     };
 
-    (qrSessionHistory || []).forEach(sess => {
+    const defSessionMap = new Map();
+
+    (qrSessionHistory || []).forEach((sess, idx) => {
       if (!sess) return;
-      const sem = sess.semester || '1';
-      const div = sess.division || 'ALL';
-      const sKey = getSessKey(sess);
-      registerSessionKey(sem, div, sKey, normDateStr(sess.date || sess.created_at));
-    });
-
-    allSystemLogs.forEach(log => {
-      if (!log) return;
-      let sem = log.semester || log.sem || (log.student && (log.student.semester || log.student.sem));
-      let div = log.division || log.div || (log.student && (log.student.division || log.student.div));
-
-      if (!sem || !div) {
-        const logKeys = getObjectKeys(log);
-        const match = studentKeysListMap.find(item => item.keys.some(k => logKeys.includes(k)));
-        if (match) {
-          if (!sem) sem = match.std.semester || match.std.sem;
-          if (!div) div = match.std.division || match.std.div;
-        }
+      const sem = getSemNum(sess.semester) || '1';
+      const div = getDivCode(sess.division || 'ALL');
+      const sKey = getSessKey(sess) || `hist_${idx}`;
+      const sDate = normDateStr(sess.date || sess.created_at);
+      registerSessionKey(sem, div, sKey, sDate);
+      if (!defSessionMap.has(sKey)) {
+        defSessionMap.set(sKey, {
+          id: sKey,
+          qr_session_id: sess.qr_session_id ? String(sess.qr_session_id) : (sess.id && !sess.otp_id ? String(sess.id) : null),
+          otp_id: sess.otp_id ? String(sess.otp_id) : null,
+          date: sDate,
+          created_at: sess.created_at || (sDate ? `${sDate}T${sess.time || '00:00:00'}` : null),
+          semester: sem,
+          division: div,
+          subject: sess.subject || sess.subject_name || '',
+          time: sess.time,
+          logIds: new Set()
+        });
       }
-
-      const sKey = getSessKey(log);
-      registerSessionKey(sem || '1', div || 'ALL', sKey, normDateStr(log.date || log.created_at));
     });
 
-    // 2. Build student attended sessions & per-date attended keys from real system logs
+    // Deduplicate allSystemLogs by ID before counting/grouping
+    const dedupSysLogs = [];
+    const seenSysLogIds = new Map();
+    allSystemLogs.forEach((rawLog, idx) => {
+      if (!rawLog) return;
+      const hasId = rawLog.id !== undefined && rawLog.id !== null && String(rawLog.id).trim() !== '';
+      if (hasId) {
+        const idKey = String(rawLog.id).trim();
+        const existing = seenSysLogIds.get(idKey);
+        if (existing) {
+          if (!existing.subject && rawLog.subject) existing.subject = rawLog.subject;
+          if (!existing.semester && rawLog.semester) existing.semester = rawLog.semester;
+          if (!existing.division && rawLog.division) existing.division = rawLog.division;
+          return;
+        }
+        const copy = { ...rawLog };
+        seenSysLogIds.set(idKey, copy);
+        dedupSysLogs.push(copy);
+      } else {
+        dedupSysLogs.push({ ...rawLog, _synthId: `_s_${idx}` });
+      }
+    });
+
+    // 2. Group unlinked manual logs properly & record student attended sessions
     const studentAttendedSessionsMap = {};
     const studentAttendedDateKeysMap = {};
 
@@ -2345,24 +2419,69 @@ export default function AdminDashboard({
       }
     };
 
-    allSystemLogs.forEach(log => {
-      if (!log) return;
+    const unlinkedManualForDef = [];
+    const manualLogById = new Map();
+
+    dedupSysLogs.forEach((log) => {
       const status = String(log.status || '').toLowerCase();
-      if (status === 'success' || status === 'present') {
-        const logKeys = getObjectKeys(log);
-        if (logKeys.length === 0) return;
+      if (status !== 'success' && status !== 'present' && status !== 'absent') return;
 
-        const logDate = normDateStr(log.date || log.created_at);
-        const sessKey = getSessKey(log) || `${logDate}_${log.time || log.id}`;
+      const logKeys = getObjectKeys(log);
+      const match = logKeys.length > 0 ? studentKeysListMap.find(item => item.keys.some(k => logKeys.includes(k))) : null;
+      let sem = log.semester || log.sem || (log.student && (log.student.semester || log.student.sem)) || match?.std?.semester || match?.std?.sem;
+      let div = log.division || log.div || (log.student && (log.student.division || log.student.div)) || match?.std?.division || match?.std?.div;
 
-        const match = studentKeysListMap.find(item => item.keys.some(k => logKeys.includes(k)));
-        if (match) {
-          const stdId = String(match.std.id || match.std.enrollment_no || match.keys[0]).toLowerCase();
-          recordStudentAttended(stdId, sessKey, logDate);
-        } else {
-          logKeys.forEach(k => recordStudentAttended(k, sessKey, logDate));
+      if (!sem && !match) return;
+      const cleanSem = getSemNum(sem || '1') || '1';
+      const cleanDiv = getDivCode(div || 'ALL');
+      const logDate = normDateStr(log.date || log.created_at);
+
+      if (log.qr_session_id || log.otp_id || log.session_id) {
+        const sKey = getSessKey(log);
+        registerSessionKey(cleanSem, cleanDiv, sKey, logDate);
+        if (status === 'success' || status === 'present') {
+          if (match) {
+            const stdId = String(match.std.id || match.std.enrollment_no || match.keys[0]).toLowerCase();
+            recordStudentAttended(stdId, sKey, logDate);
+          } else {
+            logKeys.forEach(k => recordStudentAttended(k, sKey, logDate));
+          }
         }
+      } else {
+        const effId = log.id !== undefined && log.id !== null && String(log.id).trim() !== '' ? String(log.id) : log._synthId;
+        const enriched = {
+          ...log,
+          id: effId,
+          date: logDate,
+          semester: cleanSem,
+          division: cleanDiv,
+          subject: log.subject || log.subject_name || 'Manual'
+        };
+        manualLogById.set(effId, { enriched, match, logKeys, status, logDate, cleanSem, cleanDiv });
+        unlinkedManualForDef.push(enriched);
       }
+    });
+
+    mergeManualLogsIntoSessionMap(defSessionMap, unlinkedManualForDef, cleanSubjectTitle, normDateStr);
+    defSessionMap.forEach((sess, sKey) => {
+      if (!sess.logIds || sess.logIds.size === 0) return;
+      let registered = false;
+      sess.logIds.forEach((lid) => {
+        const info = manualLogById.get(String(lid));
+        if (!info) return;
+        if (!registered) {
+          registerSessionKey(sess.semester || info.cleanSem, sess.division || info.cleanDiv, sKey, sess.date || info.logDate);
+          registered = true;
+        }
+        if (info.status === 'success' || info.status === 'present') {
+          if (info.match) {
+            const stdId = String(info.match.std.id || info.match.std.enrollment_no || info.match.keys[0]).toLowerCase();
+            recordStudentAttended(stdId, sKey, sess.date || info.logDate);
+          } else {
+            info.logKeys.forEach(k => recordStudentAttended(k, sKey, sess.date || info.logDate));
+          }
+        }
+      });
     });
 
     const activeRules = (blacklistRules || []).filter(r => !r.status || r.status === 'Active');
@@ -3264,6 +3383,7 @@ export default function AdminDashboard({
     setNewSubName('');
     setNewSubShort('');
     setNewSubCode('');
+    setNewSubDept('');
     setNewSubSem('');
     setNewSubType('Theory');
     setNewSubFacultyId('');
@@ -3292,12 +3412,24 @@ export default function AdminDashboard({
     }
 
     if (!sub) return;
+    const cleanSubSem = sub.semester ? String(sub.semester).replace(/\D/g, '') : '';
+    let resolvedSubDept = getDepartmentShortName(sub.department || sub.course || '') || '';
+    if (!resolvedSubDept && cleanSubSem) {
+      const matchingDepts = (allDepartmentsList || []).filter(d => {
+        const dShort = String(d.short_name || d.shortName || d.code || d.name || '').trim();
+        return getSemesterOptionsForDepartment(dShort).some(o => String(o.id) === cleanSubSem);
+      });
+      if (matchingDepts.length === 1) {
+        resolvedSubDept = String(matchingDepts[0].short_name || matchingDepts[0].shortName || matchingDepts[0].code || matchingDepts[0].name || '').trim();
+      }
+    }
     setEditingSubjectObj(sub);
     setEditingSubjectIdx(targetIdx >= 0 ? targetIdx : 0);
     setNewSubName(sub.subjectName || sub.name || '');
     setNewSubShort(sub.shortName || sub.shortCode || sub.short || '');
     setNewSubCode(sub.code || sub.subjectCode || sub.subject_code || sub.subCode || sub.sub_code || '');
-    setNewSubSem(sub.semester ? String(sub.semester).replace(/\D/g, '') : '');
+    setNewSubDept(resolvedSubDept);
+    setNewSubSem(cleanSubSem);
     setNewSubType(sub.type || sub.subjectType || 'Theory');
     setNewSubFacultyId(sub.facultyId || '');
     setSubjectModalMode('edit');
@@ -3358,17 +3490,23 @@ export default function AdminDashboard({
       showToast('Please enter subject name.', 'warning');
       return;
     }
+    if (!newSubDept || !String(newSubDept).trim()) {
+      showToast('Please select a department.', 'warning');
+      return;
+    }
     if (!newSubSem) {
       showToast('Please select a semester.', 'warning');
       return;
     }
 
     const subCodeVal = (newSubCode || '').trim();
+    const cleanSubDept = getDepartmentShortName(newSubDept) || String(newSubDept).trim();
     const newSubObj = {
       subjectName: newSubName.trim(),
       shortName: newSubShort.trim(),
       code: subCodeVal,
       subjectCode: subCodeVal,
+      department: cleanSubDept,
       semester: String(newSubSem),
       type: newSubType || 'Theory'
     };
@@ -3416,17 +3554,20 @@ export default function AdminDashboard({
       }
     }
 
-    // 2. Check duplicate Subject Name + Semester + Type + Code combination
+    // 2. Check duplicate Subject Name + Semester + Type + Department + Code combination
     const isExactDup = (allFacultySubjects || []).some((s, idx) => {
       if (isEditingThisSubject(s, idx)) return false;
       const sameName = (s.subjectName || s.name || '').toLowerCase().trim() === newSubObj.subjectName.toLowerCase().trim();
       const sameSem = String(s.semester || '1').replace(/\D/g, '') === newSemNum;
       const sameType = String(s.type || s.subjectType || 'Theory').toLowerCase().trim() === newTypeLower;
+      const existingDept = getDepartmentShortName(s.department || s.course || '').toLowerCase().trim();
+      const targetDept = cleanSubDept.toLowerCase().trim();
+      const sameDept = !existingDept || !targetDept || existingDept === targetDept;
       const existingCode = String(s.code || s.subjectCode || s.subject_code || s.subCode || s.sub_code || '').trim().toLowerCase();
       const sameCode = existingCode === subCodeVal.toLowerCase();
 
       if (!subCodeVal && !existingCode) {
-        return sameName && sameSem && sameType;
+        return sameName && sameSem && sameType && sameDept;
       }
       return sameName && sameSem && sameType && sameCode;
     });
@@ -3521,6 +3662,7 @@ export default function AdminDashboard({
               shortName: newSubObj.shortName,
               code: newSubObj.code,
               subjectCode: newSubObj.code,
+              department: newSubObj.department,
               semester: newSubObj.semester,
               type: newSubObj.type
             };
@@ -3541,6 +3683,7 @@ export default function AdminDashboard({
               shortName: newSubObj.shortName,
               code: newSubObj.code,
               subjectCode: newSubObj.code,
+              department: newSubObj.department,
               semester: newSubObj.semester,
               type: newSubObj.type,
               globalKey: s.globalKey || origGlobalKey || origSubKey
@@ -3581,6 +3724,7 @@ export default function AdminDashboard({
     setNewSubName('');
     setNewSubShort('');
     setNewSubCode('');
+    setNewSubDept('');
     setNewSubSem('');
     setNewSubType('Theory');
     setNewSubFacultyId('');
@@ -3836,9 +3980,18 @@ export default function AdminDashboard({
   const [qrDailyLimit, setQrDailyLimit] = useState(5);
   const [qrLimitInput, setQrLimitInput] = useState('5');
   const [qrLimitSaving, setQrLimitSaving] = useState(false);
+  const [sessionTimeLimit, setSessionTimeLimit] = useState(120); // stored in seconds
+  const [sessionMinInput, setSessionMinInput] = useState('2');
+  const [sessionSecInput, setSessionSecInput] = useState('0');
+  const [sessionTimeSaving, setSessionTimeSaving] = useState(false);
   const [qrCodeTime, setQrCodeTime] = useState(10);
-  const [qrTimeInput, setQrTimeInput] = useState('10');
+  const [qrMinInput, setQrMinInput] = useState('0');
+  const [qrSecInput, setQrSecInput] = useState('10');
   const [qrTimeSaving, setQrTimeSaving] = useState(false);
+  const [otpRegenTime, setOtpRegenTime] = useState(60); // stored in seconds
+  const [otpMinInput, setOtpMinInput] = useState('1');
+  const [otpSecInput, setOtpSecInput] = useState('0');
+  const [otpTimeSaving, setOtpTimeSaving] = useState(false);
   const qrCanvasRef = useRef(null);
 
   // College Location State with persistent cache hydration
@@ -4019,7 +4172,7 @@ export default function AdminDashboard({
   const [selectedFacultyFolder, setSelectedFacultyFolder] = useState(null);
   const [selectedSessionFolder, setSelectedSessionFolder] = useState(null);
   const [sessionFolderTab, setSessionFolderTab] = useState('present');
-  const [folderSearchDate, setFolderSearchDate] = useState(new Date().toISOString().split('T')[0]);
+  const [folderSearchDate, setFolderSearchDate] = useState(() => getLocalDateStr(new Date()));
   const [folderSearchName, setFolderSearchName] = useState('');
   const [folderDivFilter, setFolderDivFilter] = useState('ALL');
   const [folderDateLoading, setFolderDateLoading] = useState(false);
@@ -4272,7 +4425,7 @@ export default function AdminDashboard({
   // Fetch active QR session and Today's/Selected Date's Session History (both QR and OTP)
   const fetchQrData = async (targetDateOverride = null) => {
     try {
-      const dateToFetch = targetDateOverride || folderSearchDate || new Date().toISOString().split('T')[0];
+      const dateToFetch = targetDateOverride || folderSearchDate || getLocalDateStr(new Date());
 
       const [resActive, resTodayQr, resTodayOtp] = await Promise.all([
         fetch('/api/qr/active', { headers: { Authorization: `Bearer ${token}` } }),
@@ -4377,10 +4530,12 @@ export default function AdminDashboard({
 
   const fetchQrSettings = async () => {
     try {
-      const [resSettings, resLimit, resTime] = await Promise.all([
+      const [resSettings, resLimit, resTime, resSessTime, resOtpTime] = await Promise.all([
         fetch('/api/qr/settings', { headers: { Authorization: `Bearer ${token}` } }),
         fetch('/api/qr/limit', { headers: { Authorization: `Bearer ${token}` } }),
-        fetch('/api/qr/time', { headers: { Authorization: `Bearer ${token}` } })
+        fetch('/api/qr/time', { headers: { Authorization: `Bearer ${token}` } }),
+        fetch('/api/qr/session-time', { headers: { Authorization: `Bearer ${token}` } }),
+        fetch('/api/otp/time', { headers: { Authorization: `Bearer ${token}` } })
       ]);
       if (resSettings.ok) {
         const data = await resSettings.json();
@@ -4393,11 +4548,38 @@ export default function AdminDashboard({
       }
       if (resTime && resTime.ok) {
         const data = await resTime.json();
-        setQrCodeTime(data.time || 10);
-        setQrTimeInput(String(data.time || 10));
+        const qrSec = data.time || 10;
+        setQrCodeTime(qrSec);
+        setQrMinInput(String(Math.floor(qrSec / 60)));
+        setQrSecInput(String(qrSec % 60));
+      }
+      if (resSessTime && resSessTime.ok) {
+        const data = await resSessTime.json();
+        const sessSec = data.seconds || ((data.minutes || 2) * 60);
+        setSessionTimeLimit(sessSec);
+        setSessionMinInput(String(Math.floor(sessSec / 60)));
+        setSessionSecInput(String(sessSec % 60));
+      }
+      if (resOtpTime && resOtpTime.ok) {
+        const data = await resOtpTime.json();
+        const otpSec = data.seconds || ((data.minutes || 1) * 60);
+        setOtpRegenTime(otpSec);
+        setOtpMinInput(String(Math.floor(otpSec / 60)));
+        setOtpSecInput(String(otpSec % 60));
       }
     } catch (err) {
-      console.error('Error fetching QR settings:', err);
+      console.error('Error fetching QR/OTP settings:', err);
+    }
+  };
+
+  const broadcastSettingsSync = () => {
+    window.dispatchEvent(new CustomEvent('app_data_changed'));
+    if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+      try {
+        const bc = new BroadcastChannel('attendance_system_sync');
+        bc.postMessage({ type: 'DATA_CHANGED' });
+        bc.close();
+      } catch (e) { }
     }
   };
 
@@ -4414,17 +4596,11 @@ export default function AdminDashboard({
       });
       if (res.ok) {
         setQrGenerationEnabled(nextState);
-        window.dispatchEvent(new CustomEvent('app_data_changed'));
-        if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-          try {
-            const bc = new BroadcastChannel('attendance_system_sync');
-            bc.postMessage({ type: 'DATA_CHANGED' });
-            bc.close();
-          } catch (e) { }
-        }
+        showToast(`Faculty QR / OTP generation ${nextState ? 'enabled' : 'disabled'}!`, 'success', 2500);
+        broadcastSettingsSync();
       }
     } catch (err) {
-      console.error('Error toggling QR settings:', err);
+      console.error('Error toggling QR/OTP settings:', err);
     }
   };
 
@@ -4443,62 +4619,118 @@ export default function AdminDashboard({
       });
       if (res.ok) {
         setQrDailyLimit(val);
-        showToast(`QR session limit set to ${val} per day successfully!`, 'success', 3000);
-        window.dispatchEvent(new CustomEvent('app_data_changed'));
-        if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-          try {
-            const bc = new BroadcastChannel('attendance_system_sync');
-            bc.postMessage({ type: 'DATA_CHANGED' });
-            bc.close();
-          } catch (e) { }
-        }
+        showToast(`QR & OTP session limit set to ${val} per day successfully!`, 'success', 3000);
+        broadcastSettingsSync();
       } else {
         const data = await res.json();
         showToast(data.error || 'Failed to save limit.', 'error');
       }
     } catch (err) {
-      console.error('Error saving QR limit:', err);
+      console.error('Error saving QR/OTP limit:', err);
       showToast('Network error saving limit.', 'error');
     } finally {
       setQrLimitSaving(false);
     }
   };
 
-  const handleSaveQrTime = async () => {
-    const val = parseInt(qrTimeInput);
-    if (isNaN(val) || val < 3 || val > 120) {
-      showToast('Please enter a valid rotation time between 3 and 120 seconds.', 'warning');
+  const handleSaveSessionTime = () => saveMinSecInterval({
+    minStr: sessionMinInput,
+    secStr: sessionSecInput,
+    setMinStr: setSessionMinInput,
+    setSecStr: setSessionSecInput,
+    setSaving: setSessionTimeSaving,
+    endpoint: '/api/qr/session-time',
+    buildPayload: (totalSeconds) => ({ seconds: totalSeconds, unit: 'seconds' }),
+    onSaved: setSessionTimeLimit,
+    label: 'Session duration'
+  });
+
+  const formatIntervalDisplay = (totalSec) => {
+    const safeSec = Math.max(3, parseInt(totalSec, 10) || 10);
+    const mins = Math.floor(safeSec / 60);
+    const secs = safeSec % 60;
+    if (mins > 0 && secs > 0) {
+      return {
+        badgeText: `${mins}:${String(secs).padStart(2, '0')}`,
+        badgeUnit: 'min : sec',
+        sentenceLabel: `${mins} min ${secs} sec`
+      };
+    }
+    if (mins > 0) {
+      return {
+        badgeText: String(mins),
+        badgeUnit: mins === 1 ? 'minute' : 'minutes',
+        sentenceLabel: `${mins} minute${mins === 1 ? '' : 's'}`
+      };
+    }
+    return {
+      badgeText: String(secs),
+      badgeUnit: secs === 1 ? 'second' : 'seconds',
+      sentenceLabel: `${secs} second${secs === 1 ? '' : 's'}`
+    };
+  };
+
+  const saveMinSecInterval = async ({ minStr, secStr, setMinStr, setSecStr, setSaving, endpoint, buildPayload, onSaved, label }) => {
+    const mins = parseInt(String(minStr || '0').trim() || '0', 10);
+    const secs = parseInt(String(secStr || '0').trim() || '0', 10);
+    if (isNaN(mins) || isNaN(secs) || mins < 0 || secs < 0) {
+      showToast('Please enter valid non-negative numbers for minutes and seconds.', 'warning');
       return;
     }
-    setQrTimeSaving(true);
+    const totalSeconds = (mins * 60) + secs;
+    if (totalSeconds < 3 || totalSeconds > 3600) {
+      showToast(`Total ${label} must be between 3 seconds and 60 minutes.`, 'warning');
+      return;
+    }
+    setSaving(true);
     try {
-      const res = await fetch('/api/qr/time', {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ time: val })
+        body: JSON.stringify(buildPayload(totalSeconds))
       });
       if (res.ok) {
-        setQrCodeTime(val);
-        showToast(`QR rotation time set to ${val} seconds successfully!`, 'success', 3000);
-        window.dispatchEvent(new CustomEvent('app_data_changed'));
-        if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-          try {
-            const bc = new BroadcastChannel('attendance_system_sync');
-            bc.postMessage({ type: 'DATA_CHANGED' });
-            bc.close();
-          } catch (e) { }
-        }
+        onSaved(totalSeconds);
+        setMinStr(String(Math.floor(totalSeconds / 60)));
+        setSecStr(String(totalSeconds % 60));
+        const { sentenceLabel } = formatIntervalDisplay(totalSeconds);
+        showToast(`${label} set to ${sentenceLabel} successfully!`, 'success', 3000);
+        broadcastSettingsSync();
       } else {
         const data = await res.json();
-        showToast(data.error || 'Failed to save QR time.', 'error');
+        showToast(data.error || `Failed to save ${label.toLowerCase()}.`, 'error');
       }
     } catch (err) {
-      console.error('Error saving QR time:', err);
-      showToast('Network error saving QR time.', 'error');
+      console.error(`Error saving ${label}:`, err);
+      showToast(`Network error saving ${label.toLowerCase()}.`, 'error');
     } finally {
-      setQrTimeSaving(false);
+      setSaving(false);
     }
   };
+
+  const handleSaveQrTime = () => saveMinSecInterval({
+    minStr: qrMinInput,
+    secStr: qrSecInput,
+    setMinStr: setQrMinInput,
+    setSecStr: setQrSecInput,
+    setSaving: setQrTimeSaving,
+    endpoint: '/api/qr/time',
+    buildPayload: (totalSeconds) => ({ time: totalSeconds }),
+    onSaved: setQrCodeTime,
+    label: 'QR rotation time'
+  });
+
+  const handleSaveOtpTime = () => saveMinSecInterval({
+    minStr: otpMinInput,
+    secStr: otpSecInput,
+    setMinStr: setOtpMinInput,
+    setSecStr: setOtpSecInput,
+    setSaving: setOtpTimeSaving,
+    endpoint: '/api/otp/time',
+    buildPayload: (totalSeconds) => ({ seconds: totalSeconds, unit: 'seconds' }),
+    onSaved: setOtpRegenTime,
+    label: 'OTP regeneration time'
+  });
 
   // Helper to re-center map, marker, and radius circle seamlessly
   const syncMapLayer = (latVal, lonVal, radVal) => {
@@ -5391,6 +5623,30 @@ export default function AdminDashboard({
     return str.replace(/\D/g, '');
   };
 
+  // Helper to clean variable-length alphanumeric enrollment numbers without corrupting IDs like "24E101"
+  const cleanEnrollmentString = (val) => {
+    if (val === undefined || val === null) return '';
+    let str = String(val).trim();
+    if (!str) return '';
+
+    // Convert strict Excel numeric scientific notation (requires decimal point or explicit +/- exponent)
+    if (/^[-+]?\d+\.\d+[eE][+-]?\d+$|^[-+]?\d+[eE][+-]\d+$/.test(str)) {
+      try {
+        const num = Number(str);
+        if (!isNaN(num) && isFinite(num)) {
+          str = BigInt(Math.round(num)).toString();
+        }
+      } catch (_) { }
+    }
+
+    // Remove trailing .0 from purely numeric float cells in Excel
+    if (/^\d+\.0+$/.test(str)) {
+      str = str.replace(/\.0+$/, '');
+    }
+
+    return str.replace(/[^A-Za-z0-9]/g, '');
+  };
+
   // Helper to map header columns to student properties
   const parseHeaderToStudentField = (header, val, stuObj) => {
     if (val === undefined || val === null) return;
@@ -5435,9 +5691,9 @@ export default function AdminDashboard({
       cleanH === 'studentno' ||
       cleanH === 'stdno'
     ) {
-      const cleanDigits = cleanDigitString(strVal);
-      if (cleanDigits) {
-        stuObj.enrollment_no = cleanDigits;
+      const cleanEnroll = cleanEnrollmentString(strVal);
+      if (cleanEnroll) {
+        stuObj.enrollment_no = cleanEnroll;
       }
     }
     // 2. Roll No (Must not match enrollment)
@@ -5645,8 +5901,8 @@ export default function AdminDashboard({
           });
 
           if (stuObj.enrollment_no || stuObj.name) {
-            const cleanEnroll = cleanDigitString(stuObj.enrollment_no || '');
-            if (!cleanEnroll || !/^\d{10}$/.test(cleanEnroll)) {
+            const cleanEnroll = cleanEnrollmentString(stuObj.enrollment_no || '');
+            if (!cleanEnroll || !/^[A-Za-z0-9]+$/.test(cleanEnroll)) {
               invalidEnrollmentCount++;
               continue;
             }
@@ -5701,11 +5957,11 @@ export default function AdminDashboard({
         }
 
         if (invalidEnrollmentCount > 0) {
-          showToast(`Skipped ${invalidEnrollmentCount} student rows: Enrollment Number must be exactly 10 digits!`, 'warning');
+          showToast(`Skipped ${invalidEnrollmentCount} student rows: Enrollment Number must contain letters or digits only!`, 'warning');
         }
 
         if (studentsList.length === 0) {
-          showToast('Import Failed: Enrollment Number must be exactly 10 digits! No valid student rows found.', 'error');
+          showToast('Import Failed: Enrollment Number must contain letters or digits only! No valid student rows found.', 'error');
           return;
         }
 
@@ -5730,8 +5986,9 @@ export default function AdminDashboard({
 
     const isEdit = modalMode === 'edit';
     if (!isEdit) {
-      if (!studentForm.enrollment_no || !/^\d{10}$/.test(String(studentForm.enrollment_no || '').trim())) {
-        showToast('Please enter valid 10-digit Enrollment Number (Required)', 'warning');
+      const cleanEnrollInput = String(studentForm.enrollment_no || '').trim();
+      if (!cleanEnrollInput || !/^[A-Za-z0-9]+$/.test(cleanEnrollInput)) {
+        showToast('Please enter a valid Enrollment Number using letters and/or digits only (Required)', 'warning');
         return;
       }
     }
@@ -5834,6 +6091,9 @@ export default function AdminDashboard({
       }
     }
 
+    const normalizedCourse = getDepartmentShortName(studentForm.course) || String(studentForm.course).trim();
+    const studentPayload = { ...studentForm, course: normalizedCourse };
+
     const method = isEdit ? 'PUT' : 'POST';
     const endpoint = isEdit
       ? `/api/students/${studentForm.id}`
@@ -5846,7 +6106,7 @@ export default function AdminDashboard({
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`
         },
-        body: JSON.stringify(studentForm)
+        body: JSON.stringify(studentPayload)
       });
 
       const data = await res.json();
@@ -6536,7 +6796,7 @@ export default function AdminDashboard({
       division: student.division || '',
       name: student.name,
       email: student.email || '',
-      course: student.course,
+      course: getDepartmentShortName(student.course) || student.course || '',
       semester: student.semester,
       mobile: student.mobile,
       gender: normalizeStudentGender(student.gender || ''),
@@ -7530,7 +7790,7 @@ export default function AdminDashboard({
       'Full Name': s.name || '-',
       'Gender': s.gender || '-',
       'Date of Birth': s.dob || '-',
-      'Course': s.course || '-',
+      'Course': getDepartmentShortName(s.course) || s.course || '-',
       'Semester': s.semester ? `Sem ${s.semester}` : '-',
       'Division': s.division || '-',
       'Mobile No (Password)': s.mobile || '-',
@@ -7750,7 +8010,7 @@ export default function AdminDashboard({
 
   // Download Subject Excel Sample Template (Headers only)
   const handleDownloadSubjectSampleTemplate = () => {
-    const headers = [['Subject Name', 'Short Name', 'Subject Code', 'Semester', 'Type']];
+    const headers = [['Subject Name', 'Short Name', 'Subject Code', 'Department', 'Semester', 'Type']];
     const worksheet = XLSX.utils.aoa_to_sheet(headers);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Subject Sample');
@@ -7828,7 +8088,7 @@ export default function AdminDashboard({
           const values = rows[i];
           if (!values || values.length === 0) continue;
 
-          let subName = '', shortName = '', code = '', semester = '1', type = 'Theory', facEmail = '';
+          let subName = '', shortName = '', code = '', deptVal = '', semester = '1', type = 'Theory', facEmail = '';
 
           headers.forEach((h, idx) => {
             const val = values[idx] !== undefined && values[idx] !== null ? values[idx].toString().trim() : '';
@@ -7840,6 +8100,8 @@ export default function AdminDashboard({
               shortName = val;
             } else if (cleanH.includes('code')) {
               code = val;
+            } else if (cleanH.includes('department') || cleanH.includes('dept') || cleanH.includes('course')) {
+              deptVal = val;
             } else if (cleanH.includes('sem')) {
               semester = val.replace(/\D/g, '') || '1';
             } else if (cleanH.includes('type')) {
@@ -7853,6 +8115,7 @@ export default function AdminDashboard({
             const cleanSubName = subName.trim();
             const cleanSem = semester.replace(/\D/g, '') || '1';
             const cleanCode = code ? code.trim() : '';
+            const cleanDept = deptVal ? (getDepartmentShortName(deptVal) || deptVal) : '';
             const cleanType = type || 'Theory';
             const cleanShort = shortName || cleanSubName.substring(0, 4).toUpperCase();
 
@@ -7862,11 +8125,14 @@ export default function AdminDashboard({
               const exName = String(existing.subjectName || existing.name || '').trim().toLowerCase();
               const exSem = String(existing.semester || '1').replace(/\D/g, '');
               const exType = String(existing.type || 'Theory').trim().toLowerCase();
+              const exDept = getDepartmentShortName(existing.department || existing.course || '').toLowerCase().trim();
+              const targetDept = cleanDept.toLowerCase().trim();
+              const sameDept = !exDept || !targetDept || exDept === targetDept;
 
               if (cleanCode && exCode && cleanCode.toLowerCase() === exCode) {
                 return true;
               }
-              if (cleanSubName.toLowerCase() === exName && cleanSem === exSem && cleanType.toLowerCase() === exType) {
+              if (cleanSubName.toLowerCase() === exName && cleanSem === exSem && cleanType.toLowerCase() === exType && sameDept) {
                 return true;
               }
               return false;
@@ -7875,9 +8141,12 @@ export default function AdminDashboard({
               const apName = String(alreadySyncing.subjectName || '').trim().toLowerCase();
               const apSem = String(alreadySyncing.semester || '1');
               const apType = String(alreadySyncing.type || 'Theory').trim().toLowerCase();
+              const apDept = getDepartmentShortName(alreadySyncing.department || '').toLowerCase().trim();
+              const targetDept = cleanDept.toLowerCase().trim();
+              const sameDept = !apDept || !targetDept || apDept === targetDept;
 
               if (cleanCode && apCode && cleanCode.toLowerCase() === apCode) return true;
-              return cleanSubName.toLowerCase() === apName && cleanSem === apSem && cleanType.toLowerCase() === apType;
+              return cleanSubName.toLowerCase() === apName && cleanSem === apSem && cleanType.toLowerCase() === apType && sameDept;
             });
 
             const newSubObj = {
@@ -7885,6 +8154,7 @@ export default function AdminDashboard({
               shortName: cleanShort,
               code: cleanCode || `SUB${Math.floor(1000 + Math.random() * 9000)}`,
               subjectCode: cleanCode || `SUB${Math.floor(1000 + Math.random() * 9000)}`,
+              ...(cleanDept ? { department: cleanDept } : {}),
               semester: cleanSem,
               type: cleanType,
               globalKey: `global_${Date.now()}_${i}_${Math.random().toString(36).substr(2, 4)}`
@@ -8053,6 +8323,7 @@ export default function AdminDashboard({
         'Subject Name': sub.subjectName || sub.name || '-',
         'Short Name': sub.shortName || sub.shortCode || '-',
         'Subject Code': sub.code || sub.subjectCode || '-',
+        'Department': getDepartmentShortName(sub.department || '') || '-',
         'Semester': sub.semester ? `Semester ${sub.semester}` : '-',
         'Faculty Name': sub.facultyName || '-',
         'Type': sub.type || sub.subjectType || 'Theory'
@@ -8648,6 +8919,7 @@ export default function AdminDashboard({
 
       <div className="admin-layout">
         <aside className={`admin-sidebar ${mobileSidebarOpen ? 'open' : ''}`}>
+          <SidebarCollapseButton />
           <div className="admin-sidebar-brand">
             <div className="admin-logo-box">
               <GraduationCap size={24} color="#0f172a" strokeWidth={2.5} />
@@ -8659,6 +8931,7 @@ export default function AdminDashboard({
           </div>
 
           <nav className="admin-sidebar-nav">
+            <SidebarNavSearch placeholder="Search..." />
             <button
               className={`admin-nav-item ${activeTab === 'dashboard' ? 'active' : ''}`}
               onClick={() => { setActiveTab('dashboard'); setMobileSidebarOpen(false); }}
@@ -8754,7 +9027,7 @@ export default function AdminDashboard({
               onClick={() => { setActiveTab('otp'); setMobileSidebarOpen(false); }}
             >
               <QrCode size={19} />
-              <span>QR Attendance</span>
+              <span>QR/OTP Attendance</span>
             </button>
 
             <button
@@ -8779,6 +9052,7 @@ export default function AdminDashboard({
             {canSwitchRole && roleMenuOpen && (
               <div
                 ref={roleMenuRef}
+                className="admin-role-menu-popup"
                 style={{
                   position: 'absolute',
                   bottom: 'calc(100% + 8px)',
@@ -8896,7 +9170,7 @@ export default function AdminDashboard({
                         justifyContent: 'center',
                         marginLeft: '6px',
                         color: '#ffffff',
-                        transform: roleMenuOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                        transform: roleMenuOpen ? 'rotate(90deg)' : 'rotate(-90deg)',
                         transition: 'transform 0.2s ease',
                         flexShrink: 0
                       }}
@@ -8946,7 +9220,7 @@ export default function AdminDashboard({
                             activeTab === 'attendance_logs' ? 'Attendance Logs' :
                               activeTab === 'subjects' ? 'Subject' :
                                 activeTab === 'semesters' ? 'Semester' :
-                                  activeTab === 'otp' ? 'QR Attendance' :
+                                  activeTab === 'otp' ? 'QR/OTP Attendance' :
                                     activeTab === 'location' ? 'College Location' :
                                       activeTab === 'leaves' ? 'Leave Request' :
                                         activeTab === 'defaulters' ? 'Defaulters' :
@@ -9483,7 +9757,7 @@ export default function AdminDashboard({
                                         <td>{s.enrollment_no}</td>
                                         <td style={{ color: 'var(--text-secondary)', fontSize: '0.86rem' }}>{s.email || '—'}</td>
                                         <td style={{ fontWeight: '600' }}>{s.name}</td>
-                                        <td>{s.course}</td>
+                                        <td>{getDepartmentShortName(s.course) || s.course}</td>
                                         {hasDivisions && (
                                           <td>
                                             {s.division ? (
@@ -10392,7 +10666,7 @@ export default function AdminDashboard({
                                       {s.name}
                                     </div>
                                     <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                                      {s.roll_no ? `Roll: ${s.roll_no} • ` : ''}{s.course || 'BCA'} Sem {s.semester}{s.division ? ` (Div ${s.division})` : ''}
+                                      {s.roll_no ? `Roll: ${s.roll_no} • ` : ''}{getDepartmentShortName(s.course) || s.course || 'BCA'} Sem {s.semester}{s.division ? ` (Div ${s.division})` : ''}
                                     </div>
                                   </div>
 
@@ -10464,7 +10738,7 @@ export default function AdminDashboard({
                                     <tr key={s.id}>
                                       <td>{s.enrollment_no}</td>
                                       <td>{s.name}</td>
-                                      <td>{s.course}</td>
+                                      <td>{getDepartmentShortName(s.course) || s.course}</td>
                                       <td>Sem {s.semester}</td>
                                       <td>{s.mobile}</td>
                                     </tr>
@@ -10645,8 +10919,9 @@ export default function AdminDashboard({
                           const subName = String(sub.subjectName || sub.name || '').toLowerCase();
                           const shortCode = String(sub.shortName || sub.shortCode || sub.short || '').toLowerCase();
                           const subCode = String(sub.code || sub.subjectCode || '').toLowerCase();
+                          const subDept = String(getDepartmentShortName(sub.department || '') || sub.department || '').toLowerCase();
                           const facultyName = String(sub.facultyName || '').toLowerCase();
-                          return subName.includes(q) || shortCode.includes(q) || subCode.includes(q) || facultyName.includes(q);
+                          return subName.includes(q) || shortCode.includes(q) || subCode.includes(q) || subDept.includes(q) || facultyName.includes(q);
                         })
                         .sort((a, b) => {
                           const semA = parseInt(String(a.semester || '0').replace(/\D/g, ''), 10) || 0;
@@ -10675,7 +10950,7 @@ export default function AdminDashboard({
                                 <th style={{ whiteSpace: 'nowrap' }}>Subject Name</th>
                                 <th style={{ whiteSpace: 'nowrap' }}>Short Name</th>
                                 <th style={{ whiteSpace: 'nowrap' }}>Subject Code</th>
-                                <th style={{ whiteSpace: 'nowrap' }}>Semester</th>
+                                <th style={{ whiteSpace: 'nowrap' }}>Dept / Semester</th>
                                 <th style={{ whiteSpace: 'nowrap' }}>Faculty</th>
                                 <th style={{ whiteSpace: 'nowrap' }}>Type</th>
                                 <th style={{ textAlign: 'center', width: '135px', whiteSpace: 'nowrap' }}>Action</th>
@@ -10718,7 +10993,10 @@ export default function AdminDashboard({
                                       {subCode && subCode !== '-' ? subCode : '-'}
                                     </td>
                                     <td style={{ whiteSpace: 'nowrap', fontWeight: '600' }}>
-                                      Semester {semNum}
+                                      {(() => {
+                                        const deptShort = getDepartmentShortName(sub.department || '');
+                                        return deptShort ? `${deptShort} • Sem ${semNum}` : `Semester ${semNum}`;
+                                      })()}
                                     </td>
                                     <td style={{ whiteSpace: 'nowrap' }}>
                                       {Array.isArray(sub.facultyNamesList) && sub.facultyNamesList.length > 0 ? (
@@ -10941,7 +11219,27 @@ export default function AdminDashboard({
                         />
                       </div>
 
-                      {/* Semester Select (Searchable 1-8 Semesters) */}
+                      {/* Department Select (Above Semester) */}
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '700', color: '#1e293b', marginBottom: '6px' }}>
+                          Department *
+                        </label>
+                        <SearchableDepartmentSelect
+                          value={newSubDept}
+                          onChange={(val) => {
+                            const nextOpts = getSemesterOptionsForDepartment(val);
+                            const keepSem = nextOpts.some(o => String(o.id) === String(newSubSem));
+                            setNewSubDept(val);
+                            if (!keepSem) setNewSubSem('');
+                          }}
+                          placeholder="Select Department"
+                          options={departmentSelectOptions}
+                          isDark={false}
+                          tabIndex={4}
+                        />
+                      </div>
+
+                      {/* Semester Select (Filtered by Selected Department) */}
                       <div>
                         <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '700', color: '#1e293b', marginBottom: '6px' }}>
                           Semester *
@@ -10950,9 +11248,10 @@ export default function AdminDashboard({
                           value={newSubSem}
                           onChange={(val) => setNewSubSem(val)}
                           placeholder="Select Semester"
-                          options={allSemestersList.map(s => ({ id: String(s.semNumber || s.id), label: s.name || `Semester ${s.semNumber || s.id}` }))}
+                          options={getSemesterOptionsForDepartment(newSubDept)}
+                          emptyMessage={newSubDept ? 'No semesters configured for this department.' : 'Please select Department first.'}
                           isDark={false}
-                          tabIndex={4}
+                          tabIndex={5}
                         />
                       </div>
 
@@ -10964,7 +11263,7 @@ export default function AdminDashboard({
                         <select
                           value={newSubType}
                           onChange={e => setNewSubType(e.target.value)}
-                          tabIndex={5}
+                          tabIndex={6}
                           style={{
                             width: '100%',
                             padding: '10px 14px',
@@ -11385,16 +11684,25 @@ export default function AdminDashboard({
                       >
                         <option value="">-- Select Department --</option>
                         {allDepartmentsList.map((d) => {
-                          const displayShort = String(d.short_name || d.shortName || d.name || '').trim();
+                          const displayShort = String(d.short_name || d.shortName || d.code || d.name || '').trim();
                           return (
-                            <option key={d.id} value={d.name}>
+                            <option key={d.id} value={displayShort}>
                               {displayShort}
                             </option>
                           );
                         })}
-                        {semesterFormData.department && !allDepartmentsList.some(d => d.name === semesterFormData.department || d.code === semesterFormData.department) && (
-                          <option value={semesterFormData.department}>{semesterFormData.department}</option>
-                        )}
+                        {semesterFormData.department && !allDepartmentsList.some(d => {
+                          const currentClean = String(semesterFormData.department || '').trim().toLowerCase();
+                          return (
+                            String(d.short_name || d.shortName || '').trim().toLowerCase() === currentClean ||
+                            String(d.code || '').trim().toLowerCase() === currentClean ||
+                            String(d.name || '').trim().toLowerCase() === currentClean
+                          );
+                        }) && (
+                            <option value={semesterFormData.department}>
+                              {getDepartmentShortName(semesterFormData.department) || semesterFormData.department}
+                            </option>
+                          )}
                       </select>
                     </div>
 
@@ -13921,45 +14229,45 @@ export default function AdminDashboard({
               </div>
             )}
 
-            {/* PANEL 3: QR ATTENDANCE */}
+            {/* PANEL 3: QR/OTP ATTENDANCE */}
             {activeTab === 'otp' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', width: '100%' }}>
-                {/* Top Row: Faculty QR Settings + Set Session Limit + Set QR Time side by side */}
+                {/* Top Row: Faculty QR / OTP Settings + Set Session Limit */}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '24px', width: '100%' }}>
-                  {/* Card 1: Faculty QR Permission Controls */}
+                  {/* Card 1: Faculty QR / OTP Permission Controls */}
                   <div className="glass-panel" style={{ ...styles.dashboardPanelCard, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'space-between', padding: '28px 30px' }}>
-                    <h3 style={{ ...styles.cardTitle, width: '100%', textAlign: 'center', marginBottom: '16px' }}>Faculty QR Settings</h3>
+                    <h3 style={{ ...styles.cardTitle, width: '100%', textAlign: 'center', marginBottom: '16px' }}>Faculty QR / OTP Settings</h3>
 
                     <div style={{ textAlign: 'center', width: '100%', flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
                       <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: qrGenerationEnabled ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px' }}>
                         <QrCode size={40} color={qrGenerationEnabled ? '#10b981' : '#ef4444'} />
                       </div>
-                      <h4 style={{ color: 'var(--text-primary)', marginBottom: '10px', fontWeight: 600 }}>Faculty QR Permission</h4>
-                      <div style={{ display: 'inline-block', padding: '6px 14px', borderRadius: '20px', fontSize: '0.85rem', fontWeight: 'bold', background: qrGenerationEnabled ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)', color: qrGenerationEnabled ? '#10b981' : '#ef4444', border: qrGenerationEnabled ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid rgba(239, 68, 68, 0.3)', marginBottom: '16px' }}>
-                        {qrGenerationEnabled ? 'QR GENERATION ENABLED' : 'QR GENERATION DISABLED'}
+                      <h4 style={{ color: 'var(--text-primary)', marginBottom: '10px', fontWeight: 600 }}>Faculty QR / OTP Permission</h4>
+                      <div style={{ display: 'inline-block', padding: '6px 14px', borderRadius: '20px', fontSize: '0.82rem', fontWeight: 'bold', background: qrGenerationEnabled ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)', color: qrGenerationEnabled ? '#10b981' : '#ef4444', border: qrGenerationEnabled ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid rgba(239, 68, 68, 0.3)', marginBottom: '16px' }}>
+                        {qrGenerationEnabled ? 'QR / OTP GENERATION ENABLED' : 'QR / OTP GENERATION DISABLED'}
                       </div>
                       <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '20px', lineHeight: 1.5 }}>
                         {qrGenerationEnabled
-                          ? 'Faculty members can start QR attendance sessions from their dashboard. Disable this to block all QR session creation.'
-                          : 'All Faculty QR session generation is blocked. Enable this to allow faculty to start QR attendance.'}
+                          ? 'Faculty members can start QR & OTP attendance sessions from their dashboard. Disable this to block all QR and OTP session creation.'
+                          : 'All Faculty QR & OTP session generation is blocked. Enable this to allow faculty to start QR and OTP attendance.'}
                       </p>
                     </div>
 
                     <button
                       className={`btn ${qrGenerationEnabled ? 'btn-danger' : 'btn-primary'}`}
                       onClick={handleToggleQrSettings}
-                      style={{ padding: '12px 28px', fontSize: '1rem', width: '100%', borderRadius: '10px' }}
+                      style={{ padding: '12px 24px', fontSize: '0.96rem', width: '100%', borderRadius: '10px' }}
                     >
-                      {qrGenerationEnabled ? 'Block QR Generation' : 'Allow QR Generation'}
+                      {qrGenerationEnabled ? 'Block QR / OTP Generation' : 'Allow QR / OTP Generation'}
                     </button>
                   </div>
 
-                  {/* Card 2: Set Session Limit */}
+                  {/* Card 2: Set Session Limit (QR & OTP Daily Limit) */}
                   <div className="glass-panel" style={{ ...styles.dashboardPanelCard, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '28px 30px' }}>
                     <div>
                       <h3 style={{ ...styles.cardTitle, marginBottom: '6px' }}>Set Session Limit</h3>
                       <p style={{ color: 'var(--text-secondary)', fontSize: '0.83rem', marginBottom: '20px', lineHeight: 1.5 }}>
-                        Set how many QR sessions each faculty member can generate per day. Currently set to
+                        Set how many QR &amp; OTP sessions each faculty member can generate per day. Currently set to
                         <strong style={{ color: '#f59e0b', marginLeft: '4px' }}>{qrDailyLimit} session{qrDailyLimit === 1 ? '' : 's'}/day</strong>.
                       </p>
 
@@ -14039,100 +14347,207 @@ export default function AdminDashboard({
                       </div>
 
                       <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center', margin: 0 }}>
-                        Range: 1 – 100 sessions per day
+                        Range: 1 – 100 QR &amp; OTP sessions/day
                       </p>
                     </div>
                   </div>
+                </div>
 
-                  {/* Card 3: Set QR Time */}
-                  <div className="glass-panel" style={{ ...styles.dashboardPanelCard, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '28px 30px' }}>
-                    <div>
-                      <h3 style={{ ...styles.cardTitle, marginBottom: '6px' }}>Set QR Time</h3>
-                      <p style={{ color: 'var(--text-secondary)', fontSize: '0.83rem', marginBottom: '20px', lineHeight: 1.5 }}>
-                        Set how many seconds each QR code will stay active before rotating. Currently set to
-                        <strong style={{ color: '#06b6d4', marginLeft: '4px' }}>{qrCodeTime} second{qrCodeTime === 1 ? '' : 's'}</strong>.
-                      </p>
+                {/* Second Row: Session Time Limit + Set QR Time + Set OTP Time */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '24px', width: '100%' }}>
 
-                      {/* Current time display badge */}
-                      <div style={{
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        marginBottom: '20px'
-                      }}>
-                        <div style={{
-                          width: '90px', height: '90px', borderRadius: '50%',
-                          background: 'linear-gradient(135deg, rgba(6,182,212,0.15), rgba(2,132,199,0.25))',
-                          border: '2px solid rgba(6,182,212,0.4)',
-                          display: 'flex', flexDirection: 'column',
-                          alignItems: 'center', justifyContent: 'center',
-                          boxShadow: '0 0 20px rgba(6,182,212,0.15)'
-                        }}>
-                          <span style={{ fontSize: '2rem', fontWeight: '800', color: '#06b6d4', lineHeight: 1 }}>{qrCodeTime}</span>
-                          <span style={{ fontSize: '0.65rem', fontWeight: '600', color: '#0ea5e9', textTransform: 'uppercase', letterSpacing: '0.5px' }}>seconds</span>
+                  {/* Card 3, Card 4 & Card 5: Session Time Limit, Set QR Time & Set OTP Time (Minutes + Seconds) */}
+                  {[
+                    {
+                      key: 'session',
+                      title: 'Session Time Limit',
+                      desc: 'Set how many minutes and seconds each QR or OTP session stays active once started. Currently set to',
+                      totalSec: sessionTimeLimit,
+                      minVal: sessionMinInput,
+                      secVal: sessionSecInput,
+                      setMin: setSessionMinInput,
+                      setSec: setSessionSecInput,
+                      saving: sessionTimeSaving,
+                      onSave: handleSaveSessionTime,
+                      btnLabel: '✓ Save Duration',
+                      rangeLabel: 'Range: 0m 3s – 60m 0s per QR / OTP session',
+                      accent: '#8b5cf6',
+                      accentDark: '#7c3aed',
+                      badgeBg: 'linear-gradient(135deg, rgba(139,92,246,0.15), rgba(109,40,217,0.25))',
+                      badgeBorder: '2px solid rgba(139,92,246,0.4)',
+                      badgeShadow: '0 0 20px rgba(139,92,246,0.15)',
+                      inputBorder: '1.5px solid rgba(139,92,246,0.35)',
+                      inputBg: 'rgba(139,92,246,0.06)',
+                      btnBg: 'linear-gradient(135deg, #8b5cf6, #7c3aed)',
+                      btnDisabledBg: 'rgba(139,92,246,0.3)',
+                      btnShadow: '0 4px 12px rgba(139,92,246,0.25)'
+                    },
+                    {
+                      key: 'qr',
+                      title: 'Set QR Time',
+                      desc: 'Set how many minutes and seconds each QR code stays active before rotating. Currently set to',
+                      totalSec: qrCodeTime,
+                      minVal: qrMinInput,
+                      secVal: qrSecInput,
+                      setMin: setQrMinInput,
+                      setSec: setQrSecInput,
+                      saving: qrTimeSaving,
+                      onSave: handleSaveQrTime,
+                      btnLabel: '✓ Save Time',
+                      rangeLabel: 'Range: 0m 3s – 60m 0s per QR (e.g. 1 min 30 sec)',
+                      accent: '#06b6d4',
+                      accentDark: '#0ea5e9',
+                      badgeBg: 'linear-gradient(135deg, rgba(6,182,212,0.15), rgba(2,132,199,0.25))',
+                      badgeBorder: '2px solid rgba(6,182,212,0.4)',
+                      badgeShadow: '0 0 20px rgba(6,182,212,0.15)',
+                      inputBorder: '1.5px solid rgba(6,182,212,0.35)',
+                      inputBg: 'rgba(6,182,212,0.06)',
+                      btnBg: 'linear-gradient(135deg, #06b6d4, #0284c7)',
+                      btnDisabledBg: 'rgba(6,182,212,0.3)',
+                      btnShadow: '0 4px 12px rgba(6,182,212,0.25)'
+                    },
+                    {
+                      key: 'otp',
+                      title: 'Set OTP Time',
+                      desc: 'Set how many minutes and seconds each OTP stays active before regenerating. Currently set to',
+                      totalSec: otpRegenTime,
+                      minVal: otpMinInput,
+                      secVal: otpSecInput,
+                      setMin: setOtpMinInput,
+                      setSec: setOtpSecInput,
+                      saving: otpTimeSaving,
+                      onSave: handleSaveOtpTime,
+                      btnLabel: '✓ Save Time',
+                      rangeLabel: 'Range: 0m 3s – 60m 0s per OTP (e.g. 1 min 30 sec)',
+                      accent: '#2563eb',
+                      accentDark: '#1d4ed8',
+                      badgeBg: 'linear-gradient(135deg, rgba(37,99,235,0.15), rgba(29,78,216,0.25))',
+                      badgeBorder: '2px solid rgba(37,99,235,0.4)',
+                      badgeShadow: '0 0 20px rgba(37,99,235,0.15)',
+                      inputBorder: '1.5px solid rgba(37,99,235,0.35)',
+                      inputBg: 'rgba(37,99,235,0.06)',
+                      btnBg: 'linear-gradient(135deg, #3b82f6, #1d4ed8)',
+                      btnDisabledBg: 'rgba(37,99,235,0.3)',
+                      btnShadow: '0 4px 12px rgba(37,99,235,0.25)'
+                    }
+                  ].map((cfg) => {
+                    const disp = formatIntervalDisplay(cfg.totalSec);
+                    return (
+                      <div key={cfg.key} className="glass-panel" style={{ ...styles.dashboardPanelCard, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '28px 30px' }}>
+                        <div>
+                          <h3 style={{ ...styles.cardTitle, marginBottom: '6px' }}>{cfg.title}</h3>
+                          <p style={{ color: 'var(--text-secondary)', fontSize: '0.83rem', marginBottom: '20px', lineHeight: 1.5 }}>
+                            {cfg.desc}
+                            <strong style={{ color: cfg.accent, marginLeft: '4px' }}>{disp.sentenceLabel}</strong>.
+                          </p>
+
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '20px' }}>
+                            <div style={{
+                              width: '90px', height: '90px', borderRadius: '50%',
+                              background: cfg.badgeBg,
+                              border: cfg.badgeBorder,
+                              display: 'flex', flexDirection: 'column',
+                              alignItems: 'center', justifyContent: 'center',
+                              boxShadow: cfg.badgeShadow
+                            }}>
+                              <span style={{ fontSize: disp.badgeText.includes(':') ? '1.55rem' : '2rem', fontWeight: '800', color: cfg.accent, lineHeight: 1 }}>
+                                {disp.badgeText}
+                              </span>
+                              <span style={{ fontSize: '0.62rem', fontWeight: '700', color: cfg.accentDark, textTransform: 'uppercase', letterSpacing: '0.5px', marginTop: '2px' }}>
+                                {disp.badgeUnit}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div>
+                          {/* Minutes + Seconds Inputs + Save Button on Single Bottom Row */}
+                          <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-end', marginBottom: '16px', width: '100%' }}>
+                            <div style={{ flex: 0.72, minWidth: 0 }}>
+                              <label style={{ display: 'block', fontSize: '0.65rem', fontWeight: '700', color: 'var(--text-secondary)', marginBottom: '4px', textAlign: 'center', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                                Min
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                max="60"
+                                value={cfg.minVal}
+                                onChange={e => cfg.setMin(e.target.value)}
+                                onKeyDown={e => e.key === 'Enter' && cfg.onSave()}
+                                style={{
+                                  width: '100%',
+                                  height: '46px',
+                                  padding: '0 6px',
+                                  borderRadius: '12px',
+                                  border: cfg.inputBorder,
+                                  background: cfg.inputBg,
+                                  color: 'var(--text-primary)', fontSize: '1rem', fontWeight: '700',
+                                  outline: 'none', boxSizing: 'border-box', textAlign: 'center'
+                                }}
+                                placeholder="0"
+                              />
+                            </div>
+                            <div style={{ flex: 0.72, minWidth: 0 }}>
+                              <label style={{ display: 'block', fontSize: '0.65rem', fontWeight: '700', color: 'var(--text-secondary)', marginBottom: '4px', textAlign: 'center', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                                Sec
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                max="59"
+                                value={cfg.secVal}
+                                onChange={e => cfg.setSec(e.target.value)}
+                                onKeyDown={e => e.key === 'Enter' && cfg.onSave()}
+                                style={{
+                                  width: '100%',
+                                  height: '46px',
+                                  padding: '0 6px',
+                                  borderRadius: '12px',
+                                  border: cfg.inputBorder,
+                                  background: cfg.inputBg,
+                                  color: 'var(--text-primary)', fontSize: '1rem', fontWeight: '700',
+                                  outline: 'none', boxSizing: 'border-box', textAlign: 'center'
+                                }}
+                                placeholder="0"
+                              />
+                            </div>
+                            <button
+                              onClick={cfg.onSave}
+                              disabled={cfg.saving}
+                              style={{
+                                flex: 1.4,
+                                height: '46px',
+                                padding: '0 12px',
+                                borderRadius: '12px',
+                                fontWeight: '700',
+                                fontSize: '0.92rem',
+                                border: 'none',
+                                cursor: cfg.saving ? 'not-allowed' : 'pointer',
+                                background: cfg.saving ? cfg.btnDisabledBg : cfg.btnBg,
+                                color: '#ffffff', transition: 'all 0.2s',
+                                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
+                                whiteSpace: 'nowrap',
+                                boxShadow: cfg.btnShadow
+                              }}
+                            >
+                              {cfg.saving ? (
+                                <>
+                                  <span style={{ width: '14px', height: '14px', border: '2px solid #ffffff', borderTopColor: 'transparent', borderRadius: '50%', display: 'inline-block', animation: 'spin 0.8s linear infinite' }} />
+                                  Saving...
+                                </>
+                              ) : (
+                                <>{cfg.btnLabel}</>
+                              )}
+                            </button>
+                          </div>
+
+                          <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center', margin: 0 }}>
+                            {cfg.rangeLabel}
+                          </p>
                         </div>
                       </div>
-                    </div>
-
-                    <div>
-                      {/* Custom number input & Save Time button */}
-                      <div style={{ display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '16px', width: '100%' }}>
-                        <div style={{ flex: 1, position: 'relative' }}>
-                          <input
-                            type="number"
-                            min="3"
-                            max="120"
-                            value={qrTimeInput}
-                            onChange={e => setQrTimeInput(e.target.value)}
-                            onKeyDown={e => e.key === 'Enter' && handleSaveQrTime()}
-                            style={{
-                              width: '100%',
-                              height: '46px',
-                              padding: '0 16px',
-                              borderRadius: '12px',
-                              border: '1.5px solid rgba(6,182,212,0.35)',
-                              background: 'rgba(6,182,212,0.06)',
-                              color: 'var(--text-primary)', fontSize: '1rem', fontWeight: '700',
-                              outline: 'none', boxSizing: 'border-box', textAlign: 'center'
-                            }}
-                            placeholder="e.g. 10"
-                          />
-                        </div>
-                        <button
-                          onClick={handleSaveQrTime}
-                          disabled={qrTimeSaving}
-                          style={{
-                            flex: 1,
-                            height: '46px',
-                            padding: '0 16px',
-                            borderRadius: '12px',
-                            fontWeight: '700',
-                            fontSize: '0.95rem',
-                            border: 'none',
-                            cursor: qrTimeSaving ? 'not-allowed' : 'pointer',
-                            background: qrTimeSaving
-                              ? 'rgba(6,182,212,0.3)'
-                              : 'linear-gradient(135deg, #06b6d4, #0284c7)',
-                            color: '#ffffff', transition: 'all 0.2s',
-                            display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
-                            whiteSpace: 'nowrap',
-                            boxShadow: '0 4px 12px rgba(6,182,212,0.25)'
-                          }}
-                        >
-                          {qrTimeSaving ? (
-                            <>
-                              <span style={{ width: '14px', height: '14px', border: '2px solid #ffffff', borderTopColor: 'transparent', borderRadius: '50%', display: 'inline-block', animation: 'spin 0.8s linear infinite' }} />
-                              Saving...
-                            </>
-                          ) : (
-                            <>✓ Save Time</>
-                          )}
-                        </button>
-                      </div>
-
-                      <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center', margin: 0 }}>
-                        Range: 3 – 120 seconds per QR
-                      </p>
-                    </div>
-                  </div>
+                    );
+                  })}
                 </div>
 
                 {/* Bottom Row: Today's Session History Table */}
@@ -14950,43 +15365,32 @@ export default function AdminDashboard({
                                     </span>
                                   </td>
                                   <td style={{ textAlign: 'center' }}>
-                                    <div style={{ ...styles.actionButtonContainer, justifyContent: 'center' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
                                       <button
-                                        className="btn btn-success"
+                                        type="button"
+                                        className="admin-action-btn approve"
                                         disabled={l.status === 'Approved'}
-                                        onClick={() => handleUpdateLeaveStatus(l.id, 'Approved')}
-                                        style={{
-                                          ...styles.actionBtn,
-                                          opacity: l.status === 'Approved' ? 0.4 : 1,
-                                          cursor: l.status === 'Approved' ? 'not-allowed' : 'pointer'
-                                        }}
+                                        onClick={() => handleUpdateLeaveStatus(l.id, 'Approved', l.student_name)}
                                         title="Approve Leave Application"
                                       >
-                                        <Check size={16} />
+                                        <Check size={15} />
                                       </button>
                                       <button
-                                        className="btn btn-secondary"
+                                        type="button"
+                                        className="admin-action-btn reject"
                                         disabled={l.status === 'Rejected'}
-                                        onClick={() => handleUpdateLeaveStatus(l.id, 'Rejected')}
-                                        style={{
-                                          ...styles.actionBtn,
-                                          background: l.status === 'Rejected' ? 'rgba(239, 68, 68, 0.2)' : 'rgba(239, 68, 68, 0.15)',
-                                          color: '#ef4444',
-                                          border: '1px solid rgba(239, 68, 68, 0.3)',
-                                          opacity: l.status === 'Rejected' ? 0.4 : 1,
-                                          cursor: l.status === 'Rejected' ? 'not-allowed' : 'pointer'
-                                        }}
+                                        onClick={() => handleUpdateLeaveStatus(l.id, 'Rejected', l.student_name)}
                                         title="Reject Leave Application"
                                       >
-                                        <X size={16} />
+                                        <X size={15} />
                                       </button>
                                       <button
-                                        className="btn btn-danger"
+                                        type="button"
+                                        className="admin-action-btn delete"
                                         onClick={() => handleDeleteLeave(l.id, l.student_name || 'this leave application')}
-                                        style={styles.actionBtn}
                                         title="Delete Leave Application Record"
                                       >
-                                        <Trash2 size={16} />
+                                        <Trash2 size={15} />
                                       </button>
                                     </div>
                                   </td>
@@ -15233,7 +15637,22 @@ export default function AdminDashboard({
 
                 {/* Summary Cards Grid at Bottom (2-by-2 per row on mobile) */}
                 <div className="admin-reports-stat-grid">
-                  {/* 1. Total Student */}
+                  {/* 1. Total Department */}
+                  <div className="glass-panel stat-card-v2" style={{ border: '1px solid var(--panel-border)', justifyContent: 'center' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                      <div className="stat-card-badge" style={{ background: 'linear-gradient(135deg, #e69500, #f59e0b)', color: '#ffffff', width: '48px', height: '48px', borderRadius: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 14px rgba(230, 149, 0, 0.25)', flexShrink: 0 }}>
+                        <Building2 size={24} color="#ffffff" />
+                      </div>
+                      <div>
+                        <span className="stat-card-title" style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', fontWeight: '600', display: 'block', marginBottom: '2px', lineHeight: 1.2 }}>Total<br />Department</span>
+                        <div className="stat-card-value" style={{ fontSize: '1.8rem', fontWeight: '800', color: '#d97706', margin: 0, lineHeight: 1, letterSpacing: '-0.02em', fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}>
+                          {allDepartmentsList.length || 0}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 2. Total Student */}
                   <div className="glass-panel stat-card-v2" style={{ border: '1px solid var(--panel-border)', justifyContent: 'center' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
                       <div className="stat-card-badge" style={{ background: 'linear-gradient(135deg, #09355c, #0f4c81)', color: '#ffffff', width: '48px', height: '48px', borderRadius: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 14px rgba(9, 53, 92, 0.25)', flexShrink: 0 }}>
@@ -15248,7 +15667,7 @@ export default function AdminDashboard({
                     </div>
                   </div>
 
-                  {/* 2. Total Faculty */}
+                  {/* 3. Total Faculty */}
                   <div className="glass-panel stat-card-v2" style={{ border: '1px solid var(--panel-border)', justifyContent: 'center' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
                       <div className="stat-card-badge" style={{ background: 'linear-gradient(135deg, #00a86b, #059669)', color: '#ffffff', width: '48px', height: '48px', borderRadius: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 14px rgba(0, 168, 107, 0.25)', flexShrink: 0 }}>
@@ -15263,7 +15682,7 @@ export default function AdminDashboard({
                     </div>
                   </div>
 
-                  {/* 3. Total Subject */}
+                  {/* 4. Total Subject */}
                   <div className="glass-panel stat-card-v2" style={{ border: '1px solid var(--panel-border)', justifyContent: 'center' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
                       <div className="stat-card-badge" style={{ background: 'linear-gradient(135deg, #a855f7, #ec4899)', color: '#ffffff', width: '48px', height: '48px', borderRadius: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 14px rgba(168, 85, 247, 0.25)', flexShrink: 0 }}>
@@ -15284,7 +15703,7 @@ export default function AdminDashboard({
                     </div>
                   </div>
 
-                  {/* 4. Semester */}
+                  {/* 5. Semester */}
                   <div className="glass-panel stat-card-v2" style={{ border: '1px solid var(--panel-border)', justifyContent: 'center' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
                       <div className="stat-card-badge" style={{ background: 'linear-gradient(135deg, #2563eb, #3b82f6)', color: '#ffffff', width: '48px', height: '48px', borderRadius: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 14px rgba(37, 99, 235, 0.25)', flexShrink: 0 }}>
@@ -15294,21 +15713,6 @@ export default function AdminDashboard({
                         <span className="stat-card-title" style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', fontWeight: '600', display: 'block', marginBottom: '2px', lineHeight: 1.2 }}>Semester</span>
                         <div className="stat-card-value" style={{ fontSize: '1.8rem', fontWeight: '800', color: '#2563eb', margin: 0, lineHeight: 1, letterSpacing: '-0.02em', fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}>
                           {allSemestersList.length || 0}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 5. Lecture */}
-                  <div className="glass-panel stat-card-v2" style={{ border: '1px solid var(--panel-border)', justifyContent: 'center' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                      <div className="stat-card-badge" style={{ background: 'linear-gradient(135deg, #e69500, #f59e0b)', color: '#ffffff', width: '48px', height: '48px', borderRadius: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 14px rgba(230, 149, 0, 0.25)', flexShrink: 0 }}>
-                        <Clock size={24} color="#ffffff" />
-                      </div>
-                      <div>
-                        <span className="stat-card-title" style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', fontWeight: '600', display: 'block', marginBottom: '2px', lineHeight: 1.2 }}>Lecture</span>
-                        <div className="stat-card-value" style={{ fontSize: '1.8rem', fontWeight: '800', color: '#d97706', margin: 0, lineHeight: 1, letterSpacing: '-0.02em', fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}>
-                          {stats.qrSessionsGenerated || qrSessionHistory.length || 0}
                         </div>
                       </div>
                     </div>
@@ -15329,6 +15733,783 @@ export default function AdminDashboard({
                     </div>
                   </div>
                 </div>
+
+                {/* Attendance Brackets & Attendance Overview Donut Charts */}
+                {(() => {
+                  const activeSemFilter = reportType === 'semester_date_wise'
+                    ? reportSemFilter
+                    : (reportType === 'subject_date_wise' ? reportSubjectSemFilter : 'ALL');
+                  const activeDivFilter = (reportType === 'day_wise' || reportType === 'subject_date_wise' || reportType === 'semester_date_wise')
+                    ? reportDivFilter
+                    : 'ALL';
+                  const activeSubjFilter = (reportType === 'subject_wise' || reportType === 'subject_date_wise' || reportType === 'day_wise')
+                    ? reportSubjectFilter
+                    : 'ALL';
+
+                  const matchesActiveSemDiv = (semRaw, divRaw) => {
+                    if (activeSemFilter && activeSemFilter !== 'ALL') {
+                      const stdSem = String(semRaw || '1').replace(/\D/g, '').trim();
+                      if (stdSem !== String(activeSemFilter).replace(/\D/g, '').trim()) return false;
+                    }
+                    if (activeDivFilter && activeDivFilter !== 'ALL') {
+                      const stdDiv = String(divRaw || 'A').replace(/Div(?:ision)?\s*/i, '').trim().toUpperCase();
+                      if (stdDiv !== String(activeDivFilter).trim().toUpperCase()) return false;
+                    }
+                    return true;
+                  };
+
+                  let b90to100 = 0;
+                  let b70to90 = 0;
+                  let b50to70 = 0;
+                  let bBelow50 = 0;
+
+                  if (activeSubjFilter && activeSubjFilter !== 'ALL') {
+                    const subjFiltered = (subjectReportData || []).filter(st =>
+                      matchesActiveSemDiv(st.semester || st.raw_semester, st.division || st.raw_division)
+                    );
+                    subjFiltered.forEach(st => {
+                      const totalAtt = parseInt(st.total_attendance || st.total_sessions || st.total_lectures || 0, 10);
+                      const pct = parseFloat(st.raw_percentage !== undefined ? st.raw_percentage : (st.attendance_percentage || 0));
+                      if (st.hasSession || totalAtt > 0 || (st.present !== undefined && parseInt(st.present, 10) > 0)) {
+                        if (pct >= 90) b90to100++;
+                        else if (pct >= 70) b70to90++;
+                        else if (pct >= 50) b50to70++;
+                        else bBelow50++;
+                      }
+                    });
+                  } else {
+                    const defSource = (typeof defaulterStudentList !== 'undefined' && Array.isArray(defaulterStudentList))
+                      ? defaulterStudentList.filter(st => matchesActiveSemDiv(st.semester || st.sem, st.division || st.div))
+                      : [];
+
+                    defSource.forEach(st => {
+                      if (st.hasSession) {
+                        const pct = parseFloat(st.percentage !== undefined ? st.percentage : 0);
+                        if (pct >= 90) b90to100++;
+                        else if (pct >= 70) b70to90++;
+                        else if (pct >= 50) b50to70++;
+                        else bBelow50++;
+                      }
+                    });
+                  }
+
+                  const bracketTotal = b90to100 + b70to90 + b50to70 + bBelow50;
+
+                  // Unified Deduplicated & Grouped Sessions Engine for Charts & Summaries
+                  const normSubjTarget = (activeSubjFilter && activeSubjFilter !== 'ALL')
+                    ? cleanSubjectTitle(activeSubjFilter).trim().toLowerCase()
+                    : '';
+
+                  const studentKeyToObj = new Map();
+                  const studentKeyToCanonical = new Map();
+                  (students || []).forEach((std) => {
+                    const canon = String(std.id || std.enrollment_no || std.roll_no || '').trim().toLowerCase();
+                    [std.id, std.student_id, std.enrollment_no, std.roll_no, std.roll, std.email].forEach((idVal) => {
+                      if (idVal !== undefined && idVal !== null && String(idVal).trim() !== '') {
+                        const k = String(idVal).trim().toLowerCase();
+                        studentKeyToCanonical.set(k, canon);
+                        if (!studentKeyToObj.has(k)) studentKeyToObj.set(k, std);
+                      }
+                    });
+                  });
+
+                  const dedupLogs = [];
+                  const seenLogMap = new Map();
+                  [...(liveLogs || []), ...(dateLogs || []), ...(reportData || [])].forEach((rawLog, idx) => {
+                    if (!rawLog) return;
+                    const hasId = rawLog.id !== undefined && rawLog.id !== null && String(rawLog.id).trim() !== '';
+                    if (hasId) {
+                      const idKey = String(rawLog.id).trim();
+                      const existing = seenLogMap.get(idKey);
+                      if (existing) {
+                        if (!existing.subject && rawLog.subject) existing.subject = rawLog.subject;
+                        if (!existing.semester && rawLog.semester) existing.semester = rawLog.semester;
+                        if (!existing.division && rawLog.division) existing.division = rawLog.division;
+                        return;
+                      }
+                      const copy = { ...rawLog, _effId: idKey };
+                      seenLogMap.set(idKey, copy);
+                      dedupLogs.push(copy);
+                    } else {
+                      dedupLogs.push({ ...rawLog, _effId: `_synth_${idx}` });
+                    }
+                  });
+
+                  const unifiedSessionMap = new Map();
+                  const presentSessKeys = new Set();
+                  const presentLogIds = new Set();
+
+                  (qrSessionHistory || []).forEach((sess, idx) => {
+                    if (!sess) return;
+                    const ymd = getLocalDateStr(sess.date || sess.created_at);
+                    if (!ymd) return;
+                    const qId = sess.qr_session_id ? String(sess.qr_session_id) : (sess.id && !sess.otp_id ? String(sess.id) : null);
+                    const oId = sess.otp_id ? String(sess.otp_id) : null;
+                    const sKey = qId ? `qr_${qId}` : (oId ? `otp_${oId}` : `hist_${idx}`);
+                    if (!unifiedSessionMap.has(sKey)) {
+                      unifiedSessionMap.set(sKey, {
+                        id: sKey,
+                        qr_session_id: qId,
+                        otp_id: oId,
+                        date: ymd,
+                        created_at: sess.created_at || `${ymd}T${sess.time || '00:00:00'}`,
+                        semester: String(sess.semester || '1').replace(/\D/g, '') || '1',
+                        division: String(sess.division || 'ALL').replace(/Div(?:ision)?\s*/i, '').trim().toUpperCase() || 'ALL',
+                        subject: sess.subject || sess.subject_name || '',
+                        time: sess.time,
+                        logIds: new Set()
+                      });
+                    }
+                  });
+
+                  const manualLogsToMerge = [];
+                  dedupLogs.forEach((l) => {
+                    const st = String(l.status || '').toLowerCase();
+                    if (st !== 'success' && st !== 'present' && st !== 'absent') return;
+                    const ymd = getLocalDateStr(l.date || l.created_at);
+                    if (!ymd) return;
+
+                    const rawKeys = [l.student_id, l.enrollment_no, l.roll_no, l.email]
+                      .filter(k => k !== undefined && k !== null && String(k).trim() !== '')
+                      .map(k => String(k).trim().toLowerCase());
+                    const matchedStd = rawKeys.map(k => studentKeyToObj.get(k)).find(Boolean) || null;
+                    const canon = rawKeys.map(k => studentKeyToCanonical.get(k)).find(Boolean) || rawKeys[0];
+
+                    const rawSem = l.session_semester || l.semester || l.sem || matchedStd?.semester || matchedStd?.sem;
+                    const rawDiv = l.session_division || l.division || l.div || matchedStd?.division || matchedStd?.div;
+                    if (!rawSem && !matchedStd) return;
+                    const cleanSem = String(rawSem || '1').replace(/\D/g, '') || '1';
+                    const cleanDiv = String(rawDiv || 'ALL').replace(/Div(?:ision)?\s*/i, '').trim().toUpperCase() || 'ALL';
+
+                    if (st === 'success' || st === 'present') {
+                      presentLogIds.add(l._effId);
+                    }
+
+                    if (l.qr_session_id || l.otp_id) {
+                      const sKey = l.qr_session_id ? `qr_${l.qr_session_id}` : `otp_${l.otp_id}`;
+                      if (!unifiedSessionMap.has(sKey)) {
+                        unifiedSessionMap.set(sKey, {
+                          id: sKey,
+                          qr_session_id: l.qr_session_id ? String(l.qr_session_id) : null,
+                          otp_id: l.otp_id ? String(l.otp_id) : null,
+                          date: ymd,
+                          created_at: l.created_at || `${ymd}T${l.time || '00:00:00'}`,
+                          semester: cleanSem,
+                          division: cleanDiv,
+                          subject: l.subject || l.subject_name || '',
+                          time: l.time,
+                          logIds: new Set()
+                        });
+                      }
+                      const sObj = unifiedSessionMap.get(sKey);
+                      sObj.logIds.add(l._effId);
+                      if ((st === 'success' || st === 'present') && canon) {
+                        presentSessKeys.add(`${canon}_${sKey}`);
+                      }
+                    } else {
+                      manualLogsToMerge.push({
+                        ...l,
+                        id: l._effId,
+                        date: ymd,
+                        semester: cleanSem,
+                        division: cleanDiv,
+                        subject: l.subject || l.subject_name || 'Manual'
+                      });
+                    }
+                  });
+
+                  mergeManualLogsIntoSessionMap(unifiedSessionMap, manualLogsToMerge, cleanSubjectTitle, getLocalDateStr);
+
+                  const logIdToCanon = new Map();
+                  dedupLogs.forEach((l) => {
+                    const rawKeys = [l.student_id, l.enrollment_no, l.roll_no, l.email]
+                      .filter(k => k !== undefined && k !== null && String(k).trim() !== '')
+                      .map(k => String(k).trim().toLowerCase());
+                    const canon = rawKeys.map(k => studentKeyToCanonical.get(k)).find(Boolean) || rawKeys[0];
+                    if (canon) logIdToCanon.set(l._effId, canon);
+                  });
+
+                  unifiedSessionMap.forEach((sess, sKey) => {
+                    if (!sess.logIds) return;
+                    sess.logIds.forEach((lid) => {
+                      if (presentLogIds.has(String(lid))) {
+                        const canon = logIdToCanon.get(String(lid));
+                        if (canon) presentSessKeys.add(`${canon}_${sKey}`);
+                      }
+                    });
+                  });
+
+                  const allUnifiedSessions = Array.from(unifiedSessionMap.values());
+
+                  const computeSessionsAttendance = (dateMatchFn, overrideDivFilter = null, overrideSubjNorm = null) => {
+                    const effSubj = overrideSubjNorm !== null ? overrideSubjNorm : normSubjTarget;
+                    const effDiv = overrideDivFilter !== null ? overrideDivFilter : activeDivFilter;
+                    const matchedSessions = allUnifiedSessions.filter((sess) => {
+                      if (!sess.date || !dateMatchFn(sess.date)) return false;
+                      const sessSubj = cleanSubjectTitle(sess.subject || '').trim().toLowerCase();
+                      if (effSubj && sessSubj !== effSubj) return false;
+                      const sSem = String(sess.semester || '1').replace(/\D/g, '') || '1';
+                      const sDiv = String(sess.division || 'ALL').replace(/Div(?:ision)?\s*/i, '').trim().toUpperCase() || 'ALL';
+                      if (activeSemFilter && activeSemFilter !== 'ALL' && sSem !== String(activeSemFilter).replace(/\D/g, '').trim()) return false;
+                      if (effDiv && effDiv !== 'ALL' && sDiv !== 'ALL' && sDiv !== String(effDiv).trim().toUpperCase()) return false;
+                      return true;
+                    });
+
+                    let presentCount = 0;
+                    let absentCount = 0;
+                    matchedSessions.forEach((sess) => {
+                      const sSem = String(sess.semester || '1').replace(/\D/g, '') || '1';
+                      const sDiv = String(sess.division || 'ALL').replace(/Div(?:ision)?\s*/i, '').trim().toUpperCase() || 'ALL';
+                      const matchingStudents = (students || []).filter((std) => {
+                        if (effDiv && effDiv !== 'ALL') {
+                          const stdDivCheck = String(std.division || std.div || 'A').replace(/Div(?:ision)?\s*/i, '').trim().toUpperCase();
+                          if (stdDivCheck !== String(effDiv).trim().toUpperCase()) return false;
+                        } else if (!matchesActiveSemDiv(std.semester || std.sem, std.division || std.div)) {
+                          return false;
+                        }
+                        const stdSem = String(std.semester || std.sem || '1').replace(/\D/g, '') || '1';
+                        const stdDiv = String(std.division || std.div || 'A').replace(/Div(?:ision)?\s*/i, '').trim().toUpperCase();
+                        if (sSem && stdSem !== sSem) return false;
+                        if (sDiv !== 'ALL' && stdDiv !== sDiv) return false;
+                        return true;
+                      });
+                      matchingStudents.forEach((std) => {
+                        const canon = String(std.id || std.enrollment_no || std.roll_no || '').trim().toLowerCase();
+                        if (canon && presentSessKeys.has(`${canon}_${sess.id}`)) {
+                          presentCount++;
+                        } else if (!hasApprovedLeaveOnDate(approvedLeaveLookup, std, sess.date)) {
+                          absentCount++;
+                        }
+                      });
+                    });
+
+                    const applicable = presentCount + absentCount;
+                    const rate = applicable > 0 ? ((presentCount / applicable) * 100).toFixed(2) : '0.00';
+                    return { present: presentCount, absent: absentCount, rate, sessionCount: matchedSessions.length };
+                  };
+
+                  // Attendance Overview (Accurate Present vs Absent from active report data)
+                  let presentLogs = 0;
+                  let absentLogs = 0;
+                  if (reportType === 'day_wise') {
+                    const targetDate = getLocalDateStr(reportDate) || getLocalDateStr(new Date());
+                    const targetSubjNorm = (reportSubjectFilter && reportSubjectFilter !== 'ALL')
+                      ? cleanSubjectTitle(reportSubjectFilter).trim().toLowerCase()
+                      : '';
+                    const dayRes = computeSessionsAttendance(
+                      (ymd) => ymd === targetDate,
+                      reportDivFilter || 'ALL',
+                      targetSubjNorm
+                    );
+                    presentLogs = dayRes.present;
+                    absentLogs = dayRes.absent;
+                  } else if (reportType === 'subject_date_wise') {
+                    (subjectDateWiseMatrixData.rows || []).forEach(r => {
+                      presentLogs += (parseInt(r['Present'] ?? r.present, 10) || 0);
+                      absentLogs += (parseInt(r['Absent'] ?? r.absent, 10) || 0);
+                    });
+                  } else if (reportType === 'semester_date_wise') {
+                    (semesterDateWiseMatrixData.rows || []).forEach(r => {
+                      presentLogs += (parseInt(r.totalPresent ?? r.present, 10) || 0);
+                      absentLogs += (parseInt(r.totalAbsent ?? r.absent, 10) || 0);
+                    });
+                  } else if (reportType === 'subject_wise') {
+                    (subjectReportData || []).forEach(r => {
+                      presentLogs += (parseInt(r.present, 10) || 0);
+                      absentLogs += (parseInt(r.absent, 10) || 0);
+                    });
+                  } else {
+                    (summaryReportData || []).forEach(r => {
+                      if (r.total_attendance !== '-' && parseInt(r.total_attendance, 10) > 0) {
+                        presentLogs += (parseInt(r.present, 10) || 0);
+                        absentLogs += (parseInt(r.absent, 10) || 0);
+                      }
+                    });
+                  }
+
+                  const totalOverviewLogs = presentLogs + absentLogs;
+                  const presentPct = totalOverviewLogs > 0 ? ((presentLogs / totalOverviewLogs) * 100).toFixed(2) : '0.00';
+                  const absentPct = totalOverviewLogs > 0 ? ((absentLogs / totalOverviewLogs) * 100).toFixed(2) : '0.00';
+
+                  const radius = 52;
+                  const circumference = 2 * Math.PI * radius;
+                  const buildDonutSegments = (items, total) => {
+                    let dashOffsetAcc = 0;
+                    return items.map(item => {
+                      const frac = total > 0 ? (item.value / total) : 0;
+                      const segLen = frac * circumference;
+                      const seg = {
+                        ...item,
+                        strokeDasharray: `${segLen} ${circumference}`,
+                        strokeDashoffset: -dashOffsetAcc
+                      };
+                      dashOffsetAcc += segLen;
+                      return seg;
+                    });
+                  };
+
+                  const bracketItems = [
+                    { label: '90% - 100% Attendance', value: b90to100, color: '#2563eb', text: `${b90to100} ${b90to100 === 1 ? 'Student' : 'Students'}` },
+                    { label: '70% - 90% Attendance', value: b70to90, color: '#22c55e', text: `${b70to90} ${b70to90 === 1 ? 'Student' : 'Students'}` },
+                    { label: '50% - 70% Attendance', value: b50to70, color: '#f59e0b', text: `${b50to70} ${b50to70 === 1 ? 'Student' : 'Students'}` },
+                    { label: 'Below 50% Attendance', value: bBelow50, color: '#ef4444', text: `${bBelow50} ${bBelow50 === 1 ? 'Student' : 'Students'}` }
+                  ];
+
+                  const overviewItems = [
+                    { label: 'Present', value: presentLogs, color: '#2563eb', text: `${presentLogs.toLocaleString()} (${presentPct}%)` },
+                    { label: 'Absent', value: absentLogs, color: '#ef4444', text: `${absentLogs.toLocaleString()} (${absentPct}%)` }
+                  ];
+
+                  const donutCards = [
+                    {
+                      key: 'brackets',
+                      title: 'Percentage Attendance',
+                      totalLabel: bracketTotal.toLocaleString(),
+                      subLabel: 'Total students',
+                      dotRadius: '3px',
+                      items: bracketItems,
+                      segments: buildDonutSegments(bracketItems, bracketTotal)
+                    },
+                    {
+                      key: 'overview',
+                      title: 'Attendance Overview',
+                      totalLabel: totalOverviewLogs.toLocaleString(),
+                      subLabel: 'Students',
+                      dotRadius: '50%',
+                      items: overviewItems,
+                      segments: buildDonutSegments(overviewItems, totalOverviewLogs)
+                    }
+                  ];
+
+                  // 3. Weekly Attendance Trend (Mon - Sat, using unified session engine)
+                  const daysArr = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+                  const getWeekdayShort = (rawDate) => {
+                    const ymd = getLocalDateStr(rawDate);
+                    if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
+                    const [yy, mm, dd] = ymd.split('-').map(Number);
+                    const d = new Date(yy, mm - 1, dd);
+                    if (isNaN(d.getTime())) return null;
+                    const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+                    return names[d.getDay()];
+                  };
+
+                  const weeklyData = daysArr.map((day) => {
+                    const res = computeSessionsAttendance((ymd) => getWeekdayShort(ymd) === day);
+                    const applicable = res.present + res.absent;
+                    const pct = applicable > 0 ? Math.min(100, Math.round((res.present / applicable) * 100)) : 0;
+                    return { day, pct, hasSessions: applicable > 0 };
+                  });
+
+                  // 4. Class-wise Attendance (Semester breakdown)
+                  const semNumsSet = new Set();
+                  (defaulterStudentList || []).forEach(s => {
+                    const n = parseInt(String(s.semester || s.sem || '').replace(/\D/g, ''), 10);
+                    if (!isNaN(n) && n > 0) semNumsSet.add(n);
+                  });
+                  (allSemestersList || []).forEach(s => {
+                    const rawSem = typeof s === 'object' ? (s.name || s.semester || '') : s;
+                    const n = parseInt(String(rawSem || '').replace(/\D/g, ''), 10);
+                    if (!isNaN(n) && n > 0) semNumsSet.add(n);
+                  });
+                  const sortedSemNums = Array.from(semNumsSet).sort((a, b) => a - b);
+
+                  const classData = (sortedSemNums.length > 0 ? sortedSemNums : [1, 2]).map(semNum => {
+                    const semStudents = (defaulterStudentList || []).filter(s => {
+                      const sNum = parseInt(String(s.semester || s.sem || '').replace(/\D/g, ''), 10);
+                      if (sNum !== semNum) return false;
+                      if (activeDivFilter && activeDivFilter !== 'ALL') {
+                        const stdDiv = String(s.division || s.div || 'A').replace(/Div(?:ision)?\s*/i, '').trim().toUpperCase();
+                        if (stdDiv !== String(activeDivFilter).trim().toUpperCase()) return false;
+                      }
+                      return true;
+                    });
+
+                    let totalAtt = 0;
+                    let totalAbs = 0;
+                    let totalPct = 0;
+                    let countWithSessions = 0;
+                    semStudents.forEach(s => {
+                      if (s.hasSession) {
+                        totalAtt += (parseInt(s.attendedLectures, 10) || 0);
+                        totalAbs += (parseInt(s.absent, 10) || 0);
+                        totalPct += (parseFloat(s.percentage) || 0);
+                        countWithSessions++;
+                      }
+                    });
+                    const totalApplicable = totalAtt + totalAbs;
+                    const rate = totalApplicable > 0
+                      ? Math.min(100, (totalAtt / totalApplicable) * 100)
+                      : (countWithSessions > 0 ? Math.min(100, totalPct / countWithSessions) : 0);
+
+                    return {
+                      name: `Semester ${semNum}`,
+                      count: semStudents.length,
+                      rate
+                    };
+                  }).filter(c => sortedSemNums.length === 0 || c.count > 0);
+
+                  // 5. Daily Summary (Today) & Monthly Report (Unified session engine)
+                  const todayYmd = getLocalDateStr(new Date());
+                  const todaySummary = computeSessionsAttendance((ymd) => ymd === todayYmd);
+
+                  let targetMonthStr = reportMonth;
+                  if (reportType === 'day_wise' && reportDate) {
+                    targetMonthStr = getLocalDateStr(reportDate).slice(0, 7);
+                  } else if ((reportType === 'subject_date_wise' || reportType === 'semester_date_wise') && reportStartDate) {
+                    targetMonthStr = getLocalDateStr(reportStartDate).slice(0, 7);
+                  }
+                  if (!targetMonthStr || !/^\d{4}-\d{2}$/.test(targetMonthStr)) {
+                    targetMonthStr = todayYmd.slice(0, 7);
+                  }
+                  const [targetYr, targetMo] = targetMonthStr.split('-').map(Number);
+                  const monthDateObj = new Date(targetYr, targetMo - 1, 1);
+                  const nowMonthName = isNaN(monthDateObj.getTime())
+                    ? new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+                    : monthDateObj.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+                  const monthlySummary = computeSessionsAttendance((ymd) => ymd.startsWith(targetMonthStr));
+
+                  const fullDayNames = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday' };
+                  const activeWeekDays = weeklyData.filter(d => d.hasSessions);
+                  let bestDay = 'N/A';
+                  let lowestDay = 'N/A';
+                  if (activeWeekDays.length > 0) {
+                    const sortedBest = [...activeWeekDays].sort((a, b) => b.pct - a.pct);
+                    bestDay = fullDayNames[sortedBest[0].day] || sortedBest[0].day;
+                    const sortedLowest = [...activeWeekDays].sort((a, b) => a.pct - b.pct);
+                    lowestDay = fullDayNames[sortedLowest[0].day] || sortedLowest[0].day;
+                  }
+
+                  const periodCards = [
+                    {
+                      key: 'daily',
+                      title: 'Daily Summary (Today)',
+                      icon: 'calendar',
+                      metrics: [
+                        { label: 'Present', value: todaySummary.present.toLocaleString(), color: '#16a34a' },
+                        { label: 'Absent', value: todaySummary.absent.toLocaleString(), color: '#dc2626' },
+                        { label: 'Attendance Rate', value: `${todaySummary.rate}%`, color: '#2563eb' }
+                      ]
+                    },
+                    {
+                      key: 'monthly',
+                      title: `Monthly Report (${nowMonthName})`,
+                      icon: 'calendar',
+                      metrics: [
+                        { label: 'Avg. Attendance', value: `${monthlySummary.rate}%`, color: '#2563eb' },
+                        { label: 'Total Present', value: monthlySummary.present.toLocaleString(), color: '#16a34a' },
+                        { label: 'Total Absent', value: monthlySummary.absent.toLocaleString(), color: '#dc2626' }
+                      ]
+                    },
+                    {
+                      key: 'analytics',
+                      title: 'Attendance Analytics',
+                      icon: 'trending',
+                      metrics: [
+                        { label: 'Best Attendance Day', value: bestDay, color: '#16a34a' },
+                        { label: 'Lowest Attendance Day', value: lowestDay, color: '#dc2626' }
+                      ]
+                    }
+                  ];
+
+                  return (
+                    <>
+                    <div className="admin-reports-charts-container" style={{ marginTop: '20px', width: '100%' }}>
+                      {donutCards.map((card) => (
+                        <div
+                          key={card.key}
+                          className="glass-panel"
+                          style={{
+                            background: '#ffffff',
+                            border: '1.5px solid #e2e8f0',
+                            borderRadius: '16px',
+                            padding: '24px 28px',
+                            boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'flex-start',
+                            boxSizing: 'border-box'
+                          }}
+                        >
+                          {card.title && (
+                            <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#0f172a', margin: '0 0 18px 0' }}>
+                              {card.title}
+                            </h4>
+                          )}
+                          <div style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '24px',
+                            flexWrap: 'wrap',
+                            width: '100%',
+                            flex: 1
+                          }}>
+                            <div style={{ position: 'relative', width: '160px', height: '160px', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto', flexShrink: 0 }}>
+                              <svg viewBox="0 0 140 140" style={{ width: '156px', height: '156px', transform: 'rotate(-90deg)' }}>
+                                <circle cx="70" cy="70" r={radius} fill="none" stroke="#f1f5f9" strokeWidth="18" />
+                                {card.segments.map((seg) => (
+                                  seg.value > 0 ? (
+                                    <circle
+                                      key={seg.label}
+                                      cx="70"
+                                      cy="70"
+                                      r={radius}
+                                      fill="none"
+                                      stroke={seg.color}
+                                      strokeWidth="18"
+                                      strokeDasharray={seg.strokeDasharray}
+                                      strokeDashoffset={seg.strokeDashoffset}
+                                      style={{ transition: 'stroke-dasharray 0.5s ease' }}
+                                    />
+                                  ) : null
+                                ))}
+                              </svg>
+                              <div style={{ position: 'absolute', textAlign: 'center', pointerEvents: 'none' }}>
+                                <div style={{ fontSize: '1.55rem', fontWeight: '800', color: '#0f172a', lineHeight: 1.05 }}>
+                                  {card.totalLabel}
+                                </div>
+                                <div style={{ fontSize: '0.74rem', fontWeight: '600', color: '#64748b', marginTop: '3px' }}>
+                                  {card.subLabel}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', flex: 1, minWidth: '175px' }}>
+                              {card.items.map((item) => (
+                                <div key={item.label} style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                                  <span style={{ width: '10px', height: '10px', borderRadius: card.dotRadius, background: item.color, marginTop: '5px', flexShrink: 0 }} />
+                                  <div>
+                                    <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>{item.label}</div>
+                                    <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a' }}>
+                                      {item.text}
+                                    </div>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+
+                      {/* Weekly Attendance Trend Bar Chart Card */}
+                      <div
+                        className="glass-panel"
+                        style={{
+                          background: '#ffffff',
+                          border: '1.5px solid #e2e8f0',
+                          borderRadius: '16px',
+                          padding: '24px 28px',
+                          boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between',
+                          boxSizing: 'border-box'
+                        }}
+                      >
+                        <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#0f172a', margin: '0 0 22px 0' }}>
+                          Weekly Attendance Trend
+                        </h4>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
+                          {/* Plot Area: 0% to 100% */}
+                          <div style={{ position: 'relative', height: '150px', display: 'flex', alignItems: 'flex-end', justifyContent: 'space-around', paddingLeft: '44px' }}>
+                            {['100%', '75%', '50%', '25%', '0%'].map((lvl, idx) => (
+                              <div
+                                key={lvl}
+                                style={{
+                                  position: 'absolute',
+                                  left: 0,
+                                  right: 0,
+                                  top: `${idx * 25}%`,
+                                  transform: 'translateY(-50%)',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  pointerEvents: 'none'
+                                }}
+                              >
+                                <span style={{ fontSize: '0.73rem', fontWeight: '500', color: '#94a3b8', width: '36px', textAlign: 'right', paddingRight: '8px' }}>
+                                  {lvl}
+                                </span>
+                                <div style={{ flex: 1, borderTop: idx === 4 ? '1px solid #e2e8f0' : '1px dashed #e2e8f0' }} />
+                              </div>
+                            ))}
+
+                            {weeklyData.map((d) => (
+                              <div
+                                key={d.day}
+                                style={{
+                                  position: 'relative',
+                                  height: '100%',
+                                  width: '44px',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  alignItems: 'center',
+                                  justifyContent: 'flex-end',
+                                  zIndex: 1
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    position: 'absolute',
+                                    bottom: `calc(${d.pct}% + 5px)`,
+                                    fontSize: '0.74rem',
+                                    fontWeight: '700',
+                                    color: '#0f172a',
+                                    whiteSpace: 'nowrap'
+                                  }}
+                                >
+                                  {d.pct}%
+                                </span>
+                                <div
+                                  style={{
+                                    width: '26px',
+                                    height: `${d.pct}%`,
+                                    background: 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%)',
+                                    borderRadius: '5px 5px 0 0',
+                                    transition: 'height 0.4s ease'
+                                  }}
+                                />
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* X-Axis Day Labels strictly below 0% baseline */}
+                          <div style={{ display: 'flex', justifyContent: 'space-around', paddingLeft: '44px', marginTop: '8px' }}>
+                            {weeklyData.map((d) => (
+                              <span
+                                key={d.day}
+                                style={{
+                                  width: '44px',
+                                  textAlign: 'center',
+                                  fontSize: '0.78rem',
+                                  fontWeight: '600',
+                                  color: '#64748b'
+                                }}
+                              >
+                                {d.day}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', marginTop: '14px' }}>
+                          <span style={{ width: '11px', height: '11px', background: '#2563eb', borderRadius: '3px' }} />
+                          <span style={{ fontSize: '0.8rem', fontWeight: '600', color: '#475569' }}>Attendance %</span>
+                        </div>
+                      </div>
+
+                      {/* Class-wise Attendance Table Card */}
+                      <div
+                        className="glass-panel"
+                        style={{
+                          background: '#ffffff',
+                          border: '1.5px solid #e2e8f0',
+                          borderRadius: '16px',
+                          padding: '24px 28px',
+                          boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          boxSizing: 'border-box'
+                        }}
+                      >
+                        <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#0f172a', margin: '0 0 18px 0' }}>
+                          Class-wise Attendance
+                        </h4>
+
+                        <div style={{ borderRadius: '10px', overflowX: 'auto' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>
+                            <thead>
+                              <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                                <th style={{ textAlign: 'left', padding: '11px 14px', fontWeight: '600', color: '#475569' }}>Class</th>
+                                <th style={{ textAlign: 'center', padding: '11px 14px', fontWeight: '600', color: '#475569' }}>Total Students</th>
+                                <th style={{ textAlign: 'right', padding: '11px 14px', fontWeight: '600', color: '#475569' }}>Attendance Rate</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {classData.map((cls, idx) => (
+                                <tr key={cls.name} style={{ borderBottom: idx < classData.length - 1 ? '1px solid #f1f5f9' : 'none' }}>
+                                  <td style={{ padding: '12px 14px', fontWeight: '600', color: '#0f172a', whiteSpace: 'nowrap' }}>{cls.name}</td>
+                                  <td style={{ padding: '12px 14px', textAlign: 'center', fontWeight: '600', color: '#334155' }}>{cls.count}</td>
+                                  <td style={{ padding: '12px 14px', textAlign: 'right' }}>
+                                    <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: '10px' }}>
+                                      <span style={{ fontWeight: '700', color: '#0f172a', minWidth: '52px', textAlign: 'right' }}>
+                                        {cls.rate.toFixed(2)}%
+                                      </span>
+                                      <div style={{ width: '68px', height: '7px', background: '#e2e8f0', borderRadius: '999px', overflow: 'hidden', flexShrink: 0 }}>
+                                        <div
+                                          style={{
+                                            width: `${Math.max(0, Math.min(100, cls.rate))}%`,
+                                            height: '100%',
+                                            background: '#2563eb',
+                                            borderRadius: '999px',
+                                            transition: 'width 0.4s ease'
+                                          }}
+                                        />
+                                      </div>
+                                    </div>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Daily Summary (Today) & Monthly Report Cards */}
+                    <div className="admin-reports-summary-cards-container" style={{ marginTop: '20px', width: '100%' }}>
+                      {periodCards.map((pCard) => (
+                        <div
+                          key={pCard.key}
+                          className="glass-panel"
+                          style={{
+                            background: '#ffffff',
+                            border: '1.5px solid #e2e8f0',
+                            borderRadius: '16px',
+                            padding: '22px 24px',
+                            boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            boxSizing: 'border-box'
+                          }}
+                        >
+                          <h4 style={{ fontSize: '1.02rem', fontWeight: '700', color: '#0f172a', margin: '0 0 18px 0' }}>
+                            {pCard.title}
+                          </h4>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                            <div style={{
+                              background: '#eff6ff',
+                              padding: '13px',
+                              borderRadius: '14px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0
+                            }}>
+                              {pCard.icon === 'trending'
+                                ? <TrendingUp size={30} color="#2563eb" strokeWidth={2.2} />
+                                : <Calendar size={30} color="#2563eb" strokeWidth={2.2} />}
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flex: 1, gap: '6px' }}>
+                              {pCard.metrics.map((m, mIdx) => (
+                                <React.Fragment key={m.label}>
+                                  {mIdx > 0 && <div style={{ width: '1px', height: '38px', background: '#e2e8f0' }} />}
+                                  <div style={{ textAlign: 'center', flex: 1 }}>
+                                    <div style={{ fontSize: '0.75rem', fontWeight: '600', color: '#64748b', marginBottom: '4px', whiteSpace: 'nowrap' }}>{m.label}</div>
+                                    <div style={{ fontSize: '1.25rem', fontWeight: '800', color: m.color }}>{m.value}</div>
+                                  </div>
+                                </React.Fragment>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                  );
+                })()}
                 {/* Reports charts and analytics cards removed */}
                 {false && (() => {
                   const allStudents = (students || []);
@@ -16550,22 +17731,22 @@ export default function AdminDashboard({
                           ref={firstStudentInputRef}
                           type="text"
                           className="glass-input"
-                          placeholder="e.g. 2100201190"
+                          placeholder="e.g. 2100201190 or 24MCA001"
                           value={studentForm.enrollment_no}
                           onChange={(e) => {
                             const val = e.target.value;
-                            if (/\D/.test(val)) {
-                              showToast('Enrollment number should contain digits only', 'warning', 2000);
+                            if (/[^A-Za-z0-9]/.test(val)) {
+                              showToast('Enrollment number can contain letters and digits only', 'warning', 2000);
                             }
-                            const cleanVal = val.replace(/\D/g, '').slice(0, 10);
+                            const cleanVal = val.replace(/[^A-Za-z0-9]/g, '');
                             setStudentForm({ ...studentForm, enrollment_no: cleanVal });
                           }}
                           onBlur={() => {
                             setEnrollmentTouched(true);
                           }}
                           required
-                          pattern="^\d{10}$"
-                          title="Please enter valid enrollment number"
+                          pattern="^[A-Za-z0-9]+$"
+                          title="Please enter valid enrollment number (letters and digits only)"
                           disabled={modalMode === 'edit'}
                           autoFocus
                           tabIndex={1}
@@ -16575,11 +17756,11 @@ export default function AdminDashboard({
                               addStudentSaveBtnRef.current?.focus();
                             }
                           }}
-                          style={enrollmentTouched && !/^\d{10}$/.test(studentForm.enrollment_no || '') ? { borderColor: '#ff4d4f', boxShadow: '0 0 0 2px rgba(255, 77, 79, 0.2)' } : {}}
+                          style={enrollmentTouched && !/^[A-Za-z0-9]+$/.test(String(studentForm.enrollment_no || '').trim()) ? { borderColor: '#ff4d4f', boxShadow: '0 0 0 2px rgba(255, 77, 79, 0.2)' } : {}}
                         />
-                        {enrollmentTouched && !/^\d{10}$/.test(studentForm.enrollment_no || '') && (
+                        {enrollmentTouched && !/^[A-Za-z0-9]+$/.test(String(studentForm.enrollment_no || '').trim()) && (
                           <div style={{ color: '#ff4d4f', fontSize: '0.82rem', marginTop: '6px', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: 'rgba(255, 77, 79, 0.08)', padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(255, 77, 79, 0.25)' }}>
-                            ⚠️ Enrollment Number is required (Must be 10 digits)
+                            ⚠️ Enrollment Number is required (Letters and digits only)
                           </div>
                         )}
                       </div>
@@ -17328,6 +18509,14 @@ export default function AdminDashboard({
             itemName={deleteConfirmState.studentName}
             onCancel={() => setDeleteConfirmState({ isOpen: false, type: 'single', entityType: 'student', studentId: null, studentName: '', targetIds: [] })}
             onConfirm={executeConfirmedDelete}
+          />
+
+          <DeleteConfirmModal
+            isOpen={leaveStatusConfirm.isOpen}
+            entityType={leaveStatusConfirm.newStatus === 'Approved' ? 'leave_approve' : 'leave_reject'}
+            itemName={leaveStatusConfirm.studentName}
+            onCancel={() => setLeaveStatusConfirm({ isOpen: false, leaveId: null, newStatus: '', studentName: '' })}
+            onConfirm={executeConfirmedLeaveStatus}
           />
 
           {/* CUSTOM REACT BULK SMS NOTIFICATION CONFIRMATION MODAL */}

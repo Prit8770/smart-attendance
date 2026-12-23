@@ -6,8 +6,9 @@ const findDepartmentByValue = (options, val) => {
   if (!cleanVal) return null;
   return (
     options.find(d => String(d.id || '').trim().toLowerCase() === cleanVal) ||
-    options.find(d => String(d.code || '').trim().toLowerCase() === cleanVal) ||
     options.find(d => String(d.shortName || '').trim().toLowerCase() === cleanVal) ||
+    options.find(d => String(d.code || '').trim().toLowerCase() === cleanVal) ||
+    options.find(d => String(d.name || '').trim().toLowerCase() === cleanVal) ||
     options.find(d => String(d.label || '').trim().toLowerCase() === cleanVal) ||
     null
   );
@@ -16,8 +17,9 @@ const findDepartmentByValue = (options, val) => {
 const matchDepartmentOption = (opt, cleanSearch) => {
   return (
     String(opt.label || '').toLowerCase().includes(cleanSearch) ||
-    String(opt.code || '').toLowerCase().includes(cleanSearch) ||
     String(opt.shortName || '').toLowerCase().includes(cleanSearch) ||
+    String(opt.code || '').toLowerCase().includes(cleanSearch) ||
+    String(opt.name || '').toLowerCase().includes(cleanSearch) ||
     String(opt.id || '').toLowerCase().includes(cleanSearch)
   );
 };
@@ -26,8 +28,9 @@ const findExactDepartmentMatch = (options, trimmed) => {
   const clean = trimmed.toLowerCase();
   return (
     options.find(d => String(d.id || '').trim().toLowerCase() === clean) ||
-    options.find(d => String(d.code || '').trim().toLowerCase() === clean) ||
     options.find(d => String(d.shortName || '').trim().toLowerCase() === clean) ||
+    options.find(d => String(d.code || '').trim().toLowerCase() === clean) ||
+    options.find(d => String(d.name || '').trim().toLowerCase() === clean) ||
     options.find(d => String(d.label || '').trim().toLowerCase() === clean) ||
     null
   );
@@ -53,11 +56,13 @@ const SearchableDepartmentSelect = ({
         return customList
           .map(d => {
             const sn = String(d.short_name || d.shortName || '').trim();
+            const display = sn || String(d.code || d.name || '').trim();
             return {
-              id: d.name,
+              id: display,
+              name: d.name,
               code: d.code,
               shortName: sn,
-              label: sn || String(d.name || '').trim()
+              label: display
             };
           })
           .sort((a, b) => String(a.id || '').localeCompare(String(b.id || ''), undefined, { sensitivity: 'base' }));

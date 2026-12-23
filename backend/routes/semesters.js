@@ -82,6 +82,12 @@ const isUniqueViolationError = (error) => {
   return error.code === '23505' || /duplicate key|unique constraint/i.test(msg);
 };
 
+const isMissingDepartmentColumnError = (error) => {
+  if (!error) return false;
+  const msg = String(error.message || '');
+  return (error.code === 'PGRST204' || error.code === '42703') && /department/i.test(msg);
+};
+
 const normalizeDeptKey = (dept) => {
   const clean = String(dept || '').trim().toLowerCase();
   if (!clean) return '';
@@ -218,14 +224,24 @@ router.post('/', authenticateJWT, requireAdmin, async (req, res) => {
     const insertObj = {
       semester_number: numVal,
       semester_display_name: nameVal,
-      term_type: termVal
+      term_type: termVal,
+      ...(deptVal ? { department: deptVal } : {})
     };
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('semesters')
       .insert([insertObj])
       .select()
       .single();
+
+    if (error && isMissingDepartmentColumnError(error)) {
+      const { department: _omitDept, ...fallbackInsert } = insertObj;
+      ({ data, error } = await supabase
+        .from('semesters')
+        .insert([fallbackInsert])
+        .select()
+        .single());
+    }
 
     if (error) {
       // If DB enforces a unique constraint on semester_number, persist department-specific record in fallback store
@@ -340,12 +356,27 @@ router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
       return res.json({ message: 'Semester updated successfully', semester: updatedExtra });
     }
 
-    const { data, error } = await supabase
+    const dbUpdateObj = {
+      ...updateObj,
+      ...((department !== undefined || program !== undefined) ? { department: nextDept } : {})
+    };
+
+    let { data, error } = await supabase
       .from('semesters')
-      .update(updateObj)
+      .update(dbUpdateObj)
       .eq('id', id)
       .select()
       .single();
+
+    if (error && isMissingDepartmentColumnError(error)) {
+      const { department: _omitDept, ...fallbackUpdate } = dbUpdateObj;
+      ({ data, error } = await supabase
+        .from('semesters')
+        .update(fallbackUpdate)
+        .eq('id', id)
+        .select()
+        .single());
+    }
 
     if (error) {
       if (isUniqueViolationError(error)) {
@@ -478,14 +509,24 @@ router.post('/bulk', authenticateJWT, requireAdmin, async (req, res) => {
       const insertObj = {
         semester_number: numVal,
         semester_display_name: nameVal,
-        term_type: termVal
+        term_type: termVal,
+        ...(deptVal ? { department: deptVal } : {})
       };
 
-      const { data: inserted, error: insertErr } = await supabase
+      let { data: inserted, error: insertErr } = await supabase
         .from('semesters')
         .insert([insertObj])
         .select()
         .single();
+
+      if (insertErr && isMissingDepartmentColumnError(insertErr)) {
+        const { department: _omitDept, ...fallbackInsert } = insertObj;
+        ({ data: inserted, error: insertErr } = await supabase
+          .from('semesters')
+          .insert([fallbackInsert])
+          .select()
+          .single());
+      }
 
       if (insertErr) {
         if (isUniqueViolationError(insertErr)) {

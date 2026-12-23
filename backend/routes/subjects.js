@@ -1,8 +1,108 @@
 const express = require('express');
 const router = express.Router();
+const fs = require('fs');
+const path = require('path');
 const { supabase } = require('../db');
 const { authenticateJWT } = require('./auth');
 const { notifyChange } = require('../syncEmitter');
+
+const subjectDeptFilePath = path.join(__dirname, '../data/subject_departments.json');
+const SUBJECT_DEPTS_SETTINGS_KEY = 'subject_departments_map';
+
+const readLocalSubjectDeptMap = () => {
+  try {
+    if (fs.existsSync(subjectDeptFilePath)) {
+      const parsed = JSON.parse(fs.readFileSync(subjectDeptFilePath, 'utf8'));
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch (e) {}
+  return {};
+};
+
+const writeLocalSubjectDeptMap = (map) => {
+  try {
+    const dir = path.dirname(subjectDeptFilePath);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(subjectDeptFilePath, JSON.stringify(map || {}, null, 2), 'utf8');
+  } catch (e) {}
+};
+
+const fetchSubjectDeptMap = async () => {
+  const localMap = readLocalSubjectDeptMap();
+  try {
+    const { data, error } = await supabase
+      .from('settings')
+      .select('value')
+      .eq('key', SUBJECT_DEPTS_SETTINGS_KEY)
+      .maybeSingle();
+
+    if (!error && data && data.value) {
+      const remoteMap = JSON.parse(data.value);
+      if (remoteMap && typeof remoteMap === 'object') {
+        const merged = { ...localMap, ...remoteMap };
+        writeLocalSubjectDeptMap(merged);
+        return merged;
+      }
+    }
+  } catch (e) {}
+  return localMap;
+};
+
+const persistSubjectDeptMap = async (map) => {
+  writeLocalSubjectDeptMap(map);
+  try {
+    await supabase
+      .from('settings')
+      .upsert({ key: SUBJECT_DEPTS_SETTINGS_KEY, value: JSON.stringify(map || {}) }, { onConflict: 'key' });
+  } catch (e) {}
+  return map;
+};
+
+const getSubjectSignatureKey = (sub) => {
+  const name = String(sub?.subject_name || sub?.subjectName || sub?.name || '').trim().toLowerCase();
+  const sem = String(sub?.semester || '1').replace(/\D/g, '') || '1';
+  const type = String(sub?.type || sub?.subjectType || 'Theory').trim().toLowerCase();
+  return name ? `sig:${name}__${sem}__${type}` : '';
+};
+
+const setSubjectDeptEntries = (map, sub, deptVal) => {
+  const cleanDept = String(deptVal || '').trim();
+  if (!cleanDept || !sub) return;
+  const subId = sub.id || sub.dbId;
+  if (subId) map[`id:${String(subId)}`] = cleanDept;
+  const code = String(sub.subject_code || sub.code || sub.subjectCode || '').trim().toLowerCase();
+  if (code) map[`code:${code}`] = cleanDept;
+  const sig = getSubjectSignatureKey(sub);
+  if (sig) map[sig] = cleanDept;
+};
+
+const removeSubjectDeptEntries = (map, sub) => {
+  if (!sub || !map) return;
+  const subId = sub.id || sub.dbId;
+  if (subId) delete map[`id:${String(subId)}`];
+  const code = String(sub.subject_code || sub.code || sub.subjectCode || '').trim().toLowerCase();
+  if (code) delete map[`code:${code}`];
+  const sig = getSubjectSignatureKey(sub);
+  if (sig) delete map[sig];
+};
+
+const resolveSubjectDept = (sub, map = {}) => {
+  if (!sub) return '';
+  if (sub.department) return String(sub.department).trim();
+  const subId = sub.id || sub.dbId;
+  if (subId && map[`id:${String(subId)}`]) return map[`id:${String(subId)}`];
+  const code = String(sub.subject_code || sub.code || sub.subjectCode || '').trim().toLowerCase();
+  if (code && map[`code:${code}`]) return map[`code:${code}`];
+  const sig = getSubjectSignatureKey(sub);
+  if (sig && map[sig]) return map[sig];
+  return '';
+};
+
+const isMissingDepartmentColumnError = (error) => {
+  if (!error) return false;
+  const msg = String(error.message || '');
+  return (error.code === 'PGRST204' || error.code === '42703') && /department/i.test(msg);
+};
 
 // Admin check middleware
 const requireAdmin = (req, res, next) => {
@@ -16,12 +116,19 @@ const requireAdmin = (req, res, next) => {
 // GET /api/subjects - Fetch all subjects from Supabase DB
 router.get('/', async (req, res) => {
   try {
-    const { data, error } = await supabase.from('subjects').select('*');
+    const [{ data, error }, deptMap] = await Promise.all([
+      supabase.from('subjects').select('*'),
+      fetchSubjectDeptMap()
+    ]);
     if (error) {
       console.error('Supabase fetch subjects error:', error);
       return res.status(500).json({ error: error.message });
     }
-    res.json(data || []);
+    const enriched = (data || []).map(row => ({
+      ...row,
+      department: resolveSubjectDept(row, deptMap)
+    }));
+    res.json(enriched);
   } catch (err) {
     console.error('Server error fetching subjects:', err);
     res.status(500).json({ error: 'Failed to fetch subjects from database' });
@@ -30,7 +137,7 @@ router.get('/', async (req, res) => {
 
 // POST /api/subjects - Add a new subject directly into Supabase subjects table
 router.post('/', authenticateJWT, requireAdmin, async (req, res) => {
-  const { subjectName, name, shortName, code, subjectCode, semester, type } = req.body;
+  const { subjectName, name, shortName, code, subjectCode, semester, type, department, course } = req.body;
 
   const finalName = String(subjectName || name || '').trim();
   const finalSem = String(semester || '1').replace(/\D/g, '') || '1';
@@ -42,6 +149,7 @@ router.post('/', authenticateJWT, requireAdmin, async (req, res) => {
   const finalCode = (code || subjectCode || '').toString().trim();
   const finalShort = (shortName || '').toString().trim() || '-';
   const finalType = (type || 'Theory').toString().trim();
+  const finalDept = String(department || course || '').trim();
 
   try {
     if (finalCode) {
@@ -63,14 +171,27 @@ router.post('/', authenticateJWT, requireAdmin, async (req, res) => {
       short_name: finalShort,
       subject_code: finalCode,
       semester: finalSem,
-      type: finalType
+      type: finalType,
+      ...(finalDept ? { department: finalDept } : {})
     };
 
     let { data, error } = await supabase.from('subjects').insert([insertObj]).select().single();
 
+    if (error && isMissingDepartmentColumnError(error)) {
+      const { department: _omitDept, ...fallbackInsertObj } = insertObj;
+      ({ data, error } = await supabase.from('subjects').insert([fallbackInsertObj]).select().single());
+    }
+
     if (error) {
       console.error('Supabase insert subject error:', error);
       return res.status(400).json({ error: error.message || 'Failed to insert subject into database' });
+    }
+
+    if (finalDept && data) {
+      const deptMap = await fetchSubjectDeptMap();
+      setSubjectDeptEntries(deptMap, data, finalDept);
+      await persistSubjectDeptMap(deptMap);
+      data.department = finalDept;
     }
 
     notifyChange('SUBJECTS_CHANGED', { action: 'add', subject: data });
@@ -97,6 +218,7 @@ router.put('/update-match', authenticateJWT, requireAdmin, async (req, res) => {
   const newCode = String(newSubObj.code || newSubObj.subjectCode || '').trim();
   const newSem = String(newSubObj.semester || '1').replace(/\D/g, '') || '1';
   const newType = String(newSubObj.type || 'Theory').trim();
+  const newDept = String(newSubObj.department || newSubObj.course || originalSub?.department || '').trim();
 
   try {
     if (newCode) {
@@ -126,28 +248,50 @@ router.put('/update-match', authenticateJWT, requireAdmin, async (req, res) => {
       short_name: newShort,
       subject_code: newCode,
       semester: newSem,
-      type: newType
+      type: newType,
+      ...(newDept ? { department: newDept } : {})
     };
 
-    let query = supabase.from('subjects').update(updateFields);
+    const runUpdateMatch = async (fields) => {
+      let query = supabase.from('subjects').update(fields);
+      if (origId) {
+        query = query.eq('id', origId);
+      } else if (origCode) {
+        query = query.eq('subject_code', origCode).eq('semester', origSem);
+      } else {
+        query = query.ilike('subject_name', origName).eq('semester', origSem).eq('type', origType);
+      }
+      return query.select();
+    };
 
-    if (origId) {
-      query = query.eq('id', origId);
-    } else if (origCode) {
-      query = query.eq('subject_code', origCode).eq('semester', origSem);
-    } else {
-      query = query.ilike('subject_name', origName).eq('semester', origSem).eq('type', origType);
+    let { data, error } = await runUpdateMatch(updateFields);
+
+    if (error && isMissingDepartmentColumnError(error)) {
+      const { department: _omitDept, ...fallbackFields } = updateFields;
+      ({ data, error } = await runUpdateMatch(fallbackFields));
     }
-
-    const { data, error } = await query.select();
 
     if (error) {
       console.error('Supabase update-match error:', error);
       return res.status(400).json({ error: error.message });
     }
 
-    notifyChange('SUBJECTS_CHANGED', { action: 'update', subjects: data || [] });
-    res.json({ message: 'Subject updated in Supabase DB successfully', subjects: data || [] });
+    const enrichedRows = Array.isArray(data) ? data : [];
+    if (newDept) {
+      const deptMap = await fetchSubjectDeptMap();
+      removeSubjectDeptEntries(deptMap, originalSub);
+      enrichedRows.forEach(row => {
+        setSubjectDeptEntries(deptMap, row, newDept);
+        row.department = newDept;
+      });
+      if (enrichedRows.length === 0) {
+        setSubjectDeptEntries(deptMap, { ...newSubObj, id: origId }, newDept);
+      }
+      await persistSubjectDeptMap(deptMap);
+    }
+
+    notifyChange('SUBJECTS_CHANGED', { action: 'update', subjects: enrichedRows });
+    res.json({ message: 'Subject updated in Supabase DB successfully', subjects: enrichedRows });
   } catch (err) {
     console.error('Server error updating subject match:', err);
     res.status(500).json({ error: 'Server error updating subject in database' });
@@ -172,6 +316,7 @@ router.put('/assign-faculty', authenticateJWT, requireAdmin, async (req, res) =>
     subjectCode: subCode,
     semester: subSem,
     type: subType,
+    department: String(assigningSubject.department || assigningSubject.course || '').trim(),
     dbId: subId || null
   };
 
@@ -287,7 +432,7 @@ router.put('/assign-faculty', authenticateJWT, requireAdmin, async (req, res) =>
 // PUT /api/subjects/:id - Update an existing subject by ID in Supabase
 router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
   const { id } = req.params;
-  const { subjectName, name, shortName, code, subjectCode, semester, type } = req.body;
+  const { subjectName, name, shortName, code, subjectCode, semester, type, department, course } = req.body;
 
   const updateObj = {};
   if (subjectName || name) updateObj.subject_name = String(subjectName || name).trim();
@@ -295,13 +440,31 @@ router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
   if (code !== undefined || subjectCode !== undefined) updateObj.subject_code = String(code || subjectCode || '').trim();
   if (semester !== undefined) updateObj.semester = String(semester).replace(/\D/g, '') || '1';
   if (type !== undefined) updateObj.type = String(type).trim() || 'Theory';
+  const cleanDept = (department !== undefined || course !== undefined) ? String(department || course || '').trim() : null;
+  if (cleanDept !== null) updateObj.department = cleanDept;
 
   try {
-    const { data, error } = await supabase.from('subjects').update(updateObj).eq('id', id).select().single();
+    let { data, error } = await supabase.from('subjects').update(updateObj).eq('id', id).select().single();
+
+    if (error && isMissingDepartmentColumnError(error)) {
+      const { department: _omitDept, ...fallbackUpdateObj } = updateObj;
+      ({ data, error } = await supabase.from('subjects').update(fallbackUpdateObj).eq('id', id).select().single());
+    }
 
     if (error) {
       console.error('Supabase update subject error:', error);
       return res.status(400).json({ error: error.message });
+    }
+
+    if (cleanDept !== null && data) {
+      const deptMap = await fetchSubjectDeptMap();
+      if (cleanDept) {
+        setSubjectDeptEntries(deptMap, data, cleanDept);
+        data.department = cleanDept;
+      } else {
+        removeSubjectDeptEntries(deptMap, data);
+      }
+      await persistSubjectDeptMap(deptMap);
     }
 
     notifyChange('SUBJECTS_CHANGED', { action: 'update', subject: data });
@@ -331,6 +494,7 @@ router.post('/delete-match', authenticateJWT, requireAdmin, async (req, res) => 
         );
         await Promise.all(clearPromises);
       }
+      await persistSubjectDeptMap({});
     } else if (Array.isArray(subjects) && subjects.length > 0) {
       const deletedSubjectsList = [];
       for (const sub of subjects) {
@@ -398,6 +562,12 @@ router.post('/delete-match', authenticateJWT, requireAdmin, async (req, res) => 
         });
         await Promise.all(facultyUpdates);
       }
+
+      if (deletedSubjectsList.length > 0) {
+        const deptMap = await fetchSubjectDeptMap();
+        deletedSubjectsList.forEach(dSub => removeSubjectDeptEntries(deptMap, dSub));
+        await persistSubjectDeptMap(deptMap);
+      }
     }
 
     notifyChange('SUBJECTS_CHANGED', { action: 'delete_bulk' });
@@ -455,6 +625,9 @@ router.delete('/:id', authenticateJWT, requireAdmin, async (req, res) => {
         });
         await Promise.all(facultyUpdates);
       }
+      const deptMap = await fetchSubjectDeptMap();
+      removeSubjectDeptEntries(deptMap, targetSub);
+      await persistSubjectDeptMap(deptMap);
     }
 
     notifyChange('SUBJECTS_CHANGED', { action: 'delete', id });
@@ -480,13 +653,15 @@ router.post('/sync-all', authenticateJWT, requireAdmin, async (req, res) => {
       const finalCode = (s.code || s.subjectCode || '').toString().trim();
       const finalShort = (s.shortName || '').toString().trim() || '-';
       const finalType = (s.type || s.subjectType || 'Theory').toString().trim();
+      const finalDept = String(s.department || s.course || '').trim();
 
       return {
         subject_name: finalName,
         short_name: finalShort,
         subject_code: finalCode,
         semester: finalSem,
-        type: finalType
+        type: finalType,
+        ...(finalDept ? { department: finalDept } : {})
       };
     }).filter(r => r.subject_name !== '');
 
@@ -494,17 +669,48 @@ router.post('/sync-all', authenticateJWT, requireAdmin, async (req, res) => {
       return res.status(400).json({ error: 'No valid subjects to insert' });
     }
 
-    const { data, error } = await supabase.from('subjects').upsert(rowsToInsert, { onConflict: 'subject_code,semester' }).select();
+    const deptMap = await fetchSubjectDeptMap();
+    rowsToInsert.forEach(r => {
+      if (r.department) setSubjectDeptEntries(deptMap, r, r.department);
+    });
+    await persistSubjectDeptMap(deptMap);
+
+    let { data, error } = await supabase.from('subjects').upsert(rowsToInsert, { onConflict: 'subject_code,semester' }).select();
+
+    if (error && isMissingDepartmentColumnError(error)) {
+      const stripped = rowsToInsert.map(({ department: _omitDept, ...rest }) => rest);
+      ({ data, error } = await supabase.from('subjects').upsert(stripped, { onConflict: 'subject_code,semester' }).select());
+    }
 
     if (error) {
       // Fallback: try standard insert ignoring duplicates
-      const { data: insertData, error: insertError } = await supabase.from('subjects').insert(rowsToInsert).select();
+      const rowsForInsert = rowsToInsert;
+      let { error: insertError } = await supabase.from('subjects').insert(rowsForInsert).select();
+      if (insertError && isMissingDepartmentColumnError(insertError)) {
+        const stripped = rowsForInsert.map(({ department: _omitDept, ...rest }) => rest);
+        ({ error: insertError } = await supabase.from('subjects').insert(stripped).select());
+      }
       if (insertError) {
         console.warn('Upsert and Insert both failed, trying individual inserts:', insertError.message);
-        for (const row of rowsToInsert) {
-          await supabase.from('subjects').insert([row]).catch(() => {});
+        for (const row of rowsForInsert) {
+          const { error: singleErr } = await supabase.from('subjects').insert([row]);
+          if (singleErr && isMissingDepartmentColumnError(singleErr)) {
+            const { department: _omitDept, ...rest } = row;
+            await supabase.from('subjects').insert([rest]).catch(() => {});
+          }
         }
       }
+    }
+
+    if (Array.isArray(data) && data.length > 0) {
+      data.forEach(d => {
+        const matched = rowsToInsert.find(r =>
+          (r.subject_code && d.subject_code && r.subject_code.toLowerCase() === d.subject_code.toLowerCase()) ||
+          (r.subject_name.toLowerCase() === String(d.subject_name || '').toLowerCase() && String(r.semester) === String(d.semester))
+        );
+        if (matched && matched.department) setSubjectDeptEntries(deptMap, d, matched.department);
+      });
+      await persistSubjectDeptMap(deptMap);
     }
 
     res.json({ message: 'Subjects bulk synced to Supabase DB successfully' });

@@ -15,6 +15,11 @@ export default function Login({ onLoginSuccess, onBack }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [cooldownTime, setCooldownTime] = useState(0);
+  const [staffCooldownTime, setStaffCooldownTime] = useState(0);
+  const [staffLockInfo, setStaffLockInfo] = useState(() => ({
+    identifier: localStorage.getItem('staff_lockout_user_id') || '',
+    accountType: localStorage.getItem('staff_lockout_role') || 'Admin / Faculty'
+  }));
 
 
 
@@ -45,10 +50,10 @@ export default function Login({ onLoginSuccess, onBack }) {
 
   useEffect(() => {
     const checkLock = () => {
+      const now = Date.now();
       const lockUntil = localStorage.getItem('student_lockout_until');
       if (lockUntil) {
         const lockMs = parseInt(lockUntil, 10);
-        const now = Date.now();
         if (now < lockMs) {
           setCooldownTime(Math.ceil((lockMs - now) / 1000));
         } else {
@@ -58,6 +63,23 @@ export default function Login({ onLoginSuccess, onBack }) {
         }
       } else {
         setCooldownTime(0);
+      }
+
+      const staffLockUntil = localStorage.getItem('staff_lockout_until');
+      if (staffLockUntil) {
+        const staffLockMs = parseInt(staffLockUntil, 10);
+        if (now < staffLockMs) {
+          setStaffCooldownTime(Math.ceil((staffLockMs - now) / 1000));
+        } else {
+          setStaffCooldownTime(0);
+          localStorage.removeItem('staff_lockout_until');
+          localStorage.removeItem('staff_lockout_user_id');
+          localStorage.removeItem('staff_lockout_role');
+          setStaffLockInfo({ identifier: '', accountType: 'Admin / Faculty' });
+          setError(prev => (prev && (prev.includes('locked') || prev.includes('wait') || prev.includes('attempts')) ? '' : prev));
+        }
+      } else {
+        setStaffCooldownTime(0);
       }
     };
 
@@ -158,12 +180,13 @@ export default function Login({ onLoginSuccess, onBack }) {
 
     let lastError = null;
     let data = null;
+    let stopRetrying = false;
 
     try {
       let loggedIn = false;
 
       // Auto-retry loop (up to 3 attempts) to absorb idle proxy socket hangup (ECONNRESET) or initial cold handshake
-      for (let attempt = 0; attempt < 3 && !loggedIn; attempt++) {
+      for (let attempt = 0; attempt < 3 && !loggedIn && !stopRetrying; attempt++) {
         for (const endpoint of endpoints) {
           try {
             const controller = new AbortController();
@@ -190,6 +213,11 @@ export default function Login({ onLoginSuccess, onBack }) {
             if (response.ok && parsed && parsed.user && parsed.token) {
               localStorage.removeItem('student_lockout_until');
               localStorage.removeItem('student_lockout_user_id');
+              localStorage.removeItem('staff_lockout_until');
+              localStorage.removeItem('staff_lockout_user_id');
+              localStorage.removeItem('staff_lockout_role');
+              setStaffCooldownTime(0);
+              setStaffLockInfo({ identifier: '', accountType: 'Admin / Faculty' });
               localStorage.setItem('attendance_token', parsed.token);
               localStorage.setItem('attendance_user', JSON.stringify(parsed.user));
               onLoginSuccess(parsed.user, parsed.token);
@@ -210,18 +238,29 @@ export default function Login({ onLoginSuccess, onBack }) {
             // 3. Legitimate business rejection from backend (e.g. lockout or invalid credentials)
             if (parsed && (parsed.error || parsed.lockedUntil)) {
               data = parsed;
+              stopRetrying = true;
               if (data.lockedUntil) {
-                localStorage.setItem('student_lockout_until', String(data.lockedUntil));
-                if (activeId) localStorage.setItem('student_lockout_user_id', activeId.toLowerCase());
-                const remSec = data.remainingSeconds || Math.ceil((data.lockedUntil - Date.now()) / 1000);
-                setCooldownTime(remSec);
+                const remSec = data.remainingSeconds || Math.max(0, Math.ceil((data.lockedUntil - Date.now()) / 1000));
+                if (data.lockType === 'staff') {
+                  const accLabel = data.accountType === 'admin' ? 'Admin' : 'Faculty';
+                  localStorage.setItem('staff_lockout_until', String(data.lockedUntil));
+                  localStorage.setItem('staff_lockout_role', accLabel);
+                  if (activeId) localStorage.setItem('staff_lockout_user_id', activeId.toLowerCase());
+                  setStaffLockInfo({ identifier: activeId.toLowerCase(), accountType: accLabel });
+                  setStaffCooldownTime(remSec);
+                } else {
+                  localStorage.setItem('student_lockout_until', String(data.lockedUntil));
+                  if (activeId) localStorage.setItem('student_lockout_user_id', activeId.toLowerCase());
+                  setCooldownTime(remSec);
+                }
               }
               lastError = new Error(data.error || 'Login failed. Please check your credentials.');
               break;
             }
 
-            // 4. 401 Unauthorized or 400 Bad Request
-            if (response.status === 401 || response.status === 400) {
+            // 4. 401 Unauthorized or 400 Bad Request or 429 Too Many Requests
+            if (response.status === 401 || response.status === 400 || response.status === 429) {
+              stopRetrying = true;
               lastError = new Error(parsed?.error || 'Invalid Email Address (Gmail) or Password. Please check your credentials.');
               break;
             }
@@ -235,7 +274,7 @@ export default function Login({ onLoginSuccess, onBack }) {
         }
 
         // If legitimate credential failure or lockout occurred, do not keep retrying
-        if (lastError && (data?.lockedUntil || lastError.message.includes('Invalid') || lastError.message.includes('password') || lastError.message.includes('locked'))) {
+        if (stopRetrying || (lastError && (data?.lockedUntil || lastError.message.includes('Invalid') || lastError.message.includes('password') || lastError.message.includes('locked')))) {
           break;
         }
 
@@ -259,10 +298,12 @@ export default function Login({ onLoginSuccess, onBack }) {
 
   const cleanId = identifier.trim().toLowerCase();
   const isStudentLocked = cooldownTime > 0;
+  const isStaffLocked = staffCooldownTime > 0;
+  const isCurrentStaffLocked = isStaffLocked && (!staffLockInfo.identifier || cleanId === staffLockInfo.identifier);
 
   const getDisplayError = () => {
     if (!error) return null;
-    if (cooldownTime > 0 && (error.includes('locked') || error.includes('wait') || error.includes('tab change'))) {
+    if ((cooldownTime > 0 || staffCooldownTime > 0) && (error.includes('locked') || error.includes('wait') || error.includes('tab change'))) {
       return null;
     }
     return error;
@@ -307,6 +348,20 @@ export default function Login({ onLoginSuccess, onBack }) {
               </div>
               <div style={{ fontSize: '0.85rem', color: '#e2e8f0', marginTop: '3px', lineHeight: '1.4' }}>
                 Tab changed or app exited. Student login blocked for <span style={{ fontWeight: '800', color: '#fbbf24', fontSize: '1rem' }}>{formatCooldown(cooldownTime)}</span>. <span style={{ color: '#93c5fd', fontSize: '0.82rem', fontWeight: '500' }}>(Admin & Faculty can sign in anytime)</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {isStaffLocked && (
+          <div style={styles.lockoutBanner}>
+            <ShieldAlert size={26} color="#f87171" style={{ flexShrink: 0 }} />
+            <div>
+              <div style={{ fontWeight: '700', fontSize: '0.95rem', color: '#f87171' }}>
+                {staffLockInfo.accountType} Account Temporarily Locked
+              </div>
+              <div style={{ fontSize: '0.85rem', color: '#e2e8f0', marginTop: '3px', lineHeight: '1.4' }}>
+                5 wrong password attempts detected{staffLockInfo.identifier ? ` for ${staffLockInfo.identifier}` : ''}. Please wait <span style={{ fontWeight: '800', color: '#fbbf24', fontSize: '1rem' }}>{formatCooldown(staffCooldownTime)}</span> before trying again.
               </div>
             </div>
           </div>
@@ -389,7 +444,7 @@ export default function Login({ onLoginSuccess, onBack }) {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || isCurrentStaffLocked}
             style={{
               width: '100%',
               padding: '14px 24px',
@@ -399,18 +454,20 @@ export default function Login({ onLoginSuccess, onBack }) {
               border: 'none',
               background: 'linear-gradient(135deg, #fbbf24, #f59e0b)',
               color: '#001b3d',
-              cursor: loading ? 'not-allowed' : 'pointer',
+              cursor: (loading || isCurrentStaffLocked) ? 'not-allowed' : 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               gap: '8px',
               boxShadow: '0 6px 20px rgba(251, 191, 36, 0.4)',
               transition: 'all 0.15s ease',
-              opacity: loading ? 0.7 : 1,
+              opacity: (loading || isCurrentStaffLocked) ? 0.7 : 1,
               marginTop: '10px'
             }}
           >
-            {loading ? 'Signing in...' : (
+            {loading ? 'Signing in...' : isCurrentStaffLocked ? (
+              <span>Locked ({formatCooldown(staffCooldownTime)})</span>
+            ) : (
               <>
                 <span>Sign In</span>
                 <ArrowRight size={18} />

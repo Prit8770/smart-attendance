@@ -108,15 +108,16 @@ router.get('/time', authenticateJWT, async (req, res) => {
   }
 });
 
-// POST set QR rotation/refresh time in seconds (Admin only)
+// POST set QR rotation/refresh time in seconds or minutes (Admin only)
 router.post('/time', authenticateJWT, async (req, res) => {
   if (!req.user || req.user.role !== 'admin') {
     return res.status(403).json({ error: 'Access denied. Admins only.' });
   }
-  const { time } = req.body;
-  const timeVal = parseInt(time);
-  if (isNaN(timeVal) || timeVal < 3 || timeVal > 120) {
-    return res.status(400).json({ error: 'Time must be a number between 3 and 120 seconds.' });
+  const { time, unit } = req.body;
+  const rawVal = parseInt(time, 10);
+  const timeVal = unit === 'minutes' ? rawVal * 60 : rawVal;
+  if (isNaN(timeVal) || timeVal < 3 || timeVal > 3600) {
+    return res.status(400).json({ error: 'Time must be between 3 seconds and 60 minutes (3600 seconds).' });
   }
   try {
     await supabase.from('settings').upsert({ key: 'qr_code_time', value: String(timeVal) });
@@ -125,6 +126,59 @@ router.post('/time', authenticateJWT, async (req, res) => {
   } catch (err) {
     console.error('Error setting QR time:', err);
     res.status(500).json({ error: 'Failed to set QR time' });
+  }
+});
+
+async function getConfiguredSessionSeconds() {
+  const [{ data: secSetting }, { data: minSetting }] = await Promise.all([
+    supabase.from('settings').select('value').eq('key', 'session_time_seconds').maybeSingle(),
+    supabase.from('settings').select('value').eq('key', 'session_time_limit').maybeSingle()
+  ]);
+  const secVal = secSetting ? parseInt(secSetting.value, 10) : NaN;
+  if (!isNaN(secVal) && secVal >= 3) return secVal;
+  const minVal = minSetting ? (parseInt(minSetting.value, 10) || 2) : 2;
+  return Math.max(3, minVal * 60);
+}
+
+// GET session time limit in seconds & minutes (Admin or Faculty)
+router.get('/session-time', authenticateJWT, async (req, res) => {
+  try {
+    const seconds = await getConfiguredSessionSeconds();
+    res.json({ seconds, minutes: seconds / 60 });
+  } catch (err) {
+    console.error('Error fetching session time limit:', err);
+    res.status(500).json({ error: 'Failed to fetch session time limit' });
+  }
+});
+
+// POST set session time limit in seconds or minutes (Admin only, applies to both QR & OTP)
+router.post('/session-time', authenticateJWT, async (req, res) => {
+  if (!req.user || req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Access denied. Admins only.' });
+  }
+  const { seconds, minutes, time, unit } = req.body;
+  let totalSeconds;
+  if (unit === 'minutes') {
+    totalSeconds = parseInt(minutes ?? time, 10) * 60;
+  } else if (unit === 'seconds' || seconds !== undefined) {
+    totalSeconds = parseInt(seconds ?? time, 10);
+  } else {
+    totalSeconds = parseInt(minutes, 10) * 60;
+  }
+  if (isNaN(totalSeconds) || totalSeconds < 3 || totalSeconds > 3600) {
+    return res.status(400).json({ error: 'Session time limit must be between 3 seconds and 60 minutes (3600 seconds).' });
+  }
+  try {
+    const approxMinutes = Math.max(1, Math.round(totalSeconds / 60));
+    await Promise.all([
+      supabase.from('settings').upsert({ key: 'session_time_seconds', value: String(totalSeconds) }),
+      supabase.from('settings').upsert({ key: 'session_time_limit', value: String(approxMinutes) })
+    ]);
+    notifyChange('DATA_CHANGED', { entity: 'settings', key: 'session_time_seconds', seconds: totalSeconds, minutes: totalSeconds / 60 });
+    res.json({ success: true, seconds: totalSeconds, minutes: totalSeconds / 60 });
+  } catch (err) {
+    console.error('Error setting session time limit:', err);
+    res.status(500).json({ error: 'Failed to set session time limit' });
   }
 });
 
@@ -177,10 +231,10 @@ router.post('/start-session', authenticateJWT, requireFacultyOnly, async (req, r
   const { semester, division, subject } = req.body;
   const today = getLocalDateString();
   try {
-    // 1. Check if global QR generation is enabled by Admin
+    // 1. Check if global QR/OTP generation is enabled by Admin
     const { data: qrSetting } = await supabase.from('settings').select('value').eq('key', 'qr_generation_enabled').maybeSingle();
     if (qrSetting && qrSetting.value !== 'true') {
-      return res.status(403).json({ error: 'QR Attendance session generation is currently disabled by Admin.' });
+      return res.status(403).json({ error: 'QR / OTP Attendance session generation is currently disabled by Admin.' });
     }
 
     // Resolve valid ID in faculty table to satisfy foreign key constraint: qr_sessions_created_by_faculty_id_fkey
@@ -203,10 +257,14 @@ router.post('/start-session', authenticateJWT, requireFacultyOnly, async (req, r
       return res.status(403).json({ error: `Daily limit reached. You can generate a maximum of ${dailyLimit} QR session${dailyLimit === 1 ? '' : 's'} per day.` });
     }
 
-    // Fetch configured rotation time (default 10s)
-    const { data: timeSetting } = await supabase.from('settings').select('value').eq('key', 'qr_code_time').maybeSingle();
-    const qrTime = timeSetting ? (parseInt(timeSetting.value) || 10) : 10;
-    const tokenCount = Math.max(8, Math.ceil(120 / qrTime));
+    // Fetch configured rotation time (default 10s) and session time limit (default 2 minutes = 120s)
+    const [{ data: timeSetting }, totalSessionSeconds] = await Promise.all([
+      supabase.from('settings').select('value').eq('key', 'qr_code_time').maybeSingle(),
+      getConfiguredSessionSeconds()
+    ]);
+    const qrTime = timeSetting ? (parseInt(timeSetting.value, 10) || 10) : 10;
+    const sessionMinutes = totalSessionSeconds / 60;
+    const tokenCount = Math.max(1, Math.ceil(totalSessionSeconds / qrTime));
 
     // Generate random 16-character hex tokens
     const tokens = [];
@@ -216,14 +274,20 @@ router.post('/start-session', authenticateJWT, requireFacultyOnly, async (req, r
 
     const now = new Date();
     const createdAt = now.toISOString();
-    const expiresAt = new Date(now.getTime() + 2 * 60 * 1000).toISOString(); // 2 minutes
+    const expiresAt = new Date(now.getTime() + totalSessionSeconds * 1000).toISOString();
 
-    // Expire any previous active session of this faculty so only the newly generated session is active
+    // Expire any previous active QR or OTP session of this faculty so only the newly generated session is active
     try {
       await supabase.from('qr_sessions')
         .update({ expires_at: createdAt })
-        .eq('created_by_faculty_id', facultyId)
+        .in('created_by_faculty_id', facIdsToMatch)
         .gt('expires_at', createdAt);
+    } catch(e) {}
+    try {
+      await supabase.from('otp')
+        .update({ expire_time: createdAt })
+        .in('generated_by', facIdsToMatch)
+        .gt('expire_time', createdAt);
     } catch(e) {}
 
     let insertPayload = {
@@ -278,7 +342,9 @@ router.post('/start-session', authenticateJWT, requireFacultyOnly, async (req, r
         serverNow: Date.now(),
         tokens,
         qr_time: qrTime,
-        secondsLeft: 120,
+        session_seconds: totalSessionSeconds,
+        session_minutes: sessionMinutes,
+        secondsLeft: totalSessionSeconds,
         semester: result.semester || null,
         division: result.division || null,
         subject: result.subject || subject || null
@@ -357,17 +423,24 @@ router.get('/active', authenticateJWT, async (req, res) => {
   }
 });
 
-// GET today's QR sessions list (history)
+// GET today's QR sessions list (or all dates for a faculty when allDates=true)
 router.get('/today', authenticateJWT, requireAdminOrFaculty, async (req, res) => {
   const today = req.query.date || getLocalDateString();
+  const isAllDates = req.query.allDates === 'true';
   try {
     const { data: faculties } = await supabase.from('faculty').select('id, name');
     const facMap = new Map((faculties || []).map(f => [String(f.id), f.name]));
 
     let sessionsQuery = supabase.from('qr_sessions')
       .select('*')
-      .eq('date', today)
       .order('id', { ascending: false });
+    if (!isAllDates) {
+      sessionsQuery = sessionsQuery.eq('date', today);
+    } else if (req.query.startDate && req.query.endDate) {
+      sessionsQuery = sessionsQuery.gte('date', req.query.startDate).lte('date', req.query.endDate);
+    } else if (req.query.startDate) {
+      sessionsQuery = sessionsQuery.gte('date', req.query.startDate);
+    }
     const isFacultyRestricted = (req.user.role === 'faculty' && req.query.view !== 'admin') || req.query.view === 'faculty';
     if (isFacultyRestricted && req.query.all !== 'true') {
       const activeFacId = req.user.faculty_id || req.user.id;
@@ -400,13 +473,21 @@ router.get('/today', authenticateJWT, requireAdminOrFaculty, async (req, res) =>
       } catch (e) {}
     }
 
-    // Get count of checkins for each session
-    const sessionsWithCountRaw = await Promise.all(safeSessions.map(async (sess) => {
-      const { count } = await supabase.from('attendance')
-        .select('*', { count: 'exact', head: true })
-        .eq('qr_session_id', sess.id)
+    // Batch fetch check-in counts for all returned QR sessions in a single query
+    const sessIds = safeSessions.map(s => s.id).filter(Boolean);
+    const presentCountMap = new Map();
+    if (sessIds.length > 0) {
+      const { data: attRows } = await supabase.from('attendance')
+        .select('qr_session_id')
+        .in('qr_session_id', sessIds)
         .eq('status', 'Success');
+      (attRows || []).forEach(r => {
+        const key = String(r.qr_session_id);
+        presentCountMap.set(key, (presentCountMap.get(key) || 0) + 1);
+      });
+    }
 
+    const sessionsWithCountRaw = safeSessions.map((sess) => {
       const facultyName = facMap.get(String(sess.created_by_faculty_id)) || 'Faculty';
       const meta = localMeta[`qr_${sess.id}`] || {};
       const resolvedSem = sess.semester || meta.semester || null;
@@ -421,9 +502,9 @@ router.get('/today', authenticateJWT, requireAdminOrFaculty, async (req, res) =>
         subject: sess.subject || meta.subject || null,
         created_by_faculty_id: sess.created_by_faculty_id,
         faculty_name: facultyName,
-        presentCount: count || 0
+        presentCount: presentCountMap.get(String(sess.id)) || 0
       };
-    }));
+    });
 
     // Filter out orphaned 0-attendance sessions whose semester has 0 students left (e.g. old deleted semester)
     const sessionsWithCount = sessionsWithCountRaw.filter(sess => {

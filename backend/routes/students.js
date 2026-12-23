@@ -14,6 +14,27 @@ const {
 } = require('../utils/pendingDeletedStudents');
 
 const dataDir = path.join(__dirname, '../data');
+
+function cleanEnrollmentString(val) {
+  if (val === undefined || val === null) return '';
+  let str = String(val).trim();
+  if (!str) return '';
+
+  // Convert strict Excel numeric scientific notation without corrupting alphanumeric IDs like "24E101"
+  if (/^[-+]?\d+\.\d+[eE][+-]?\d+$|^[-+]?\d+[eE][+-]\d+$/.test(str)) {
+    const num = Number(str);
+    if (!isNaN(num) && isFinite(num)) {
+      str = Math.round(num).toString();
+    }
+  }
+
+  // Strip trailing .0 from purely numeric float strings from Excel
+  if (/^\d+\.0+$/.test(str)) {
+    str = str.replace(/\.0+$/, '');
+  }
+
+  return str.replace(/[^A-Za-z0-9]/g, '');
+}
 const studentExtraFieldsFilePath = path.join(dataDir, 'student_extra_fields.json');
 const sessionMetaFilePath = path.join(dataDir, 'session_meta.json');
 
@@ -523,8 +544,8 @@ router.post('/', authenticateJWT, requireAdmin, async (req, res) => {
   }
 
   const cleanEnroll = String(enrollment_no).trim();
-  if (!/^\d{10}$/.test(cleanEnroll)) {
-    return res.status(400).json({ error: 'Please enter valid 10-digit enrollment number' });
+  if (!/^[A-Za-z0-9]+$/.test(cleanEnroll)) {
+    return res.status(400).json({ error: 'Please enter a valid enrollment number (letters and digits only)' });
   }
 
   const cleanMobile = String(mobile).trim();
@@ -550,10 +571,11 @@ router.post('/', authenticateJWT, requireAdmin, async (req, res) => {
   try {
     const pendingDeletedIds = await getPendingDeletedIdSet();
 
-    // 1. Check if enrollment number already exists
+    // 1. Check if enrollment number (or case-insensitive username) already exists
     const { data: existingEnroll } = await supabase.from('students')
       .select('id, name, enrollment_no')
-      .eq('enrollment_no', cleanEnroll)
+      .or(`enrollment_no.eq.${cleanEnroll},username.eq.${username}`)
+      .limit(1)
       .maybeSingle();
 
     if (existingEnroll) {
@@ -1007,7 +1029,7 @@ router.post('/import', authenticateJWT, requireAdmin, async (req, res) => {
     const dbRollMap = new Map();
 
     for (const s of allDbStudents) {
-      if (s.enrollment_no) dbEnrollMap.set(String(s.enrollment_no).trim(), s);
+      if (s.enrollment_no) dbEnrollMap.set(String(s.enrollment_no).trim().toLowerCase(), s);
       if (s.mobile) dbMobileMap.set(String(s.mobile).trim(), s);
       if (s.email && String(s.email).trim()) dbEmailMap.set(String(s.email).trim().toLowerCase(), s);
       if (s.roll_no && s.semester && !pendingDeletedIds.has(String(s.id))) {
@@ -1042,15 +1064,10 @@ router.post('/import', authenticateJWT, requireAdmin, async (req, res) => {
         continue;
       }
 
-      let cleanEnroll = String(rawEnroll).trim();
-      if (cleanEnroll.includes('.') || cleanEnroll.includes('e') || cleanEnroll.includes('E')) {
-        const num = Number(cleanEnroll);
-        if (!isNaN(num)) cleanEnroll = Math.round(num).toString();
-      }
-      cleanEnroll = cleanEnroll.replace(/\D/g, '');
+      const cleanEnroll = cleanEnrollmentString(rawEnroll);
 
-      if (!cleanEnroll || !/^\d{10}$/.test(cleanEnroll)) {
-        errors.push(`Row ${rowNum} (${name}): Invalid Enrollment Number "${rawEnroll}". Enrollment number must be exactly 10 digits.`);
+      if (!cleanEnroll || !/^[A-Za-z0-9]+$/.test(cleanEnroll)) {
+        errors.push(`Row ${rowNum} (${name}): Invalid Enrollment Number "${rawEnroll}". Enrollment number can contain letters and digits only.`);
         continue;
       }
 
@@ -1083,9 +1100,11 @@ router.post('/import', authenticateJWT, requireAdmin, async (req, res) => {
       const cleanGender = normalizeStudentGender(student.gender);
       const cleanDob = normalizeStudentDob(student.dob);
 
+      const enrollKey = cleanEnroll.toLowerCase();
+
       // Check 1: In-file duplicate Enrollment No
-      if (fileEnrollMap.has(cleanEnroll)) {
-        const prev = fileEnrollMap.get(cleanEnroll);
+      if (fileEnrollMap.has(enrollKey)) {
+        const prev = fileEnrollMap.get(enrollKey);
         errors.push(`Row ${rowNum} (${name}): Duplicate Enrollment Number '${cleanEnroll}' in file (Same as Row ${prev.rowNum} - ${prev.name}).`);
         continue;
       }
@@ -1116,13 +1135,13 @@ router.post('/import', authenticateJWT, requireAdmin, async (req, res) => {
         fileRollMap.set(rollKey, { rowNum, name });
       }
 
-      fileEnrollMap.set(cleanEnroll, { rowNum, name });
+      fileEnrollMap.set(enrollKey, { rowNum, name });
       fileMobileMap.set(cleanMobile, { rowNum, name });
       if (cleanEmail) fileEmailMap.set(cleanEmail, { rowNum, name });
 
       // Check 5: Database duplicate Enrollment No
-      if (dbEnrollMap.has(cleanEnroll)) {
-        const existing = dbEnrollMap.get(cleanEnroll);
+      if (dbEnrollMap.has(enrollKey)) {
+        const existing = dbEnrollMap.get(enrollKey);
         errors.push(`Row ${rowNum} (${name}): Enrollment Number '${cleanEnroll}' already exists in database for student '${existing.name}'.`);
         continue;
       }

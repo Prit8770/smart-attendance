@@ -3,7 +3,8 @@ import {
   Users, KeyRound, QrCode, BarChart3, Download, Search, CheckCircle,
   XCircle, Clock, ShieldAlert, LogOut, RefreshCw, Sun, Moon, Menu, X, Folder, Calendar,
   ClipboardList, UserCheck, UserX, Smartphone, HandIcon, GraduationCap, User, Settings, MapPin, Plus, Trash2, Edit,
-  LayoutGrid, ChevronDown, FileText, Check, TrendingUp, RotateCcw, ArrowLeft, Paperclip
+  LayoutGrid, ChevronDown, FileText, Check, TrendingUp, RotateCcw, ArrowLeft, Paperclip,
+  Building2, BookOpen, Layers
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -13,8 +14,10 @@ import Swal from 'sweetalert2';
 import ToastContainer from './ToastContainer';
 import SearchableSemesterSelect from './SearchableSemesterSelect';
 import SemesterAttendanceMatrix from './SemesterAttendanceMatrix';
-import { compareSubjectSemRows, buildSubjectWiseReportRows, buildApprovedLeaveLookup, hasApprovedLeaveOnDate, mergeManualLogsIntoSessionMap } from '../utils/leaveReportHelper';
+import { compareSubjectSemRows, buildSubjectWiseReportRows, buildApprovedLeaveLookup, hasApprovedLeaveOnDate, mergeManualLogsIntoSessionMap, computeSessionsLeaveSummary, normalizeLeaveDate } from '../utils/leaveReportHelper';
 import DeleteConfirmModal from './DeleteConfirmModal';
+import SidebarCollapseButton from './SidebarCollapseButton';
+import SidebarNavSearch from './SidebarNavSearch';
 
 // Global Division Normalizer and Matcher Helpers
 const normalizeDiv = (d) => String(d || '').replace(/div/gi, '').trim().toUpperCase();
@@ -126,9 +129,13 @@ export default function FacultyDashboard({
   const [otpRemaining, setOtpRemaining] = useState(5);
   const [activeOtpDetails, setActiveOtpDetails] = useState(null);
   const [otpCountdown, setOtpCountdown] = useState(0);
+  const [otpTokenIndex, setOtpTokenIndex] = useState(0);
+  const [otpRotateTimer, setOtpRotateTimer] = useState(60);
   const [qrGenerationEnabled, setQrGenerationEnabled] = useState(true);
   const [qrDailyLimit, setQrDailyLimit] = useState(5);
   const [qrCodeTime, setQrCodeTime] = useState(10);
+  const [otpTimeMinutes, setOtpTimeMinutes] = useState(1);
+  const [sessionTimeMinutes, setSessionTimeMinutes] = useState(2);
   const [dashModalSem, setDashModalSem] = useState('');
   const [liveFeedSemFilter, setLiveFeedSemFilter] = useState('');
   const [selectedSemFolder, setSelectedSemFolder] = useState(null);
@@ -139,6 +146,7 @@ export default function FacultyDashboard({
   const [selectedSessionFolder, setSelectedSessionFolder] = useState(null);
   const [showEndSessionConfirmModal, setShowEndSessionConfirmModal] = useState(false);
   const [leaveDeleteConfirm, setLeaveDeleteConfirm] = useState({ isOpen: false, leaveId: null, studentName: '' });
+  const [leaveStatusConfirm, setLeaveStatusConfirm] = useState({ isOpen: false, leaveId: null, newStatus: '', studentName: '' });
 
   // Floating Mobile Hamburger Toggle Setting (ON/OFF)
   const [showFloatingMobileMenu, setShowFloatingMobileMenu] = useState(() => {
@@ -229,9 +237,22 @@ export default function FacultyDashboard({
     }
   };
 
-  const handleUpdateLeaveStatus = async (id, newStatus) => {
+  const handleUpdateLeaveStatus = (id, newStatus, studentName = 'this student') => {
+    setLeaveStatusConfirm({
+      isOpen: true,
+      leaveId: id,
+      newStatus,
+      studentName: studentName || 'this student'
+    });
+  };
+
+  const executeConfirmedLeaveStatus = async () => {
+    const { leaveId, newStatus } = leaveStatusConfirm;
+    setLeaveStatusConfirm({ isOpen: false, leaveId: null, newStatus: '', studentName: '' });
+    if (!leaveId || !newStatus) return;
+
     try {
-      const res = await fetch(`/api/leaves/${id}/status`, {
+      const res = await fetch(`/api/leaves/${leaveId}/status`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -299,10 +320,12 @@ export default function FacultyDashboard({
 
   const fetchQrSettings = async () => {
     try {
-      const [resSettings, resLimit, resTime] = await Promise.all([
+      const [resSettings, resLimit, resTime, resSessTime, resOtpTime] = await Promise.all([
         fetch('/api/qr/settings', { headers: { Authorization: `Bearer ${token}` } }),
         fetch('/api/qr/limit', { headers: { Authorization: `Bearer ${token}` } }),
-        fetch('/api/qr/time', { headers: { Authorization: `Bearer ${token}` } })
+        fetch('/api/qr/time', { headers: { Authorization: `Bearer ${token}` } }),
+        fetch('/api/qr/session-time', { headers: { Authorization: `Bearer ${token}` } }),
+        fetch('/api/otp/time', { headers: { Authorization: `Bearer ${token}` } })
       ]);
       if (resSettings.ok) {
         const data = await resSettings.json();
@@ -316,8 +339,18 @@ export default function FacultyDashboard({
         const data = await resTime.json();
         setQrCodeTime(data.time || 10);
       }
+      if (resSessTime && resSessTime.ok) {
+        const data = await resSessTime.json();
+        const sessSec = data.seconds || ((data.minutes || 2) * 60);
+        setSessionTimeMinutes(sessSec / 60);
+      }
+      if (resOtpTime && resOtpTime.ok) {
+        const data = await resOtpTime.json();
+        const sec = data.seconds || ((data.minutes || 1) * 60);
+        setOtpTimeMinutes(sec / 60);
+      }
     } catch (err) {
-      console.error('Error fetching QR settings:', err);
+      console.error('Error fetching QR/OTP settings:', err);
     }
   };
 
@@ -378,6 +411,7 @@ export default function FacultyDashboard({
     } catch (e) { }
     return [];
   });
+  const [facultyReportSessions, setFacultyReportSessions] = useState([]);
   const [dashModalSession, setDashModalSession] = useState('ALL');
 
   // Semester & Division selection before generating QR/OTP
@@ -589,14 +623,39 @@ export default function FacultyDashboard({
       if (resActiveOtp.ok) {
         const otpData = await resActiveOtp.json();
         if (otpData.active) {
+          const clockOffsetMs = otpData.serverNow ? (otpData.serverNow - Date.now()) : 0;
+          const rotIntSec = otpData.otp_time || ((otpTimeMinutes || 1) * 60);
+          const nowApprox = Date.now() + clockOffsetMs;
+          const startMs = new Date(otpData.generatedTime || 0).getTime();
+          const expiresMs = new Date(otpData.expireTime).getTime();
+          const elapsedMs = !isNaN(startMs) && startMs > 0 ? Math.max(0, nowApprox - startMs) : 0;
+          const tokensArr = (Array.isArray(otpData.otpTokens) && otpData.otpTokens.length > 0) ? otpData.otpTokens : [otpData.otp];
+          const syncIdx = Math.min(tokensArr.length - 1, Math.floor(elapsedMs / (rotIntSec * 1000)));
+          const syncRotateSec = rotIntSec - (Math.floor(elapsedMs / 1000) % rotIntSec);
+          const syncRemSec = !isNaN(expiresMs) ? Math.max(0, Math.ceil((expiresMs - nowApprox) / 1000)) : (otpData.secondsLeft || 0);
           setActiveOtpDetails({
+            id: otpData.id || null,
             otp: otpData.otp,
-            expireTime: otpData.expireTime
+            otpTokens: tokensArr,
+            otp_time: rotIntSec,
+            otp_minutes: otpData.otp_minutes || Math.max(1, Math.round(rotIntSec / 60)),
+            session_seconds: otpData.session_seconds || Math.round((otpData.session_minutes || sessionTimeMinutes || 2) * 60),
+            session_minutes: otpData.session_minutes || sessionTimeMinutes || 2,
+            generatedTime: otpData.generatedTime || null,
+            expireTime: otpData.expireTime,
+            clockOffsetMs,
+            semester: otpData.semester || null,
+            division: otpData.division || null,
+            subject: otpData.subject || null
           });
-          setOtpCountdown(otpData.secondsLeft);
+          setOtpTokenIndex(syncIdx);
+          setOtpRotateTimer(syncRotateSec);
+          setOtpCountdown(syncRemSec);
         } else {
           setActiveOtpDetails(null);
           setOtpCountdown(0);
+          setOtpTokenIndex(0);
+          setOtpRotateTimer(0);
         }
       }
 
@@ -645,9 +704,10 @@ export default function FacultyDashboard({
     }
   };
 
-  // Fetch Report Data
+  // Fetch Report Data & Faculty-Conducted Historical Sessions
   const fetchReportData = async () => {
     let query = '';
+    let sessionRangeQuery = '';
     if (reportType === 'today') {
       query = '?range=today';
     } else if (reportType === 'yesterday') {
@@ -658,28 +718,98 @@ export default function FacultyDashboard({
       query = '?range=last_month';
     } else if (reportType === 'monthly') {
       const d = new Date();
-      const startOfMonth = new Date(d.getFullYear(), d.getMonth(), 1).toISOString().split('T')[0];
-      const todayStr = d.toISOString().split('T')[0];
+      const startOfMonth = getLocalDateStr(new Date(d.getFullYear(), d.getMonth(), 1));
+      const todayStr = getLocalDateStr(d);
       query = `?startDate=${startOfMonth}&endDate=${todayStr}`;
+      sessionRangeQuery = `startDate=${startOfMonth}&endDate=${todayStr}&`;
     } else if (reportType === 'student_wise') {
       query = `?studentId=${reportStudentId}`;
     } else if (reportType === 'subject_date_wise' || reportType === 'semester_date_wise') {
       if (reportStartDate && reportEndDate) {
         query = `?startDate=${reportStartDate}&endDate=${reportEndDate}`;
+        sessionRangeQuery = `startDate=${reportStartDate}&endDate=${reportEndDate}&`;
       } else if (reportStartDate) {
         query = `?date=${reportStartDate}`;
+        sessionRangeQuery = `startDate=${reportStartDate}&endDate=${reportStartDate}&`;
       }
     }
 
     try {
       const fullQuery = `${query}${query ? '&' : '?'}view=faculty`;
-      const res = await fetch(`/api/attendance/reports${fullQuery}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
+      const [repRes, qrSessRes, otpSessRes] = await Promise.all([
+        fetch(`/api/attendance/reports${fullQuery}`, {
+          headers: { Authorization: `Bearer ${token}` }
+        }),
+        fetch(`/api/qr/today?${sessionRangeQuery}allDates=true&view=faculty`, {
+          headers: { Authorization: `Bearer ${token}` }
+        }),
+        fetch(`/api/otp/today?${sessionRangeQuery}allDates=true&view=faculty`, {
+          headers: { Authorization: `Bearer ${token}` }
+        })
+      ]);
+      if (repRes.ok) {
+        const data = await repRes.json();
         setReportData(data);
       }
+
+      let histQr = [];
+      let histOtp = [];
+      if (qrSessRes.ok) {
+        const qData = await qrSessRes.json();
+        histQr = Array.isArray(qData) ? qData : [];
+      }
+      if (otpSessRes.ok) {
+        const oData = await otpSessRes.json();
+        histOtp = Array.isArray(oData?.otps) ? oData.otps : (Array.isArray(oData) ? oData : []);
+      }
+
+      const normalizeSessionMeta = (idKey, raw) => {
+        let sem = raw.semester;
+        let div = raw.division;
+        let subj = raw.subject;
+        try {
+          const cached = localStorage.getItem(idKey);
+          if (cached) {
+            const parsed = JSON.parse(cached);
+            if (!sem) sem = parsed.semester;
+            if (!div) div = parsed.division;
+            if (!subj) subj = parsed.subject;
+          }
+        } catch (e) { }
+        return { sem: sem || null, div: div || null, subj: subj || null };
+      };
+
+      const mappedQr = histQr.map(s => {
+        const meta = normalizeSessionMeta(`qr_target_${s.id}`, s);
+        return {
+          id: `qr_${s.id}`,
+          qr_session_id: s.id,
+          otp_id: null,
+          type: 'QR',
+          date: s.date || getLocalDateStr(s.created_at),
+          created_at: s.created_at,
+          semester: meta.sem,
+          division: meta.div,
+          subject: meta.subj
+        };
+      });
+
+      const mappedOtp = histOtp.map(s => {
+        const meta = normalizeSessionMeta(`otp_target_${s.id}`, s);
+        return {
+          id: `otp_${s.id}`,
+          qr_session_id: null,
+          otp_id: s.id,
+          type: 'OTP',
+          date: s.date || getLocalDateStr(s.generated_time),
+          created_at: s.generated_time || s.date,
+          semester: meta.sem,
+          division: meta.div,
+          subject: meta.subj
+        };
+      });
+
+      setFacultyReportSessions([...mappedQr, ...mappedOtp]);
     } catch (err) {
       console.error('Error fetching report data:', err);
     }
@@ -1167,10 +1297,16 @@ export default function FacultyDashboard({
   const executeEndCurrentQrSession = async () => {
     setShowEndSessionConfirmModal(false);
     try {
-      await fetch('/api/qr/end', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      await Promise.all([
+        fetch('/api/qr/end', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` }
+        }),
+        fetch('/api/otp/end', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` }
+        })
+      ]);
     } catch (e) { }
     setActiveQrSessionDetails(null);
     setActiveOtpDetails(null);
@@ -1178,6 +1314,7 @@ export default function FacultyDashboard({
     setOtpCountdown(0);
     showToast('The live attendance session has been ended successfully.', 'success');
     fetchStats();
+    fetchTodaySessions();
   };
 
   // Timers for QR and OTP (wall-clock synced with server createdAt so rotating QR matches backend strictly)
@@ -1218,21 +1355,44 @@ export default function FacultyDashboard({
   }, [activeQrSessionDetails, qrCodeTime]);
 
   useEffect(() => {
-    let otpTimerInterval;
-    if (activeOtpDetails && otpCountdown > 0) {
-      otpTimerInterval = setInterval(() => {
-        setOtpCountdown(prev => {
-          if (prev <= 1) {
-            setActiveOtpDetails(null);
-            fetchStats();
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-    }
+    if (!activeOtpDetails) return;
+
+    const syncOtpTimer = () => {
+      const ROTATE_INTERVAL = activeOtpDetails?.otp_time || ((otpTimeMinutes || 1) * 60);
+      const tokensArr = (Array.isArray(activeOtpDetails?.otpTokens) && activeOtpDetails.otpTokens.length > 0)
+        ? activeOtpDetails.otpTokens
+        : [activeOtpDetails?.otp];
+      const totalTokens = tokensArr.length || 1;
+      const clockOffsetMs = activeOtpDetails?.clockOffsetMs || 0;
+      const approxNow = Date.now() + clockOffsetMs;
+      const startMs = new Date(activeOtpDetails.generatedTime || 0).getTime();
+      const expiresMs = new Date(activeOtpDetails.expireTime).getTime();
+
+      if (isNaN(expiresMs)) return;
+
+      if (approxNow >= expiresMs) {
+        setActiveOtpDetails(null);
+        setOtpCountdown(0);
+        setOtpRotateTimer(0);
+        setOtpTokenIndex(0);
+        fetchStats();
+        return;
+      }
+
+      const elapsedMs = !isNaN(startMs) && startMs > 0 ? Math.max(0, approxNow - startMs) : 0;
+      const nextIdx = Math.min(totalTokens - 1, Math.floor(elapsedMs / (ROTATE_INTERVAL * 1000)));
+      const nextRotateSec = ROTATE_INTERVAL - (Math.floor(elapsedMs / 1000) % ROTATE_INTERVAL);
+      const nextRemSec = Math.max(0, Math.ceil((expiresMs - approxNow) / 1000));
+
+      setOtpTokenIndex(prev => (prev === nextIdx ? prev : nextIdx));
+      setOtpRotateTimer(prev => (prev === nextRotateSec ? prev : nextRotateSec));
+      setOtpCountdown(prev => (prev === nextRemSec ? prev : nextRemSec));
+    };
+
+    syncOtpTimer();
+    const otpTimerInterval = setInterval(syncOtpTimer, 250);
     return () => clearInterval(otpTimerInterval);
-  }, [activeOtpDetails, otpCountdown]);
+  }, [activeOtpDetails, otpTimeMinutes]);
 
   // QR Code Rendering Effect - activeTab aur dashModal bhi dependency mein hain
   // Taaki jab user tab switch karke wapas aaye, QR turant render ho
@@ -1368,6 +1528,38 @@ export default function FacultyDashboard({
 
   // Synchronized faculty assigned semesters
   const facultyAssignedSemesters = assignedSemesters;
+
+  // Keep report semester dropdown synced to this faculty's assigned semesters
+  useEffect(() => {
+    if (facultyAssignedSemesters.length > 0) {
+      const curSem = String(reportSemFilter || '').replace(/\D/g, '').trim();
+      if (!facultyAssignedSemesters.includes(curSem)) {
+        setReportSemFilter(facultyAssignedSemesters[0]);
+      }
+    }
+  }, [assignedSemestersKey]);
+
+  // Merge today's sessions and all-date report sessions started by this faculty
+  const combinedFacultySessions = React.useMemo(() => {
+    const sessById = new Map();
+    [...(facultyReportSessions || []), ...(facultySessionsToday || [])].forEach(sess => {
+      if (!sess) return;
+      const key = sess.qr_session_id
+        ? `qr_${sess.qr_session_id}`
+        : (sess.otp_id ? `otp_${sess.otp_id}` : String(sess.id || ''));
+      if (!key) return;
+      const prev = sessById.get(key) || {};
+      sessById.set(key, {
+        ...prev,
+        ...sess,
+        semester: sess.semester || prev.semester || null,
+        division: sess.division || prev.division || null,
+        subject: sess.subject || prev.subject || null,
+        date: sess.date || prev.date || getLocalDateStr(sess.created_at || prev.created_at)
+      });
+    });
+    return Array.from(sessById.values());
+  }, [facultyReportSessions, facultySessionsToday]);
 
   // Semesters shown in Start QR/OTP Session modal: must BOTH have enrolled students AND at least one subject assigned to this faculty
   const sessionEligibleSemesters = React.useMemo(() => {
@@ -2122,6 +2314,8 @@ export default function FacultyDashboard({
         try { localStorage.setItem(`qr_target_${data.session.id}`, JSON.stringify({ semester: sem, division: div, subject: subj })); } catch (e) { }
         const clockOffsetMs = data.session.serverNow ? (data.session.serverNow - Date.now()) : 0;
         const rotTime = data.session.qr_time || qrCodeTime || 10;
+        setActiveOtpDetails(null);
+        setOtpCountdown(0);
         setActiveQrSessionDetails({ ...data.session, clockOffsetMs, semester: sem, division: div, subject: subj });
         setQrSessionTimer(data.session.secondsLeft || 120);
         setTokenIndex(0);
@@ -2151,17 +2345,24 @@ export default function FacultyDashboard({
       const data = await res.json();
       if (res.ok) {
         try { localStorage.setItem(`otp_target_${data.otp.id}`, JSON.stringify({ semester: sem, division: div, subject: subj })); } catch (e) { }
-        setActiveOtpDetails({ ...data.otp, semester: sem, division: div, subject: subj });
-        setOtpCountdown(120);
+        const clockOffsetMs = data.otp.serverNow ? (data.otp.serverNow - Date.now()) : 0;
+        const rotIntSec = data.otp.otp_time || ((otpTimeMinutes || 1) * 60);
+        setActiveQrSessionDetails(null);
+        setQrSessionTimer(0);
+        setActiveOtpDetails({ ...data.otp, clockOffsetMs, semester: sem, division: div, subject: subj });
+        setOtpTokenIndex(0);
+        setOtpRotateTimer(rotIntSec);
+        setOtpCountdown(data.otp.secondsLeft || ((sessionTimeMinutes || 2) * 60));
         setOtpRemaining(prev => Math.max(0, prev - 1));
         fetchStats();
         fetchTodaySessions();
         setActiveTab('otp'); // Switch to view code
       } else {
-        alert(data.error || 'Failed to generate OTP');
+        showToast(data.error || 'Failed to generate OTP', 'error');
       }
     } catch (err) {
       console.error('Error generating OTP:', err);
+      showToast('Network error generating OTP', 'error');
     }
   };
 
@@ -3124,41 +3325,53 @@ export default function FacultyDashboard({
                     </div>
                   )}
 
-                  {activeOtpDetails && (
-                    <div style={{ textAlign: 'center' }}>
-                      <div style={{
-                        display: 'inline-block', padding: '5px 16px', borderRadius: '20px',
-                        background: '#dbeafe', border: '1px solid #93c5fd',
-                        color: '#1d4ed8', fontSize: '0.8rem', fontWeight: '800', marginBottom: '12px'
-                      }}>STATIC OTP CODE</div>
-                      {activeOtpDetails.semester && (
-                        <div style={{ fontSize: '0.9rem', fontWeight: '700', color: '#334155', marginBottom: '16px' }}>
-                          Target: Sem {activeOtpDetails.semester} {(activeOtpDetails.division && activeOtpDetails.division !== 'ALL') ? `• Div ${activeOtpDetails.division}` : '• All Divisions'}
-                        </div>
-                      )}
-                      <div style={{
-                        fontSize: '3.2rem', fontWeight: '800', letterSpacing: '10px',
-                        color: '#2563eb', fontFamily: 'monospace', margin: '20px 0'
-                      }}>{activeOtpDetails.otp}</div>
-                      <div style={{ fontSize: '0.9rem', color: '#475569', marginBottom: '6px' }}>
-                        Expires in
-                      </div>
-                      <div style={{ fontSize: '2.2rem', fontWeight: '800', color: '#d97706' }}>
-                        {otpCountdown}s
-                      </div>
-                      <div style={{
-                        marginTop: '16px', height: '6px', borderRadius: '10px',
-                        background: '#e2e8f0', overflow: 'hidden'
-                      }}>
+                  {activeOtpDetails && (() => {
+                    const modalOtpTokens = (Array.isArray(activeOtpDetails.otpTokens) && activeOtpDetails.otpTokens.length > 0)
+                      ? activeOtpDetails.otpTokens
+                      : [activeOtpDetails.otp];
+                    const modalCurrentOtp = modalOtpTokens[Math.min(otpTokenIndex, modalOtpTokens.length - 1)] || activeOtpDetails.otp;
+                    const modalTotalSecs = activeOtpDetails.session_seconds || Math.round((activeOtpDetails.session_minutes || sessionTimeMinutes || 2) * 60);
+                    return (
+                      <div style={{ textAlign: 'center' }}>
                         <div style={{
-                          height: '100%', borderRadius: '10px',
-                          background: 'linear-gradient(90deg, #2563eb, #9333ea)',
-                          width: `${Math.min(100, (otpCountdown / 300) * 100)}%`,
-                          transition: 'width 1s linear'
-                        }} />
+                          display: 'inline-block', padding: '5px 16px', borderRadius: '20px',
+                          background: '#dbeafe', border: '1px solid #93c5fd',
+                          color: '#1d4ed8', fontSize: '0.8rem', fontWeight: '800', marginBottom: '12px'
+                        }}>{modalOtpTokens.length > 1 ? 'ROTATING OTP SESSION' : 'LIVE OTP SESSION'}</div>
+                        {activeOtpDetails.semester && (
+                          <div style={{ fontSize: '0.9rem', fontWeight: '700', color: '#334155', marginBottom: '16px' }}>
+                            Target: Sem {activeOtpDetails.semester} {(activeOtpDetails.division && activeOtpDetails.division !== 'ALL') ? `• Div ${activeOtpDetails.division}` : '• All Divisions'} {activeOtpDetails.subject ? `• 📚 ${activeOtpDetails.subject}` : ''}
+                          </div>
+                        )}
+                        <div style={{
+                          fontSize: '3.2rem', fontWeight: '800', letterSpacing: '10px',
+                          color: '#2563eb', fontFamily: 'monospace', margin: '20px 0'
+                        }}>{modalCurrentOtp}</div>
+                        {modalOtpTokens.length > 1 && (
+                          <div style={{ fontSize: '0.88rem', color: '#475569', marginBottom: '8px' }}>
+                            Code <strong style={{ color: '#0f172a' }}>{otpTokenIndex + 1}</strong> of {modalOtpTokens.length} • Regenerates in <strong>{Math.floor(otpRotateTimer / 60)}:{String(otpRotateTimer % 60).padStart(2, '0')}</strong>
+                          </div>
+                        )}
+                        <div style={{ fontSize: '0.9rem', color: '#475569', marginBottom: '6px' }}>
+                          Expires in
+                        </div>
+                        <div style={{ fontSize: '2.2rem', fontWeight: '800', color: '#d97706' }}>
+                          {Math.floor(otpCountdown / 60)}:{String(otpCountdown % 60).padStart(2, '0')}
+                        </div>
+                        <div style={{
+                          marginTop: '16px', height: '6px', borderRadius: '10px',
+                          background: '#e2e8f0', overflow: 'hidden'
+                        }}>
+                          <div style={{
+                            height: '100%', borderRadius: '10px',
+                            background: 'linear-gradient(90deg, #2563eb, #9333ea)',
+                            width: `${Math.min(100, (otpCountdown / modalTotalSecs) * 100)}%`,
+                            transition: 'width 1s linear'
+                          }} />
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    );
+                  })()}
                 </>
               )}
             </div>
@@ -3166,6 +3379,7 @@ export default function FacultyDashboard({
         )}
         {/* Left Sidebar (Photo 2 EduMark Style) */}
         <aside className={`admin-sidebar ${mobileMenuOpen ? 'open' : ''}`}>
+          <SidebarCollapseButton />
           {/* Top Left Logo Box (Photo 2 Logo) */}
           <div className="admin-sidebar-brand">
             <div className="admin-logo-box">
@@ -3179,6 +3393,7 @@ export default function FacultyDashboard({
 
           {/* Navigation Items (Photo 2 Style) */}
           <nav className="admin-sidebar-nav">
+            <SidebarNavSearch placeholder="Search..." />
             <button
               className={`admin-nav-item ${activeTab === 'dashboard' ? 'active' : ''}`}
               onClick={() => { setActiveTab('dashboard'); setMobileMenuOpen(false); }}
@@ -3253,6 +3468,7 @@ export default function FacultyDashboard({
             {canSwitchRole && roleMenuOpen && (
               <div
                 ref={roleMenuRef}
+                className="admin-role-menu-popup"
                 style={{
                   position: 'absolute',
                   bottom: 'calc(100% + 8px)',
@@ -3371,7 +3587,7 @@ export default function FacultyDashboard({
                         justifyContent: 'center',
                         marginLeft: '6px',
                         color: '#ffffff',
-                        transform: roleMenuOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                        transform: roleMenuOpen ? 'rotate(90deg)' : 'rotate(-90deg)',
                         transition: 'transform 0.2s ease',
                         flexShrink: 0
                       }}
@@ -3782,16 +3998,16 @@ export default function FacultyDashboard({
                       <button
                         onClick={() => openSemesterModal('otp')}
                         className="btn btn-secondary"
-                        disabled={!!activeQrSessionDetails || !!activeOtpDetails || otpRemaining === 0}
+                        disabled={!!activeQrSessionDetails || !!activeOtpDetails || !qrGenerationEnabled || otpRemaining === 0}
                         style={{ flex: 1, gap: '8px' }}
                       >
                         <KeyRound size={18} />
-                        Generate OTP ({otpRemaining} Left)
+                        Generate OTP
                       </button>
                     </div>
                     {otpRemaining === 0 && (
                       <p style={{ color: '#ef4444', fontSize: '0.8rem', marginTop: '10px', textAlign: 'center' }}>
-                        Daily maximum limit of 5 OTP sessions reached.
+                        Daily maximum limit of {qrDailyLimit} OTP session{qrDailyLimit === 1 ? '' : 's'} reached.
                       </p>
                     )}
                     {qrSessionsRunCount >= qrDailyLimit && (
@@ -3801,7 +4017,7 @@ export default function FacultyDashboard({
                     )}
                     {!qrGenerationEnabled && (
                       <p style={{ color: '#ef4444', fontSize: '0.82rem', marginTop: '10px', textAlign: 'center', fontWeight: '500' }}>
-                        ⚠️ QR attendance session generation is currently disabled by Admin.
+                        ⚠️ QR &amp; OTP attendance session generation is currently disabled by Admin.
                       </p>
                     )}
                   </div>
@@ -3834,11 +4050,11 @@ export default function FacultyDashboard({
                       <button
                         onClick={() => openSemesterModal('otp')}
                         className="btn btn-secondary"
-                        disabled={!!activeQrSessionDetails || !!activeOtpDetails || otpRemaining === 0}
+                        disabled={!!activeQrSessionDetails || !!activeOtpDetails || !qrGenerationEnabled || otpRemaining === 0}
                         style={{ gap: '8px', padding: '10px 20px' }}
                       >
                         <KeyRound size={18} />
-                        Generate OTP ({otpRemaining} Left)
+                        Generate OTP
                       </button>
                     </div>
                   </div>
@@ -3849,11 +4065,11 @@ export default function FacultyDashboard({
                       QR Sessions Today: <strong style={{ color: qrSessionsRunCount >= qrDailyLimit ? '#ef4444' : '#4ade80' }}>{qrSessionsRunCount} / {qrDailyLimit}</strong> ({remainingQrSessions > 0 ? `${remainingQrSessions} remaining` : 'Limit reached'})
                     </span>
                     <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                      OTP Remaining Today: <strong style={{ color: otpRemaining === 0 ? '#ef4444' : '#60a5fa' }}>{otpRemaining}</strong>
+                      OTP Remaining Today: <strong style={{ color: otpRemaining === 0 ? '#ef4444' : '#60a5fa' }}>{otpRemaining} / {qrDailyLimit}</strong>
                     </span>
                     {!qrGenerationEnabled && (
                       <span style={{ fontSize: '0.82rem', color: '#ef4444', fontWeight: '600' }}>
-                        ⚠️ QR session generation disabled by Admin
+                        ⚠️ QR &amp; OTP session generation disabled by Admin
                       </span>
                     )}
                   </div>
@@ -3988,69 +4204,147 @@ export default function FacultyDashboard({
                           End Current Session
                         </button>
                       </div>
-                    ) : activeOtpDetails ? (
-                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '18px', width: '100%' }}>
-                        <div style={{
-                          display: 'inline-block', padding: '6px 20px', borderRadius: '20px',
-                          background: 'rgba(37,99,235,0.15)', border: '1px solid rgba(37,99,235,0.4)',
-                          color: '#60a5fa', fontSize: '0.85rem', fontWeight: '700', letterSpacing: '0.03em'
-                        }}>
-                          STATIC OTP SESSION
-                        </div>
-
-                        {activeOtpDetails.semester && (
-                          <div style={{ fontSize: '0.92rem', fontWeight: '600', color: 'var(--text-secondary)', textAlign: 'center' }}>
-                            Sem {activeOtpDetails.semester} {(activeOtpDetails.division && activeOtpDetails.division !== 'ALL') ? `• Div ${activeOtpDetails.division}` : '• All Divisions'} {activeOtpDetails.subject ? `• 📚 ${activeOtpDetails.subject}` : ''}
-                          </div>
-                        )}
-
-                        <div style={{
-                          fontSize: '3.5rem', fontWeight: '800', letterSpacing: '14px',
-                          color: '#60a5fa', fontFamily: 'monospace', margin: '16px 0',
-                          background: 'rgba(59, 130, 246, 0.1)', padding: '18px 36px', borderRadius: '20px',
-                          border: '1.5px dashed rgba(59, 130, 246, 0.4)'
-                        }}>
-                          {activeOtpDetails.otp}
-                        </div>
-
-                        <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', maxWidth: '500px', fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: '600', marginBottom: '12px' }}>
-                          <span>OTP Expiry Remaining:</span>
-                          <span style={{ color: '#f59e0b', fontFamily: 'monospace', fontSize: '1.2rem', fontWeight: '700' }}>
-                            {Math.floor(otpCountdown / 60)}:{String(otpCountdown % 60).padStart(2, '0')}
-                          </span>
-                        </div>
-
-                        {/* End Current Session Button (Red Glass Style) */}
-                        <button
-                          type="button"
-                          onClick={handleEndCurrentQrSession}
-                          style={{
-                            width: '100%',
-                            maxWidth: '440px',
-                            padding: '13px 24px',
-                            borderRadius: '14px',
-                            border: '1.5px solid rgba(239, 68, 68, 0.45)',
-                            background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.14) 0%, rgba(220, 38, 38, 0.26) 100%)',
-                            backdropFilter: 'blur(16px)',
-                            WebkitBackdropFilter: 'blur(16px)',
-                            color: '#ef4444',
-                            fontSize: '0.94rem',
+                    ) : activeOtpDetails ? (() => {
+                      const otpTokensArr = (Array.isArray(activeOtpDetails.otpTokens) && activeOtpDetails.otpTokens.length > 0)
+                        ? activeOtpDetails.otpTokens
+                        : [activeOtpDetails.otp];
+                      const currentLiveOtp = otpTokensArr[Math.min(otpTokenIndex, otpTokensArr.length - 1)] || activeOtpDetails.otp;
+                      const isRotatingOtp = otpTokensArr.length > 1;
+                      const otpIntervalSec = activeOtpDetails.otp_time || Math.round((otpTimeMinutes || 1) * 60);
+                      const otpMinsPart = Math.floor(otpIntervalSec / 60);
+                      const otpSecsPart = otpIntervalSec % 60;
+                      const otpIntervalLabel = (otpMinsPart > 0 && otpSecsPart > 0)
+                        ? `${otpMinsPart} min ${otpSecsPart} sec`
+                        : (otpMinsPart > 0 ? `${otpMinsPart} min` : `${otpSecsPart} sec`);
+                      return (
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '14px', width: '100%' }}>
+                          <div style={{
+                            display: 'inline-block',
+                            padding: '6px 22px',
+                            borderRadius: '30px',
+                            background: 'rgba(37, 99, 235, 0.14)',
+                            border: '1px solid rgba(59, 130, 246, 0.4)',
+                            color: '#3b82f6',
+                            fontSize: '0.82rem',
                             fontWeight: '700',
-                            letterSpacing: '0.02em',
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
+                            letterSpacing: '0.06em',
+                            textTransform: 'uppercase'
+                          }}>
+                            {isRotatingOtp ? 'ROTATING OTP SESSION' : 'LIVE OTP SESSION'}
+                          </div>
+
+                          <div style={{ fontSize: '0.98rem', fontWeight: '600', color: 'var(--text-primary)', textAlign: 'center', marginBottom: '4px' }}>
+                            Target: Sem {activeOtpDetails.semester || '1'} • {(activeOtpDetails.division && activeOtpDetails.division !== 'ALL') ? `Div ${activeOtpDetails.division}` : 'All Divisions'} {activeOtpDetails.subject ? `• 📚 ${activeOtpDetails.subject}` : ''}
+                          </div>
+
+                          {/* White Rounded Box for 6-Digit OTP */}
+                          <div style={{
+                            padding: isMobile ? '22px 20px' : '28px 44px',
+                            background: '#ffffff',
+                            borderRadius: '24px',
+                            display: 'flex',
+                            flexDirection: 'column',
                             justifyContent: 'center',
-                            gap: '8px',
-                            transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
-                            boxShadow: '0 4px 20px -2px rgba(239, 68, 68, 0.22), inset 0 1px 1px 0 rgba(255, 255, 255, 0.35)'
-                          }}
-                        >
-                          <XCircle size={17} style={{ strokeWidth: 2.3 }} />
-                          End Current Session
-                        </button>
-                      </div>
-                    ) : (
+                            alignItems: 'center',
+                            boxShadow: '0 12px 36px rgba(37, 99, 235, 0.22)',
+                            border: '1px solid rgba(59, 130, 246, 0.2)',
+                            marginBottom: '8px',
+                            minWidth: isMobile ? '240px' : '300px'
+                          }}>
+                            <span style={{ fontSize: '0.74rem', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: '8px' }}>
+                              6-Digit Attendance OTP
+                            </span>
+                            <div style={{
+                              fontSize: isMobile ? '2.4rem' : '3.3rem',
+                              fontWeight: '800',
+                              letterSpacing: isMobile ? '8px' : '12px',
+                              paddingLeft: isMobile ? '8px' : '12px',
+                              color: '#0f172a',
+                              fontFamily: 'monospace'
+                            }}>
+                              {currentLiveOtp}
+                            </div>
+                          </div>
+
+                          {/* Stats Row: Session Expires & OTP Regenerates */}
+                          <div style={{ display: 'flex', justifyContent: 'center', gap: isRotatingOtp ? '48px' : '0px', width: '100%', marginBottom: '4px' }}>
+                            <div style={{ textAlign: 'center' }}>
+                              <span style={{ fontSize: '0.82rem', color: '#94a3b8', fontWeight: '600', display: 'block', marginBottom: '4px' }}>
+                                Session Expires
+                              </span>
+                              <div style={{ fontSize: '1.8rem', fontWeight: '800', color: 'var(--text-primary)', fontFamily: "'Inter', sans-serif" }}>
+                                {Math.floor(otpCountdown / 60)}:{String(otpCountdown % 60).padStart(2, '0')}
+                              </div>
+                            </div>
+
+                            {isRotatingOtp && (
+                              <div style={{ textAlign: 'center' }}>
+                                <span style={{ fontSize: '0.82rem', color: '#94a3b8', fontWeight: '600', display: 'block', marginBottom: '4px' }}>
+                                  OTP Regenerates
+                                </span>
+                                <div style={{ fontSize: '1.8rem', fontWeight: '800', color: 'var(--text-primary)', fontFamily: "'Inter', sans-serif" }}>
+                                  {Math.floor(otpRotateTimer / 60)}:{String(otpRotateTimer % 60).padStart(2, '0')}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', textAlign: 'center', margin: '0 0 12px 0' }}>
+                            {isRotatingOtp
+                              ? `OTP code ${otpTokenIndex + 1} of ${otpTokensArr.length} is active (regenerates every ${otpIntervalLabel}). Keep this screen visible to the class.`
+                              : `Students in Sem ${activeOtpDetails.semester || '1'}${(activeOtpDetails.division && activeOtpDetails.division !== 'ALL') ? ` (Div ${activeOtpDetails.division})` : ''} can enter this OTP in their Student Portal.`}
+                          </p>
+
+                          {/* End Current Session Button (Red Glass Style) */}
+                          <button
+                            type="button"
+                            onClick={handleEndCurrentQrSession}
+                            style={{
+                              width: '100%',
+                              maxWidth: '440px',
+                              padding: '13px 24px',
+                              borderRadius: '14px',
+                              border: '1.5px solid rgba(239, 68, 68, 0.45)',
+                              background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.14) 0%, rgba(220, 38, 38, 0.26) 100%)',
+                              backdropFilter: 'blur(16px)',
+                              WebkitBackdropFilter: 'blur(16px)',
+                              color: '#ef4444',
+                              fontSize: '0.94rem',
+                              fontWeight: '700',
+                              letterSpacing: '0.02em',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '8px',
+                              transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+                              boxShadow: '0 4px 20px -2px rgba(239, 68, 68, 0.22), inset 0 1px 1px 0 rgba(255, 255, 255, 0.35)'
+                            }}
+                            onMouseEnter={(e) => {
+                              e.currentTarget.style.background = 'linear-gradient(135deg, rgba(239, 68, 68, 0.26) 0%, rgba(220, 38, 38, 0.42) 100%)';
+                              e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.75)';
+                              e.currentTarget.style.boxShadow = '0 6px 24px -2px rgba(239, 68, 68, 0.42), inset 0 1px 1px 0 rgba(255, 255, 255, 0.5)';
+                              e.currentTarget.style.transform = 'translateY(-1px)';
+                              e.currentTarget.style.color = '#ef4444';
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.background = 'linear-gradient(135deg, rgba(239, 68, 68, 0.14) 0%, rgba(220, 38, 38, 0.26) 100%)';
+                              e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.45)';
+                              e.currentTarget.style.boxShadow = '0 4px 20px -2px rgba(239, 68, 68, 0.22), inset 0 1px 1px 0 rgba(255, 255, 255, 0.35)';
+                              e.currentTarget.style.transform = 'translateY(0)';
+                              e.currentTarget.style.color = '#ef4444';
+                            }}
+                            onMouseDown={(e) => {
+                              e.currentTarget.style.transform = 'translateY(1px) scale(0.99)';
+                              e.currentTarget.style.color = '#ef4444';
+                            }}
+                          >
+                            <XCircle size={17} style={{ strokeWidth: 2.3 }} />
+                            End Current Session
+                          </button>
+                        </div>
+                      );
+                    })() : (
                       <div style={{ textAlign: 'center', padding: '40px 10px', width: '100%' }}>
                         <div style={{ width: '84px', height: '84px', borderRadius: '50%', background: 'rgba(251, 191, 36, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px', border: '1px solid rgba(251, 191, 36, 0.2)' }}>
                           <QrCode size={42} color="#a855f7" />
@@ -4125,14 +4419,13 @@ export default function FacultyDashboard({
                         onChange={(e) => setReportSemFilter(e.target.value)}
                         style={styles.selectInput}
                       >
-                        <option value="1" style={{ color: '#000' }}>Semester 1</option>
-                        <option value="2" style={{ color: '#000' }}>Semester 2</option>
-                        <option value="3" style={{ color: '#000' }}>Semester 3</option>
-                        <option value="4" style={{ color: '#000' }}>Semester 4</option>
-                        <option value="5" style={{ color: '#000' }}>Semester 5</option>
-                        <option value="6" style={{ color: '#000' }}>Semester 6</option>
-                        <option value="7" style={{ color: '#000' }}>Semester 7</option>
-                        <option value="8" style={{ color: '#000' }}>Semester 8</option>
+                        {facultyAssignedSemesters.length > 0 ? (
+                          facultyAssignedSemesters.map(sem => (
+                            <option key={sem} value={sem} style={{ color: '#000' }}>Semester {sem}</option>
+                          ))
+                        ) : (
+                          <option value="" style={{ color: '#000' }}>No Assigned Semester</option>
+                        )}
                       </select>
                     </div>
                   )}
@@ -4190,7 +4483,1049 @@ export default function FacultyDashboard({
                   )}
                 </div>
 
-                {/* Reports charts and analytics cards removed */}
+                {/* Faculty Assigned Summary Cards (Total Assign Department, Subject, Semester) */}
+                {(() => {
+                  const deptSet = new Set();
+                  const addDeptTokens = (rawVal) => {
+                    if (!rawVal) return;
+                    const cleanStr = String(rawVal).split('||SUB:')[0].trim();
+                    if (!cleanStr) return;
+                    cleanStr.split(/[,/&]+/).forEach(part => {
+                      const trimmed = part.trim().toUpperCase();
+                      if (trimmed && trimmed !== '-' && trimmed !== 'ALL') {
+                        deptSet.add(trimmed);
+                      }
+                    });
+                  };
+
+                  addDeptTokens(activeUser?.department || user?.department || fetchedFacultyUser?.department);
+                  (allFacultySubjects || []).forEach(sub => {
+                    if (!sub) return;
+                    addDeptTokens(sub.department || sub.departmentName || sub.dept || sub.course);
+                  });
+
+                  const assignedDepartmentsCount = deptSet.size;
+                  const assignedSubjectsCount = (uniqueSubjectList && uniqueSubjectList.length > 0)
+                    ? uniqueSubjectList.length
+                    : (allFacultySubjects?.length || 0);
+                  const assignedSemestersCount = (facultyAssignedSemesters && facultyAssignedSemesters.length) || 0;
+
+                  return (
+                    <div className="admin-reports-stat-grid" style={{ marginTop: '20px' }}>
+                      {/* 1. Total Assign Department */}
+                      <div
+                        className="glass-panel stat-card-v2"
+                        style={{
+                          background: '#ffffff',
+                          border: '1.5px solid #e2e8f0',
+                          boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
+                          justifyContent: 'center'
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                          <div
+                            className="stat-card-badge"
+                            style={{
+                              background: 'linear-gradient(135deg, #e69500, #f59e0b)',
+                              color: '#ffffff',
+                              width: '48px',
+                              height: '48px',
+                              borderRadius: '14px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              boxShadow: '0 6px 14px rgba(230, 149, 0, 0.25)',
+                              flexShrink: 0
+                            }}
+                          >
+                            <Building2 size={24} color="#ffffff" />
+                          </div>
+                          <div>
+                            <span
+                              className="stat-card-title"
+                              style={{
+                                fontSize: '0.82rem',
+                                color: '#475569',
+                                fontWeight: '600',
+                                display: 'block',
+                                marginBottom: '2px',
+                                lineHeight: 1.2
+                              }}
+                            >
+                              Total Assign<br />Department
+                            </span>
+                            <div
+                              className="stat-card-value"
+                              style={{
+                                fontSize: '1.8rem',
+                                fontWeight: '800',
+                                color: '#d97706',
+                                margin: 0,
+                                lineHeight: 1,
+                                letterSpacing: '-0.02em',
+                                fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
+                              }}
+                            >
+                              {assignedDepartmentsCount}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* 2. Total Assign Subject */}
+                      <div
+                        className="glass-panel stat-card-v2"
+                        style={{
+                          background: '#ffffff',
+                          border: '1.5px solid #e2e8f0',
+                          boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
+                          justifyContent: 'center'
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                          <div
+                            className="stat-card-badge"
+                            style={{
+                              background: 'linear-gradient(135deg, #a855f7, #ec4899)',
+                              color: '#ffffff',
+                              width: '48px',
+                              height: '48px',
+                              borderRadius: '14px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              boxShadow: '0 6px 14px rgba(168, 85, 247, 0.25)',
+                              flexShrink: 0
+                            }}
+                          >
+                            <BookOpen size={24} color="#ffffff" />
+                          </div>
+                          <div>
+                            <span
+                              className="stat-card-title"
+                              style={{
+                                fontSize: '0.82rem',
+                                color: '#475569',
+                                fontWeight: '600',
+                                display: 'block',
+                                marginBottom: '2px',
+                                lineHeight: 1.2
+                              }}
+                            >
+                              Total Assign<br />Subject
+                            </span>
+                            <div
+                              className="stat-card-value"
+                              style={{
+                                fontSize: '1.8rem',
+                                fontWeight: '800',
+                                color: '#9333ea',
+                                margin: 0,
+                                lineHeight: 1,
+                                letterSpacing: '-0.02em',
+                                fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
+                              }}
+                            >
+                              {assignedSubjectsCount}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* 3. Total Assign Semester */}
+                      <div
+                        className="glass-panel stat-card-v2"
+                        style={{
+                          background: '#ffffff',
+                          border: '1.5px solid #e2e8f0',
+                          boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
+                          justifyContent: 'center'
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                          <div
+                            className="stat-card-badge"
+                            style={{
+                              background: 'linear-gradient(135deg, #2563eb, #3b82f6)',
+                              color: '#ffffff',
+                              width: '48px',
+                              height: '48px',
+                              borderRadius: '14px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              boxShadow: '0 6px 14px rgba(37, 99, 235, 0.25)',
+                              flexShrink: 0
+                            }}
+                          >
+                            <Layers size={24} color="#ffffff" />
+                          </div>
+                          <div>
+                            <span
+                              className="stat-card-title"
+                              style={{
+                                fontSize: '0.82rem',
+                                color: '#475569',
+                                fontWeight: '600',
+                                display: 'block',
+                                marginBottom: '2px',
+                                lineHeight: 1.2
+                              }}
+                            >
+                              Total Assign<br />Semester
+                            </span>
+                            <div
+                              className="stat-card-value"
+                              style={{
+                                fontSize: '1.8rem',
+                                fontWeight: '800',
+                                color: '#2563eb',
+                                margin: 0,
+                                lineHeight: 1,
+                                letterSpacing: '-0.02em',
+                                fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
+                              }}
+                            >
+                              {assignedSemestersCount}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Percentage Attendance Donut Chart (strictly scoped to faculty's assigned semesters/subjects & own conducted sessions) */}
+                {(() => {
+                  const getSemNum = (val) => String(val || '').replace(/\D/g, '').trim() || '';
+                  const getDivCode = (val, fallback = '') => {
+                    if (!val) return fallback;
+                    const clean = String(val).replace(/Div(?:ision)?\s*/i, '').trim().toUpperCase();
+                    return clean || fallback;
+                  };
+                  const cleanSubTitle = (sub) => {
+                    if (!sub) return '';
+                    let s = String(sub).trim();
+                    s = s.replace(/\s*[\(\[][^()\[\]]*[\)\]]/g, '').trim();
+                    s = s.replace(/\s*[\(\[][^()\[\]]*[\)\]]/g, '').trim();
+                    s = s.replace(/\s*\(\s*\)/g, '').replace(/\s*\[\s*\]/g, '').trim();
+                    return s || String(sub).trim();
+                  };
+
+                  // 1. Strictly assigned semesters & subjects for this faculty member
+                  const assignedSemSet = new Set(
+                    (facultyAssignedSemesters || []).map(s => getSemNum(s)).filter(Boolean)
+                  );
+
+                  const isAssignedSubjectForSem = (rawSubj, rawSem) => {
+                    if (!allFacultySubjects || allFacultySubjects.length === 0) return false;
+                    const targetSem = getSemNum(rawSem);
+                    if (targetSem && !assignedSemSet.has(targetSem)) return false;
+
+                    const rawLower = String(rawSubj || '').trim().toLowerCase();
+                    const cleanLower = cleanSubTitle(rawSubj).toLowerCase();
+                    if (!rawLower || cleanLower === 'subject') return false;
+
+                    return allFacultySubjects.some(s => {
+                      const sSem = getSemNum(s.semester);
+                      if (targetSem && sSem && sSem !== targetSem) return false;
+                      const candidates = [
+                        s.subjectName,
+                        s.name,
+                        s.subject_name,
+                        s.shortName,
+                        s.short_name,
+                        s.code,
+                        s.subjectCode,
+                        s.subject_code,
+                        cleanSubTitle(s.subjectName || s.name || '')
+                      ]
+                        .filter(Boolean)
+                        .map(x => String(x).trim().toLowerCase());
+                      return candidates.includes(rawLower) || candidates.includes(cleanLower);
+                    });
+                  };
+
+                  const hasSubjectFilter = (reportType === 'subject_wise' || reportType === 'subject_date_wise')
+                    && Boolean(reportSubjectFilter && reportSubjectFilter !== 'ALL');
+                  const filterSubRaw = hasSubjectFilter ? String(reportSubjectFilter).trim().toLowerCase() : '';
+                  const filterSubClean = hasSubjectFilter ? cleanSubTitle(reportSubjectFilter).toLowerCase() : '';
+                  const activeSemFilter = reportType === 'semester_date_wise' ? getSemNum(reportSemFilter) : '';
+                  const activeDivFilter = (reportType === 'subject_date_wise' || reportType === 'semester_date_wise')
+                    && reportDivFilter && reportDivFilter !== 'ALL'
+                    ? getDivCode(reportDivFilter)
+                    : '';
+
+                  const matchesSelectedSubject = (rawSubj) => {
+                    if (!hasSubjectFilter) return true;
+                    const rLow = String(rawSubj || '').trim().toLowerCase();
+                    const cLow = cleanSubTitle(rawSubj).toLowerCase();
+                    return rLow === filterSubRaw || cLow === filterSubClean;
+                  };
+
+                  // Allowed semesters for current report filter
+                  const subjectAllowedSemSet = hasSubjectFilter
+                    ? new Set(
+                        (allFacultySubjects || [])
+                          .filter(s => matchesSelectedSubject(s.subjectName || s.name || s.subject_name || s.shortName || s.code))
+                          .map(s => getSemNum(s.semester))
+                          .filter(Boolean)
+                      )
+                    : null;
+
+                  // 2. Filter students strictly to faculty's assigned semesters & active report filters
+                  const scopedStudents = (studentsList || []).filter(std => {
+                    if (!std) return false;
+                    const stSem = getSemNum(std.semester || std.sem);
+                    if (!stSem || !assignedSemSet.has(stSem)) return false;
+                    if (activeSemFilter && stSem !== activeSemFilter) return false;
+                    if (subjectAllowedSemSet && subjectAllowedSemSet.size > 0 && !subjectAllowedSemSet.has(stSem)) return false;
+                    if (activeDivFilter) {
+                      const stDiv = getDivCode(std.division || std.div);
+                      if (stDiv !== activeDivFilter) return false;
+                    }
+                    return true;
+                  });
+
+                  const getStudentKeys = (obj) => {
+                    if (!obj) return [];
+                    return Array.from(new Set(
+                      [obj.id, obj.student_id, obj.enrollment_no, obj.roll_no, obj.roll, obj.email]
+                        .filter(k => k !== undefined && k !== null && String(k).trim() !== '')
+                        .map(k => String(k).trim().toLowerCase())
+                    ));
+                  };
+
+                  const studentCanonMap = new Map();
+                  scopedStudents.forEach(std => {
+                    const canon = String(std.id || std.enrollment_no || std.roll_no || '').trim().toLowerCase();
+                    getStudentKeys(std).forEach(k => {
+                      if (canon && !studentCanonMap.has(k)) studentCanonMap.set(k, { canon, std });
+                    });
+                  });
+
+                  // 3. Deduplicate faculty logs & scope to faculty's own sessions / assigned subjects
+                  const dedupLogs = [];
+                  const logById = new Map();
+                  [...(reportData || []), ...(dateLogs || []), ...(manualTodayLogs || []), ...(liveLogs || [])].forEach((rawLog, idx) => {
+                    if (!rawLog) return;
+                    const hasId = rawLog.id !== undefined && rawLog.id !== null && String(rawLog.id).trim() !== '';
+                    if (hasId) {
+                      const idKey = String(rawLog.id).trim();
+                      const existing = logById.get(idKey);
+                      if (existing) {
+                        if (!existing.subject && rawLog.subject) existing.subject = rawLog.subject;
+                        if (!existing.session_semester && rawLog.session_semester) existing.session_semester = rawLog.session_semester;
+                        if (!existing.semester && rawLog.semester) existing.semester = rawLog.semester;
+                        if (!existing.session_division && rawLog.session_division) existing.session_division = rawLog.session_division;
+                        if (!existing.division && rawLog.division) existing.division = rawLog.division;
+                        if (!existing.qr_session_id && rawLog.qr_session_id) existing.qr_session_id = rawLog.qr_session_id;
+                        if (!existing.otp_id && rawLog.otp_id) existing.otp_id = rawLog.otp_id;
+                        return;
+                      }
+                      const copy = { ...rawLog, _effId: idKey };
+                      logById.set(idKey, copy);
+                      dedupLogs.push(copy);
+                    } else {
+                      dedupLogs.push({ ...rawLog, _effId: `anon_${idx}` });
+                    }
+                  });
+
+                  // 4. Build unified session map ONLY from this faculty's own QR/OTP sessions & assigned-subject sessions
+                  const sessionMap = new Map();
+                  const presentLogIds = new Set();
+                  const presentSessKeys = new Set();
+
+                  (combinedFacultySessions || []).forEach(sess => {
+                    if (!sess) return;
+                    const sSem = getSemNum(sess.semester);
+                    if (sSem && !assignedSemSet.has(sSem)) return;
+                    if (sess.subject && !isAssignedSubjectForSem(sess.subject, sSem)) return;
+                    if (!sess.subject && (!sSem || !assignedSemSet.has(sSem))) return;
+
+                    const sId = sess.qr_session_id
+                      ? `qr_${sess.qr_session_id}`
+                      : (sess.otp_id ? `otp_${sess.otp_id}` : String(sess.id || ''));
+                    if (!sId) return;
+
+                    const sDate = normalizeLeaveDate(sess.date || sess.created_at);
+                    sessionMap.set(sId, {
+                      id: sId,
+                      qr_session_id: sess.qr_session_id ? String(sess.qr_session_id) : null,
+                      otp_id: sess.otp_id ? String(sess.otp_id) : null,
+                      date: sDate,
+                      created_at: sess.created_at || (sDate ? `${sDate}T${sess.time || '00:00:00'}` : null),
+                      semester: sSem,
+                      division: getDivCode(sess.division, 'ALL'),
+                      subject: sess.subject || '',
+                      time: sess.time,
+                      logIds: new Set()
+                    });
+                  });
+
+                  const manualLogsToMerge = [];
+                  dedupLogs.forEach(l => {
+                    const lKeys = getStudentKeys(l);
+                    const matched = lKeys.map(k => studentCanonMap.get(k)).find(Boolean);
+                    const resolvedSem = getSemNum(l.session_semester || l.semester || matched?.std?.semester || matched?.std?.sem);
+                    const resolvedDiv = getDivCode(l.session_division || l.division || matched?.std?.division || matched?.std?.div, 'ALL');
+                    const resolvedSub = l.subject || l.subject_name || '';
+
+                    // Enforce assigned semester & assigned subject strictly
+                    if (!resolvedSem || !assignedSemSet.has(resolvedSem)) return;
+                    const qId = l.qr_session_id ? String(l.qr_session_id) : null;
+                    const oId = l.otp_id ? String(l.otp_id) : null;
+                    const sId = qId ? `qr_${qId}` : (oId ? `otp_${oId}` : (l.session_id ? `sess_${l.session_id}` : null));
+
+                    if (resolvedSub && !isAssignedSubjectForSem(resolvedSub, resolvedSem)) return;
+                    if (!resolvedSub && !qId && !oId) return;
+
+                    const st = String(l.status || '').toLowerCase();
+                    const isPresent = st === 'success' || st === 'present';
+                    if (isPresent) presentLogIds.add(String(l._effId));
+
+                    const sDate = normalizeLeaveDate(l.date || l.created_at);
+                    if (sId) {
+                      if (!sessionMap.has(sId)) {
+                        sessionMap.set(sId, {
+                          id: sId,
+                          qr_session_id: qId,
+                          otp_id: oId,
+                          date: sDate,
+                          created_at: l.created_at || (sDate && l.time ? `${sDate}T${l.time}` : null) || sDate,
+                          semester: resolvedSem,
+                          division: resolvedDiv,
+                          subject: resolvedSub,
+                          time: l.time,
+                          logIds: new Set()
+                        });
+                      }
+                      const sObj = sessionMap.get(sId);
+                      if ((!sObj.subject || sObj.subject === 'Subject') && resolvedSub) sObj.subject = resolvedSub;
+                      if (!sObj.semester && resolvedSem) sObj.semester = resolvedSem;
+                      if ((!sObj.division || sObj.division === 'ALL') && resolvedDiv !== 'ALL') sObj.division = resolvedDiv;
+                      sObj.logIds.add(String(l._effId));
+                      if (isPresent && matched?.canon) {
+                        presentSessKeys.add(`${matched.canon}_${sId}`);
+                      }
+                    } else if (l.device_id === 'Manual' && resolvedSub && isAssignedSubjectForSem(resolvedSub, resolvedSem)) {
+                      manualLogsToMerge.push({
+                        ...l,
+                        id: l._effId,
+                        date: sDate,
+                        semester: resolvedSem,
+                        division: resolvedDiv,
+                        subject: resolvedSub
+                      });
+                    }
+                  });
+
+                  mergeManualLogsIntoSessionMap(sessionMap, manualLogsToMerge, cleanSubTitle, normalizeLeaveDate);
+
+                  const logIdToCanon = new Map();
+                  dedupLogs.forEach(l => {
+                    const matched = getStudentKeys(l).map(k => studentCanonMap.get(k)).find(Boolean);
+                    if (matched?.canon) logIdToCanon.set(String(l._effId), matched.canon);
+                  });
+
+                  sessionMap.forEach((sess, sKey) => {
+                    if (!sess.logIds) return;
+                    sess.logIds.forEach(lid => {
+                      if (presentLogIds.has(String(lid))) {
+                        const canon = logIdToCanon.get(String(lid));
+                        if (canon) presentSessKeys.add(`${canon}_${sKey}`);
+                      }
+                    });
+                  });
+
+                  // 5. Filter sessions to match active Report Type, Date Range, Subject, Semester & Division
+                  const normRangeStart = (reportType === 'subject_date_wise' || reportType === 'semester_date_wise')
+                    ? normalizeLeaveDate(reportStartDate)
+                    : '';
+                  const normRangeEnd = (reportType === 'subject_date_wise' || reportType === 'semester_date_wise')
+                    ? normalizeLeaveDate(reportEndDate || reportStartDate)
+                    : '';
+
+                  const scopedBaseSessions = Array.from(sessionMap.values()).filter(sess => {
+                    if (!sess) return false;
+                    const sSem = getSemNum(sess.semester);
+                    if (sSem && !assignedSemSet.has(sSem)) return false;
+                    if (activeSemFilter && sSem !== activeSemFilter) return false;
+
+                    if (sess.subject && !isAssignedSubjectForSem(sess.subject, sSem)) return false;
+                    if (hasSubjectFilter && (!sess.subject || !matchesSelectedSubject(sess.subject))) return false;
+
+                    if (activeDivFilter) {
+                      const sDiv = getDivCode(sess.division, 'ALL');
+                      if (sDiv !== 'ALL' && sDiv !== activeDivFilter) return false;
+                    }
+
+                    return true;
+                  });
+
+                  const scopedSessions = (normRangeStart && normRangeEnd)
+                    ? scopedBaseSessions.filter(sess => {
+                        const sDate = normalizeLeaveDate(sess.date);
+                        return Boolean(sDate && sDate >= normRangeStart && sDate <= normRangeEnd);
+                      })
+                    : scopedBaseSessions;
+
+                  // 6. Bucket every scoped student with >= 1 conducted session & accumulate Present/Absent totals
+                  let b90to100 = 0;
+                  let b70to90 = 0;
+                  let b50to70 = 0;
+                  let bBelow50 = 0;
+                  let presentTotal = 0;
+                  let absentTotal = 0;
+
+                  scopedStudents.forEach(std => {
+                    const stSem = getSemNum(std.semester || std.sem);
+                    const stDiv = getDivCode(std.division || std.div, 'A');
+                    const canon = String(std.id || std.enrollment_no || std.roll_no || '').trim().toLowerCase();
+
+                    const applicableSessions = scopedSessions.filter(sess => {
+                      if (sess.semester && stSem && sess.semester !== stSem) return false;
+                      const sDiv = getDivCode(sess.division, 'ALL');
+                      if (sDiv !== 'ALL' && sDiv !== stDiv) return false;
+                      return true;
+                    });
+
+                    if (applicableSessions.length === 0) return;
+
+                    const attendedSessionKeys = new Set();
+                    const attendedDateKeys = new Map();
+                    const conductedSessions = applicableSessions.map(sess => {
+                      if (canon && presentSessKeys.has(`${canon}_${sess.id}`)) {
+                        attendedSessionKeys.add(sess.id);
+                        if (sess.date) {
+                          if (!attendedDateKeys.has(sess.date)) attendedDateKeys.set(sess.date, new Set());
+                          attendedDateKeys.get(sess.date).add(sess.id);
+                        }
+                      }
+                      return { key: sess.id, date: sess.date };
+                    });
+
+                    const attendedDateCounts = new Map(
+                      Array.from(attendedDateKeys.entries(), ([d, set]) => [d, set.size])
+                    );
+
+                    const { attended, absent, pct } = computeSessionsLeaveSummary({
+                      conductedSessions,
+                      attendedSessionKeys,
+                      attendedDateCounts,
+                      leaveLookup: approvedLeaveLookup,
+                      student: std
+                    });
+
+                    presentTotal += attended;
+                    absentTotal += absent;
+
+                    if (pct >= 90) b90to100++;
+                    else if (pct >= 70) b70to90++;
+                    else if (pct >= 50) b50to70++;
+                    else bBelow50++;
+                  });
+
+                  const bracketTotal = b90to100 + b70to90 + b50to70 + bBelow50;
+                  const totalOverviewCount = presentTotal + absentTotal;
+                  const presentPct = totalOverviewCount > 0 ? ((presentTotal / totalOverviewCount) * 100).toFixed(2) : '0.00';
+                  const absentPct = totalOverviewCount > 0 ? ((absentTotal / totalOverviewCount) * 100).toFixed(2) : '0.00';
+
+                  const radius = 52;
+                  const circumference = 2 * Math.PI * radius;
+                  const buildDonutSegments = (items, total) => {
+                    let dashOffsetAcc = 0;
+                    return items.map(item => {
+                      const frac = total > 0 ? (item.value / total) : 0;
+                      const segLen = frac * circumference;
+                      const seg = {
+                        ...item,
+                        strokeDasharray: `${segLen} ${circumference}`,
+                        strokeDashoffset: -dashOffsetAcc
+                      };
+                      dashOffsetAcc += segLen;
+                      return seg;
+                    });
+                  };
+
+                  const bracketItems = [
+                    { label: '90% - 100% Attendance', value: b90to100, color: '#2563eb', text: `${b90to100} ${b90to100 === 1 ? 'Student' : 'Students'}` },
+                    { label: '70% - 90% Attendance', value: b70to90, color: '#22c55e', text: `${b70to90} ${b70to90 === 1 ? 'Student' : 'Students'}` },
+                    { label: '50% - 70% Attendance', value: b50to70, color: '#f59e0b', text: `${b50to70} ${b50to70 === 1 ? 'Student' : 'Students'}` },
+                    { label: 'Below 50% Attendance', value: bBelow50, color: '#ef4444', text: `${bBelow50} ${bBelow50 === 1 ? 'Student' : 'Students'}` }
+                  ];
+
+                  const overviewItems = [
+                    { label: 'Present', value: presentTotal, color: '#2563eb', text: `${presentTotal.toLocaleString()} (${presentPct}%)` },
+                    { label: 'Absent', value: absentTotal, color: '#ef4444', text: `${absentTotal.toLocaleString()} (${absentPct}%)` }
+                  ];
+
+                  const donutCards = [
+                    {
+                      key: 'brackets',
+                      title: 'Percentage Attendance',
+                      totalLabel: bracketTotal.toLocaleString(),
+                      subLabel: 'Total students',
+                      dotRadius: '3px',
+                      items: bracketItems,
+                      segments: buildDonutSegments(bracketItems, bracketTotal)
+                    },
+                    {
+                      key: 'overview',
+                      title: 'Attendance Overview',
+                      totalLabel: totalOverviewCount.toLocaleString(),
+                      subLabel: 'Students',
+                      dotRadius: '50%',
+                      items: overviewItems,
+                      segments: buildDonutSegments(overviewItems, totalOverviewCount)
+                    }
+                  ];
+
+                  // Shared helper to count present/absent across a set of scoped sessions & students (excluding approved leaves)
+                  const computeFacultySessionAttendance = (sessionsSlice, studentsSlice) => {
+                    let presentCount = 0;
+                    let absentCount = 0;
+                    sessionsSlice.forEach((sess) => {
+                      const sDiv = getDivCode(sess.division, 'ALL');
+                      studentsSlice.forEach((std) => {
+                        const stSem = getSemNum(std.semester || std.sem);
+                        const stDiv = getDivCode(std.division || std.div, 'A');
+                        if (sess.semester && stSem && sess.semester !== stSem) return;
+                        if (sDiv !== 'ALL' && stDiv !== sDiv) return;
+                        const canon = String(std.id || std.enrollment_no || std.roll_no || '').trim().toLowerCase();
+                        if (canon && presentSessKeys.has(`${canon}_${sess.id}`)) {
+                          presentCount++;
+                        } else if (!hasApprovedLeaveOnDate(approvedLeaveLookup, std, sess.date)) {
+                          absentCount++;
+                        }
+                      });
+                    });
+                    const applicable = presentCount + absentCount;
+                    return {
+                      present: presentCount,
+                      absent: absentCount,
+                      applicable,
+                      hasSessions: applicable > 0,
+                      pct: applicable > 0 ? Math.min(100, Math.round((presentCount / applicable) * 100)) : 0,
+                      rate: applicable > 0 ? Math.min(100, (presentCount / applicable) * 100) : 0,
+                      formattedRate: applicable > 0 ? Math.min(100, (presentCount / applicable) * 100).toFixed(2) : '0.00'
+                    };
+                  };
+
+                  // 7. Weekly Attendance Trend (Mon - Sat, strictly across faculty-scoped sessions)
+                  const daysArr = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+                  const getWeekdayShort = (rawDate) => {
+                    const ymd = normalizeLeaveDate(rawDate);
+                    if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
+                    const [yy, mm, dd] = ymd.split('-').map(Number);
+                    const d = new Date(yy, mm - 1, dd);
+                    if (isNaN(d.getTime())) return null;
+                    const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+                    return names[d.getDay()];
+                  };
+
+                  const weeklyData = daysArr.map((day) => {
+                    const daySessions = scopedSessions.filter((sess) => sess.date && getWeekdayShort(sess.date) === day);
+                    const res = computeFacultySessionAttendance(daySessions, scopedStudents);
+                    return { day, pct: res.pct, hasSessions: res.hasSessions };
+                  });
+
+                  // 8. Class-wise Attendance (strictly assigned semesters matching active report filters)
+                  const targetClassSemesters = (facultyAssignedSemesters || [])
+                    .map(s => getSemNum(s))
+                    .filter(Boolean)
+                    .filter((semNum) => {
+                      if (activeSemFilter && semNum !== activeSemFilter) return false;
+                      if (subjectAllowedSemSet && subjectAllowedSemSet.size > 0 && !subjectAllowedSemSet.has(semNum)) return false;
+                      return true;
+                    })
+                    .sort((a, b) => Number(a) - Number(b));
+
+                  const classData = targetClassSemesters.map((semNum) => {
+                    const semStudents = scopedStudents.filter(std => getSemNum(std.semester || std.sem) === semNum);
+                    const semSessions = scopedSessions.filter(sess => !sess.semester || sess.semester === semNum);
+                    const res = computeFacultySessionAttendance(semSessions, semStudents);
+                    return {
+                      name: `Semester ${semNum}`,
+                      count: semStudents.length,
+                      rate: res.rate
+                    };
+                  });
+
+                  // 9. Daily Summary (Today), Monthly Report & Attendance Analytics (strictly faculty-scoped)
+                  const todayYmd = getLocalDateStr(new Date());
+                  const todaySummary = computeFacultySessionAttendance(
+                    scopedBaseSessions.filter((sess) => normalizeLeaveDate(sess.date) === todayYmd),
+                    scopedStudents
+                  );
+
+                  let targetMonthStr = todayYmd.slice(0, 7);
+                  if ((reportType === 'subject_date_wise' || reportType === 'semester_date_wise') && reportStartDate) {
+                    const startYmd = normalizeLeaveDate(reportStartDate);
+                    if (startYmd) targetMonthStr = startYmd.slice(0, 7);
+                  }
+                  if (!targetMonthStr || !/^\d{4}-\d{2}$/.test(targetMonthStr)) {
+                    targetMonthStr = todayYmd.slice(0, 7);
+                  }
+                  const [targetYr, targetMo] = targetMonthStr.split('-').map(Number);
+                  const monthDateObj = new Date(targetYr, targetMo - 1, 1);
+                  const nowMonthName = isNaN(monthDateObj.getTime())
+                    ? new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+                    : monthDateObj.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+                  const monthlySummary = computeFacultySessionAttendance(
+                    scopedBaseSessions.filter((sess) => normalizeLeaveDate(sess.date).startsWith(targetMonthStr)),
+                    scopedStudents
+                  );
+
+                  const fullDayNames = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday' };
+                  const activeWeekDays = weeklyData.filter(d => d.hasSessions);
+                  let bestDay = 'N/A';
+                  let lowestDay = 'N/A';
+                  if (activeWeekDays.length > 0) {
+                    const sortedBest = [...activeWeekDays].sort((a, b) => b.pct - a.pct);
+                    bestDay = fullDayNames[sortedBest[0].day] || sortedBest[0].day;
+                    const sortedLowest = [...activeWeekDays].sort((a, b) => a.pct - b.pct);
+                    lowestDay = fullDayNames[sortedLowest[0].day] || sortedLowest[0].day;
+                  }
+
+                  const periodCards = [
+                    {
+                      key: 'daily',
+                      title: 'Daily Summary (Today)',
+                      icon: 'calendar',
+                      metrics: [
+                        { label: 'Present', value: todaySummary.present.toLocaleString(), color: '#16a34a' },
+                        { label: 'Absent', value: todaySummary.absent.toLocaleString(), color: '#dc2626' },
+                        { label: 'Attendance Rate', value: `${todaySummary.formattedRate}%`, color: '#2563eb' }
+                      ]
+                    },
+                    {
+                      key: 'monthly',
+                      title: `Monthly Report (${nowMonthName})`,
+                      icon: 'calendar',
+                      metrics: [
+                        { label: 'Avg. Attendance', value: `${monthlySummary.formattedRate}%`, color: '#2563eb' },
+                        { label: 'Total Present', value: monthlySummary.present.toLocaleString(), color: '#16a34a' },
+                        { label: 'Total Absent', value: monthlySummary.absent.toLocaleString(), color: '#dc2626' }
+                      ]
+                    },
+                    {
+                      key: 'analytics',
+                      title: 'Attendance Analytics',
+                      icon: 'trending',
+                      metrics: [
+                        { label: 'Best Attendance Day', value: bestDay, color: '#16a34a' },
+                        { label: 'Lowest Attendance Day', value: lowestDay, color: '#dc2626' }
+                      ]
+                    }
+                  ];
+
+                  return (
+                    <>
+                    <div className="admin-reports-charts-container" style={{ marginTop: '20px', width: '100%' }}>
+                      {donutCards.map((card) => (
+                        <div
+                          key={card.key}
+                          className="glass-panel"
+                          style={{
+                            background: '#ffffff',
+                            border: '1.5px solid #e2e8f0',
+                            borderRadius: '16px',
+                            padding: '24px 28px',
+                            boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'flex-start',
+                            boxSizing: 'border-box'
+                          }}
+                        >
+                          <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#0f172a', margin: '0 0 18px 0' }}>
+                            {card.title}
+                          </h4>
+
+                          <div style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '24px',
+                            flexWrap: 'wrap',
+                            width: '100%',
+                            flex: 1
+                          }}>
+                            <div style={{ position: 'relative', width: '160px', height: '160px', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto', flexShrink: 0 }}>
+                              <svg viewBox="0 0 140 140" style={{ width: '156px', height: '156px', transform: 'rotate(-90deg)' }}>
+                                <circle cx="70" cy="70" r={radius} fill="none" stroke="#f1f5f9" strokeWidth="18" />
+                                {card.segments.map((seg) => (
+                                  seg.value > 0 ? (
+                                    <circle
+                                      key={seg.label}
+                                      cx="70"
+                                      cy="70"
+                                      r={radius}
+                                      fill="none"
+                                      stroke={seg.color}
+                                      strokeWidth="18"
+                                      strokeDasharray={seg.strokeDasharray}
+                                      strokeDashoffset={seg.strokeDashoffset}
+                                      style={{ transition: 'stroke-dasharray 0.5s ease' }}
+                                    />
+                                  ) : null
+                                ))}
+                              </svg>
+                              <div style={{ position: 'absolute', textAlign: 'center', pointerEvents: 'none' }}>
+                                <div style={{ fontSize: '1.75rem', fontWeight: '800', color: '#0f172a', lineHeight: 1 }}>
+                                  {card.totalLabel}
+                                </div>
+                                <div style={{ fontSize: '0.74rem', fontWeight: '600', color: '#64748b', marginTop: '4px' }}>
+                                  {card.subLabel}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', flex: 1, minWidth: '185px' }}>
+                              {card.items.map((item) => (
+                                <div key={item.label} style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                                  <span style={{ width: '10px', height: '10px', borderRadius: card.dotRadius, background: item.color, marginTop: '5px', flexShrink: 0 }} />
+                                  <div>
+                                    <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>{item.label}</div>
+                                    <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a' }}>
+                                      {item.text}
+                                    </div>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+
+                      {/* Weekly Attendance Trend Bar Chart Card */}
+                      <div
+                        className="glass-panel"
+                        style={{
+                          background: '#ffffff',
+                          border: '1.5px solid #e2e8f0',
+                          borderRadius: '16px',
+                          padding: '24px 28px',
+                          boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between',
+                          boxSizing: 'border-box'
+                        }}
+                      >
+                        <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#0f172a', margin: '0 0 22px 0' }}>
+                          Weekly Attendance Trend
+                        </h4>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
+                          <div style={{ position: 'relative', height: '150px', display: 'flex', alignItems: 'flex-end', justifyContent: 'space-around', paddingLeft: '44px' }}>
+                            {['100%', '75%', '50%', '25%', '0%'].map((lvl, idx) => (
+                              <div
+                                key={lvl}
+                                style={{
+                                  position: 'absolute',
+                                  left: 0,
+                                  right: 0,
+                                  top: `${idx * 25}%`,
+                                  transform: 'translateY(-50%)',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  pointerEvents: 'none'
+                                }}
+                              >
+                                <span style={{ fontSize: '0.73rem', fontWeight: '500', color: '#94a3b8', width: '36px', textAlign: 'right', paddingRight: '8px' }}>
+                                  {lvl}
+                                </span>
+                                <div style={{ flex: 1, borderTop: idx === 4 ? '1px solid #e2e8f0' : '1px dashed #e2e8f0' }} />
+                              </div>
+                            ))}
+
+                            {weeklyData.map((d) => (
+                              <div
+                                key={d.day}
+                                style={{
+                                  position: 'relative',
+                                  height: '100%',
+                                  width: '44px',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  alignItems: 'center',
+                                  justifyContent: 'flex-end',
+                                  zIndex: 1
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    position: 'absolute',
+                                    bottom: `calc(${d.pct}% + 5px)`,
+                                    fontSize: '0.74rem',
+                                    fontWeight: '700',
+                                    color: '#0f172a',
+                                    whiteSpace: 'nowrap'
+                                  }}
+                                >
+                                  {d.pct}%
+                                </span>
+                                <div
+                                  style={{
+                                    width: '26px',
+                                    height: `${d.pct}%`,
+                                    background: 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%)',
+                                    borderRadius: '5px 5px 0 0',
+                                    transition: 'height 0.4s ease'
+                                  }}
+                                />
+                              </div>
+                            ))}
+                          </div>
+
+                          <div style={{ display: 'flex', justifyContent: 'space-around', paddingLeft: '44px', marginTop: '8px' }}>
+                            {weeklyData.map((d) => (
+                              <span
+                                key={d.day}
+                                style={{
+                                  width: '44px',
+                                  textAlign: 'center',
+                                  fontSize: '0.78rem',
+                                  fontWeight: '600',
+                                  color: '#64748b'
+                                }}
+                              >
+                                {d.day}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', marginTop: '14px' }}>
+                          <span style={{ width: '10px', height: '10px', background: '#2563eb', borderRadius: '2px' }} />
+                          <span style={{ fontSize: '0.8rem', fontWeight: '600', color: '#475569' }}>Attendance %</span>
+                        </div>
+                      </div>
+
+                      {/* Class-wise Attendance Table Card */}
+                      <div
+                        className="glass-panel"
+                        style={{
+                          background: '#ffffff',
+                          border: '1.5px solid #e2e8f0',
+                          borderRadius: '16px',
+                          padding: '24px 28px',
+                          boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          boxSizing: 'border-box'
+                        }}
+                      >
+                        <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#0f172a', margin: '0 0 18px 0' }}>
+                          Class-wise Attendance
+                        </h4>
+
+                        <div style={{ borderRadius: '10px', overflowX: 'auto' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>
+                            <thead>
+                              <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                                <th style={{ textAlign: 'left', padding: '11px 14px', fontWeight: '600', color: '#475569' }}>Class</th>
+                                <th style={{ textAlign: 'center', padding: '11px 14px', fontWeight: '600', color: '#475569' }}>Total Students</th>
+                                <th style={{ textAlign: 'right', padding: '11px 14px', fontWeight: '600', color: '#475569' }}>Attendance Rate</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {classData.length > 0 ? (
+                                classData.map((cls, idx) => (
+                                  <tr key={cls.name} style={{ borderBottom: idx < classData.length - 1 ? '1px solid #f1f5f9' : 'none' }}>
+                                    <td style={{ padding: '12px 14px', fontWeight: '600', color: '#0f172a', whiteSpace: 'nowrap' }}>{cls.name}</td>
+                                    <td style={{ padding: '12px 14px', textAlign: 'center', fontWeight: '600', color: '#334155' }}>{cls.count}</td>
+                                    <td style={{ padding: '12px 14px', textAlign: 'right' }}>
+                                      <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: '10px' }}>
+                                        <span style={{ fontWeight: '700', color: '#0f172a', minWidth: '52px', textAlign: 'right' }}>
+                                          {cls.rate.toFixed(2)}%
+                                        </span>
+                                        <div style={{ width: '68px', height: '7px', background: '#e2e8f0', borderRadius: '999px', overflow: 'hidden', flexShrink: 0 }}>
+                                          <div
+                                            style={{
+                                              width: `${Math.max(0, Math.min(100, cls.rate))}%`,
+                                              height: '100%',
+                                              background: '#2563eb',
+                                              borderRadius: '999px',
+                                              transition: 'width 0.4s ease'
+                                            }}
+                                          />
+                                        </div>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                ))
+                              ) : (
+                                <tr>
+                                  <td colSpan={3} style={{ padding: '20px 14px', textAlign: 'center', color: '#64748b', fontWeight: '500' }}>
+                                    No assigned semester attendance records found
+                                  </td>
+                                </tr>
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Daily Summary (Today), Monthly Report & Attendance Analytics Cards */}
+                    <div className="admin-reports-summary-cards-container" style={{ marginTop: '20px', width: '100%' }}>
+                      {periodCards.map((pCard) => (
+                        <div
+                          key={pCard.key}
+                          className="glass-panel"
+                          style={{
+                            background: '#ffffff',
+                            border: '1.5px solid #e2e8f0',
+                            borderRadius: '16px',
+                            padding: '22px 24px',
+                            boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            boxSizing: 'border-box'
+                          }}
+                        >
+                          <h4 style={{ fontSize: '1.02rem', fontWeight: '700', color: '#0f172a', margin: '0 0 18px 0' }}>
+                            {pCard.title}
+                          </h4>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                            <div style={{
+                              background: '#eff6ff',
+                              padding: '13px',
+                              borderRadius: '14px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0
+                            }}>
+                              {pCard.icon === 'trending'
+                                ? <TrendingUp size={30} color="#2563eb" strokeWidth={2.2} />
+                                : <Calendar size={30} color="#2563eb" strokeWidth={2.2} />}
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flex: 1, gap: '6px' }}>
+                              {pCard.metrics.map((m, mIdx) => (
+                                <React.Fragment key={m.label}>
+                                  {mIdx > 0 && <div style={{ width: '1px', height: '38px', background: '#e2e8f0' }} />}
+                                  <div style={{ textAlign: 'center', flex: 1 }}>
+                                    <div style={{ fontSize: '0.75rem', fontWeight: '600', color: '#64748b', marginBottom: '4px', whiteSpace: 'nowrap' }}>{m.label}</div>
+                                    <div style={{ fontSize: '1.25rem', fontWeight: '800', color: m.color }}>{m.value}</div>
+                                  </div>
+                                </React.Fragment>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                  );
+                })()}
+
+                {/* Legacy reports charts and analytics cards removed */}
                 {false && (() => {
                   // Helpers for division, semester, and normalization
                   const getSemNum = (val) => String(val || '').replace(/\D/g, '') || null;
@@ -5759,6 +7094,7 @@ export default function FacultyDashboard({
                               const isPresent = sessionRecord && sessionRecord.status === 'Success';
                               const isManual = sessionRecord && sessionRecord.device_id === 'Manual';
                               const isPhone = isPresent && !isManual;
+                              const sessionMethod = (selectedSess?.type === 'OTP' || selectedSess?.otp_id || sessionRecord?.otp_id) ? 'OTP' : 'QR';
                               const isActionPending = manualActionMsg.id === student.id;
                               const sessionDateStr = selectedSess.date || (selectedSess.created_at ? getLocalDateStr(selectedSess.created_at) : '') || manualDate || getLocalDateStr(new Date());
                               const isOnApprovedLeave = !isPresent && hasApprovedLeaveOnDate(approvedLeaveLookup, student, sessionDateStr);
@@ -5788,9 +7124,9 @@ export default function FacultyDashboard({
                                           color: '#34d399', cursor: 'not-allowed', display: 'inline-flex', alignItems: 'center', gap: '6px',
                                           opacity: 0.95
                                         }}
-                                        title="Attendance marked online via QR scan. Cannot be modified manually."
+                                        title={`Attendance marked online via ${sessionMethod}. Cannot be modified manually.`}
                                       >
-                                        🔒 Marked via QR
+                                        🔒 Marked via {sessionMethod}
                                       </button>
                                     ) : isPresent ? (
                                       <button
@@ -5848,7 +7184,7 @@ export default function FacultyDashboard({
                                         border: '1.5px solid rgba(34,197,94,0.35)',
                                         boxShadow: '0 2px 8px rgba(34,197,94,0.15)'
                                       }}>
-                                        <Smartphone size={13} /> Present (QR Online)
+                                        <Smartphone size={13} /> Present
                                       </span>
                                     ) : isManual ? (
                                       <span style={{
@@ -5987,43 +7323,32 @@ export default function FacultyDashboard({
                                     </span>
                                   </td>
                                   <td style={{ textAlign: 'center' }}>
-                                    <div style={{ ...styles.actionButtonContainer, justifyContent: 'center' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
                                       <button
-                                        className="btn btn-success"
+                                        type="button"
+                                        className="admin-action-btn approve"
                                         disabled={l.status === 'Approved'}
-                                        onClick={() => handleUpdateLeaveStatus(l.id, 'Approved')}
-                                        style={{
-                                          ...styles.actionBtn,
-                                          opacity: l.status === 'Approved' ? 0.4 : 1,
-                                          cursor: l.status === 'Approved' ? 'not-allowed' : 'pointer'
-                                        }}
+                                        onClick={() => handleUpdateLeaveStatus(l.id, 'Approved', l.student_name)}
                                         title="Approve Leave Application"
                                       >
-                                        <Check size={16} />
+                                        <Check size={15} />
                                       </button>
                                       <button
-                                        className="btn btn-secondary"
+                                        type="button"
+                                        className="admin-action-btn reject"
                                         disabled={l.status === 'Rejected'}
-                                        onClick={() => handleUpdateLeaveStatus(l.id, 'Rejected')}
-                                        style={{
-                                          ...styles.actionBtn,
-                                          background: l.status === 'Rejected' ? 'rgba(239, 68, 68, 0.2)' : 'rgba(239, 68, 68, 0.15)',
-                                          color: '#ef4444',
-                                          border: '1px solid rgba(239, 68, 68, 0.3)',
-                                          opacity: l.status === 'Rejected' ? 0.4 : 1,
-                                          cursor: l.status === 'Rejected' ? 'not-allowed' : 'pointer'
-                                        }}
+                                        onClick={() => handleUpdateLeaveStatus(l.id, 'Rejected', l.student_name)}
                                         title="Reject Leave Application"
                                       >
-                                        <X size={16} />
+                                        <X size={15} />
                                       </button>
                                       <button
-                                        className="btn btn-danger"
+                                        type="button"
+                                        className="admin-action-btn delete"
                                         onClick={() => handleDeleteLeave(l.id, l.student_name || 'this leave application')}
-                                        style={styles.actionBtn}
                                         title="Delete Leave Application Record"
                                       >
-                                        <Trash2 size={16} />
+                                        <Trash2 size={15} />
                                       </button>
                                     </div>
                                   </td>
@@ -6333,6 +7658,13 @@ export default function FacultyDashboard({
           itemName={leaveDeleteConfirm.studentName}
           onCancel={() => setLeaveDeleteConfirm({ isOpen: false, leaveId: null, studentName: '' })}
           onConfirm={executeConfirmedDeleteLeave}
+        />
+        <DeleteConfirmModal
+          isOpen={leaveStatusConfirm.isOpen}
+          entityType={leaveStatusConfirm.newStatus === 'Approved' ? 'leave_approve' : 'leave_reject'}
+          itemName={leaveStatusConfirm.studentName}
+          onCancel={() => setLeaveStatusConfirm({ isOpen: false, leaveId: null, newStatus: '', studentName: '' })}
+          onConfirm={executeConfirmedLeaveStatus}
         />
         {showEndSessionConfirmModal && (
           <div

@@ -13,6 +13,7 @@ import * as XLSX from 'xlsx';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import AttendanceNotification from './AttendanceNotification';
 import ToastContainer from './ToastContainer';
+import SidebarCollapseButton from './SidebarCollapseButton';
 import Swal from 'sweetalert2';
 import { getApiUrl } from '../apiConfig';
 
@@ -332,8 +333,8 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
     const file = e.target.files && e.target.files[0];
     if (!file) return;
 
-    if (file.size > 1024 * 1024) {
-      const errMsg = 'Maximum size is 1MB';
+    if (file.size > 100 * 1024) {
+      const errMsg = 'Maximum size is 100KB';
       if (typeof showToast === 'function') showToast(errMsg, 'error');
       setLeaveMsg({ text: errMsg, type: 'danger' });
       e.target.value = '';
@@ -388,6 +389,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [submitLoading, setSubmitLoading] = useState(false);
+  const [otpInput, setOtpInput] = useState('');
   const [message, setMessage] = useState({ text: '', type: '' });
   const [popMessage, setPopMessage] = useState(null);
   const [toasts, setToasts] = useState([]);
@@ -696,6 +698,9 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
       if (res.ok) {
         const data = await res.json();
         setSessionStatus({ ...data, loading: false });
+        if (!data.unlocked || data.type !== 'OTP') {
+          setOtpInput('');
+        }
       }
     } catch (err) {
       console.error('Error checking attendance session:', err);
@@ -948,8 +953,8 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
     );
   };
 
-  // Submit QR-based attendance logic
-  const handleQrSubmit = async (qrData) => {
+  // Shared Attendance Submission Helper (QR & OTP)
+  const submitAttendancePayload = async (payload, isOtp = false) => {
     let currentLoc = location;
     if (!currentLoc) {
       try {
@@ -986,9 +991,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
           Authorization: `Bearer ${token}`
         },
         body: JSON.stringify({
-          sessionId: qrData.sessionId,
-          tokenIndex: qrData.tokenIndex,
-          tokenValue: qrData.tokenValue,
+          ...payload,
           latitude: currentLoc.latitude,
           longitude: currentLoc.longitude,
           deviceId: getDeviceId()
@@ -999,6 +1002,10 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
 
       if (!res.ok) {
         throw new Error(data.error || 'Failed to submit attendance.');
+      }
+
+      if (isOtp) {
+        setOtpInput('');
       }
 
       if (data.alreadyMarked) {
@@ -1057,7 +1064,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
       Swal.fire({
         icon: 'error',
         title: 'Attendance Rejected! ❌',
-        text: err.message || 'Attendance submit nahi ho payi. Invalid QR code ya session expire ho chuka hai.',
+        text: err.message || (isOtp ? 'Invalid OTP ya session expire ho chuka hai.' : 'Attendance submit nahi ho payi. Invalid QR code ya session expire ho chuka hai.'),
         confirmButtonColor: '#ef4444',
         confirmButtonText: 'OK'
       });
@@ -1065,6 +1072,28 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
       setSubmitLoading(false);
       isScanProcessingRef.current = false;
     }
+  };
+
+  // Submit QR-based attendance logic
+  const handleQrSubmit = async (qrData) => {
+    await submitAttendancePayload({
+      sessionId: qrData.sessionId,
+      tokenIndex: qrData.tokenIndex,
+      tokenValue: qrData.tokenValue
+    }, false);
+  };
+
+  // Submit OTP-based attendance logic
+  const handleOtpSubmit = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    const cleanOtp = String(otpInput || '').replace(/\s+/g, '').trim();
+    if (!cleanOtp || cleanOtp.length < 4) {
+      const errMsg = 'Please enter the 6-digit OTP shown by your faculty.';
+      setMessage({ text: errMsg, type: 'danger' });
+      if (typeof showToast === 'function') showToast(errMsg, 'warning');
+      return;
+    }
+    await submitAttendancePayload({ otp: cleanOtp }, true);
   };
 
   // Scanner Controls & Camera Detection
@@ -3017,8 +3046,12 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
   const renderScannerAndGpsBlock = () => (
     <div className="glass-panel" style={{ padding: '24px', width: '100%', boxSizing: 'border-box' }}>
       <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.15rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-        <QrCode size={20} color="#fbbf24" />
-        Submit Live QR Attendance
+        {sessionStatus.unlocked && sessionStatus.type === 'OTP'
+          ? <KeyRound size={20} color="#fbbf24" />
+          : <QrCode size={20} color="#fbbf24" />}
+        {sessionStatus.unlocked && sessionStatus.type === 'OTP'
+          ? 'Submit Live OTP Attendance'
+          : 'Submit Live QR Attendance'}
       </h2>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
@@ -3040,17 +3073,19 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
           </div>
         )}
 
-        {/* Live Session Status Banner & QR Scanner */}
+        {/* Live Session Status Banner & QR Scanner / OTP Input */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
-            <label style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: '600' }}>Camera QR Attendance</label>
+            <label style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: '600' }}>
+              {sessionStatus.unlocked && sessionStatus.type === 'OTP' ? 'Live OTP Attendance' : 'Camera QR Attendance'}
+            </label>
             {sessionStatus.loading ? (
               <span style={{ color: '#94a3b8', fontSize: '0.78rem', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                 ⏳ Checking Session...
               </span>
             ) : sessionStatus.unlocked ? (
               <span style={{ color: '#34d399', fontSize: '0.78rem', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                🟢 Session Live ({sessionStatus.secondsLeft ? `${sessionStatus.secondsLeft}s left` : 'Active'})
+                🟢 {sessionStatus.type === 'OTP' ? 'OTP Live' : 'Session Live'} ({sessionStatus.secondsLeft ? `${sessionStatus.secondsLeft}s left` : 'Active'})
               </span>
             ) : (
               <span style={{ color: '#ef4444', fontSize: '0.78rem', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
@@ -3073,7 +3108,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
             }}>
               <CheckCircle2 size={20} style={{ flexShrink: 0 }} />
               <span>
-                <strong>Live Attendance Active!</strong> {sessionStatus.subject ? `📚 ${sessionStatus.subject} • ` : ''}Faculty: {sessionStatus.facultyName || 'Faculty'} (Sem {sessionStatus.semester}{sessionStatus.division && sessionStatus.division !== 'ALL' ? ` Div ${sessionStatus.division}` : ''}).
+                <strong>{sessionStatus.type === 'OTP' ? 'Live OTP Session Active!' : 'Live Attendance Active!'}</strong> {sessionStatus.subject ? `📚 ${sessionStatus.subject} • ` : ''}Faculty: {sessionStatus.facultyName || 'Faculty'} (Sem {sessionStatus.semester}{sessionStatus.division && sessionStatus.division !== 'ALL' ? ` Div ${sessionStatus.division}` : ''}).
               </span>
             </div>
           ) : (
@@ -3092,12 +3127,80 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
               <span>
                 {sessionStatus.loading
                   ? 'Checking active attendance session for your semester & division...'
-                  : (sessionStatus.message || `Attendance has not started yet for Semester ${user?.semester || ''}${user?.division ? ` - Div ${user.division}` : ''}. The scan button will unlock automatically once started.`)}
+                  : (sessionStatus.message || `Attendance has not started yet for Semester ${user?.semester || ''}${user?.division ? ` - Div ${user.division}` : ''}. The scan / OTP input will unlock automatically once started.`)}
               </span>
             </div>
           )}
 
-          {scannerOpen ? (
+          {sessionStatus.unlocked && sessionStatus.type === 'OTP' ? (
+            <form onSubmit={handleOtpSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '4px' }}>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                className="glass-input"
+                placeholder="Enter 6-Digit OTP"
+                value={otpInput}
+                onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                disabled={submitLoading || sessionStatus.alreadySubmitted}
+                style={{
+                  width: '100%',
+                  textAlign: 'center',
+                  fontSize: '1.45rem',
+                  fontWeight: '800',
+                  letterSpacing: '8px',
+                  fontFamily: 'monospace',
+                  padding: '12px 16px',
+                  boxSizing: 'border-box',
+                  borderRadius: '10px'
+                }}
+              />
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={submitLoading || sessionStatus.alreadySubmitted || otpInput.trim().length < 6}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  padding: '14px',
+                  cursor: submitLoading ? 'wait' : (sessionStatus.alreadySubmitted || otpInput.trim().length < 6) ? 'not-allowed' : 'pointer',
+                  background: sessionStatus.alreadySubmitted
+                    ? 'rgba(34, 197, 94, 0.15)'
+                    : 'linear-gradient(135deg, var(--primary) 0%, var(--primary-hover, #4f46e5) 100%)',
+                  border: sessionStatus.alreadySubmitted
+                    ? '1.5px solid rgba(34, 197, 94, 0.45)'
+                    : 'none',
+                  color: sessionStatus.alreadySubmitted ? '#34d399' : '#ffffff',
+                  fontWeight: '700',
+                  fontSize: '0.95rem',
+                  boxShadow: sessionStatus.alreadySubmitted ? 'none' : '0 4px 14px rgba(245, 158, 11, 0.25)',
+                  opacity: (!sessionStatus.alreadySubmitted && otpInput.trim().length < 6 && !submitLoading) ? 0.65 : 1,
+                  transition: 'all 0.2s ease'
+                }}
+              >
+                {submitLoading ? (
+                  <>
+                    <div className="spinner" style={{ width: '18px', height: '18px' }} />
+                    <span>Verifying OTP...</span>
+                  </>
+                ) : sessionStatus.alreadySubmitted ? (
+                  <>
+                    <CheckCircle2 size={18} color="#34d399" />
+                    <span>Attendance Recorded ✓</span>
+                  </>
+                ) : (
+                  <>
+                    <KeyRound size={18} />
+                    <span>Verify OTP & Mark Attendance</span>
+                  </>
+                )}
+              </button>
+            </form>
+          ) : scannerOpen ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center', width: '100%' }}>
               <div
                 ref={scannerContainerRef}
@@ -3435,6 +3538,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
 
       {/* Left Sidebar (Photo 2 EduMark Design matching Admin & Faculty Panels) */}
       <aside className={`admin-sidebar ${mobileMenuOpen ? 'open' : ''}`}>
+        <SidebarCollapseButton />
         {/* Brand Logo Box */}
         <div className="admin-sidebar-brand">
           <div className="admin-logo-box">
@@ -4023,7 +4127,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
                   <div style={{ gridColumn: isMobile ? '1 / -1' : 'span 1', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     <label style={{ fontSize: '0.82rem', color: '#94a3b8', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <span>Attach Document</span>
-                      <span style={{ fontSize: '0.75rem', color: '#64748b' }}>PDF / Image (Max 1MB)</span>
+                      <span style={{ fontSize: '0.75rem', color: '#64748b' }}>PDF / Image (Max 100KB)</span>
                     </label>
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>

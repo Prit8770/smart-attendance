@@ -138,6 +138,9 @@ router.post('/apply', authenticateJWT, async (req, res) => {
     const cleanRecName = cleanRecipientLabel(recipient_name);
     const cleanEnroll = String(req.user.enrollment_no || req.user.username || 'STUDENT').trim();
     const { fileType, fileSize } = extractAttachmentMetadata(attachment);
+    if (fileSize && fileSize > 100 * 1024) {
+      return res.status(400).json({ error: 'Attachment size exceeds 100KB limit.' });
+    }
 
     const leaveObj = {
       id: Date.now(),
