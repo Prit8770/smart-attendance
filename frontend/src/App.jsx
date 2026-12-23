@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import Login from './components/Login';
 import LandingPage from './components/LandingPage';
 import PwaInstallPrompt from './components/PwaInstallPrompt';
+import PageLoader from './components/PageLoader';
+import SmoothScrollManager from './components/SmoothScrollManager';
 import { getApiUrl } from './apiConfig';
 
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
@@ -95,6 +97,31 @@ export default function App() {
   const toggleTheme = () => {
     setTheme(prev => prev === 'dark' ? 'light' : 'dark');
   };
+
+  // Smoothly dismiss the initial HTML splash loader once React initialization completes
+  useEffect(() => {
+    if (initializing) return;
+    const splashEl = document.getElementById('edumark-splash-loader');
+    if (!splashEl) return;
+
+    const minDisplayMs = 1200;
+    const startTs = window.__edumarkLoaderStart || Date.now();
+    const elapsed = Date.now() - startTs;
+    const remaining = Math.max(0, minDisplayMs - elapsed);
+
+    let removeTimer = null;
+    const hideTimer = setTimeout(() => {
+      splashEl.classList.add('edumark-splash-hide');
+      removeTimer = setTimeout(() => {
+        if (splashEl.parentNode) splashEl.parentNode.removeChild(splashEl);
+      }, 580);
+    }, remaining);
+
+    return () => {
+      clearTimeout(hideTimer);
+      if (removeTimer) clearTimeout(removeTimer);
+    };
+  }, [initializing]);
 
   const handleSwitchRole = (newRole) => {
     setActiveRole(newRole);
@@ -387,81 +414,74 @@ export default function App() {
     effectiveRole = 'faculty';
   }
 
-  if (initializing) {
-    return (
-      <div style={styles.loadingContainer}>
-        <div style={styles.spinner}></div>
-        <p style={{ marginTop: '16px', color: 'var(--text-secondary)' }}>Loading Portal...</p>
-      </div>
-    );
-  }
-
   return (
-    <div style={styles.container}>
-      {!user ? (
-        !showLogin ? (
-          <>
-            <LandingPage onGetStarted={() => setShowLogin(true)} />
-            <PwaInstallPrompt />
-          </>
-        ) : (
-          <Login onLoginSuccess={handleLoginSuccess} onBack={() => setShowLogin(false)} />
-        )
+    <>
+      <SmoothScrollManager />
+      {initializing ? (
+        <PageLoader message="Attendance Management System" />
       ) : (
-        <Suspense
-          fallback={
-            <div style={styles.loadingContainer}>
-              <div style={styles.spinner}></div>
-              <p style={{ marginTop: '16px', color: 'var(--text-secondary)' }}>Loading Dashboard...</p>
-            </div>
-          }
-        >
-          {effectiveRole === 'admin' ? (
-            <AdminDashboard
-              user={user}
-              token={token}
-              onLogout={handleLogout}
-              theme={theme}
-              toggleTheme={toggleTheme}
-              onUpdateUser={handleUpdateUser}
-              onSwitchRole={handleSwitchRole}
-              activeRole="admin"
-              canSwitchRole={canSwitchRole}
-            />
-          ) : effectiveRole === 'faculty' ? (
-            <FacultyDashboard
-              user={{
-                ...user,
-                role: 'faculty',
-                hasAdminAccess: hasAdminRole,
-                canSwitchRole: canSwitchRole,
-                roles: userRoles,
-                originalRole: hasAdminRole ? 'admin' : 'faculty',
-                name: user.name || (isPrimaryAdmin ? 'Administrative' : 'Faculty Member'),
-                email: user.email || (isPrimaryAdmin ? 'admin@ljcca.edu' : '')
-              }}
-              token={token}
-              onLogout={handleLogout}
-              theme={theme}
-              toggleTheme={toggleTheme}
-              onUpdateUser={handleUpdateUser}
-              onSwitchRole={handleSwitchRole}
-              activeRole="faculty"
-              canSwitchRole={canSwitchRole}
-            />
+        <div style={styles.container}>
+          {!user ? (
+            !showLogin ? (
+              <>
+                <LandingPage onGetStarted={() => setShowLogin(true)} />
+                <PwaInstallPrompt />
+              </>
+            ) : (
+              <Login onLoginSuccess={handleLoginSuccess} onBack={() => setShowLogin(false)} />
+            )
           ) : (
-            <StudentDashboard
-              user={user}
-              token={token}
-              onLogout={handleLogout}
-              theme={theme}
-              toggleTheme={toggleTheme}
-              onUpdateUser={handleUpdateUser}
-            />
+            <Suspense
+              fallback={<PageLoader message="Attendance Management System" />}
+            >
+              {effectiveRole === 'admin' ? (
+                <AdminDashboard
+                  user={user}
+                  token={token}
+                  onLogout={handleLogout}
+                  theme={theme}
+                  toggleTheme={toggleTheme}
+                  onUpdateUser={handleUpdateUser}
+                  onSwitchRole={handleSwitchRole}
+                  activeRole="admin"
+                  canSwitchRole={canSwitchRole}
+                />
+              ) : effectiveRole === 'faculty' ? (
+                <FacultyDashboard
+                  user={{
+                    ...user,
+                    role: 'faculty',
+                    hasAdminAccess: hasAdminRole,
+                    canSwitchRole: canSwitchRole,
+                    roles: userRoles,
+                    originalRole: hasAdminRole ? 'admin' : 'faculty',
+                    name: user.name || (isPrimaryAdmin ? 'Administrative' : 'Faculty Member'),
+                    email: user.email || (isPrimaryAdmin ? 'admin@ljcca.edu' : '')
+                  }}
+                  token={token}
+                  onLogout={handleLogout}
+                  theme={theme}
+                  toggleTheme={toggleTheme}
+                  onUpdateUser={handleUpdateUser}
+                  onSwitchRole={handleSwitchRole}
+                  activeRole="faculty"
+                  canSwitchRole={canSwitchRole}
+                />
+              ) : (
+                <StudentDashboard
+                  user={user}
+                  token={token}
+                  onLogout={handleLogout}
+                  theme={theme}
+                  toggleTheme={toggleTheme}
+                  onUpdateUser={handleUpdateUser}
+                />
+              )}
+            </Suspense>
           )}
-        </Suspense>
+        </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -469,22 +489,6 @@ const styles = {
   container: {
     minHeight: '100vh',
     width: '100vw',
-    overflowX: 'hidden'
-  },
-  loadingContainer: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: '100vh',
-    width: '100vw'
-  },
-  spinner: {
-    width: '40px',
-    height: '40px',
-    border: '3px solid rgba(251, 191, 36, 0.2)',
-    borderTopColor: 'var(--primary)',
-    borderRadius: '50%',
-    animation: 'spin-slow 1s linear infinite'
+    overflowX: 'clip'
   }
 };

@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ShieldCheck, MapPin, TrendingUp, GraduationCap,
   CheckCircle, Users, Zap, ChevronRight, Smartphone,
@@ -11,10 +11,313 @@ const LinkedInBadgeIcon = () => (
   </svg>
 );
 
+const RummyCardBack = ({ tag = 'Developer Card' }) => (
+  <div className="rummy-card-face rummy-card-back" aria-hidden="true">
+    <div className="rummy-card-back-inner">
+      <span className="rummy-corner-pip top-left">♦</span>
+      <span className="rummy-corner-pip top-right">♦</span>
+      <div className="rummy-back-emblem">
+        <div className="rummy-back-logo-badge">
+          <GraduationCap size={28} color="#001b3d" strokeWidth={2.4} />
+        </div>
+        <span className="rummy-back-brand">Edu<span>Mark</span></span>
+        <span className="rummy-back-tag">{tag}</span>
+      </div>
+      <span className="rummy-corner-pip bottom-left">♦</span>
+      <span className="rummy-corner-pip bottom-right">♦</span>
+    </div>
+  </div>
+);
+
 const LandingPage = ({ onGetStarted }) => {
+  const heroVisualRef = useRef(null);
+  const heroCard1Ref = useRef(null);
+  const heroCard2Ref = useRef(null);
+  const heroCard3Ref = useRef(null);
+  const featuresSectionRef = useRef(null);
+  const featuresRunwayRef = useRef(null);
+  const featuresStageRef = useRef(null);
+  const featuresGridRef = useRef(null);
+  const featureCardRefs = useRef([]);
+  const mentorGridRef = useRef(null);
+  const teamCardsRef = useRef(null);
+  const targetProgressRef = useRef(0);
+  const currentProgressRef = useRef(0);
+  const progressRafRef = useRef(null);
+  const [heroScrollProgress, setHeroScrollProgress] = useState(0);
+  const [heroStackOffsets, setHeroStackOffsets] = useState({ dy1: 150, dy2: 4, dy3: -142 });
+  const [featuresScrollProgress, setFeaturesScrollProgress] = useState(0);
+  const [featureStackOffsets, setFeatureStackOffsets] = useState(() =>
+    Array.from({ length: 6 }, () => ({ dx: 0, dy: 0 }))
+  );
+  const [isCompactViewport, setIsCompactViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 900 : false
+  );
+  const [featuresRevealed, setFeaturesRevealed] = useState(false);
+  const [mentorRevealed, setMentorRevealed] = useState(false);
+  const [teamCardsRevealed, setTeamCardsRevealed] = useState(false);
+  const [flippedCardMap, setFlippedCardMap] = useState({});
+
   useEffect(() => {
     document.body.classList.remove('light-theme');
   }, []);
+
+  // Measure true layout positions of Hero stack cards & Features grid cards for centered overlap
+  useLayoutEffect(() => {
+    const measureOffsets = () => {
+      setIsCompactViewport(window.innerWidth <= 900);
+
+      const c1 = heroCard1Ref.current;
+      const c2 = heroCard2Ref.current;
+      const c3 = heroCard3Ref.current;
+      if (c1 && c2 && c3) {
+        const top1 = c1.offsetTop;
+        const top2 = c2.offsetTop;
+        const top3 = c3.offsetTop;
+        setHeroStackOffsets({
+          dy1: (top2 - top1) - 10,
+          dy2: 4,
+          dy3: (top2 - top3) + 18
+        });
+      }
+
+      const grid = featuresGridRef.current;
+      if (grid) {
+        const gridCx = grid.clientWidth / 2;
+        const gridCy = grid.clientHeight / 2;
+        const fanX = [-18, -8, 2, 12, 22, 32];
+        const fanY = [-12, -5, 2, 9, 16, 23];
+        const nextOffsets = Array.from({ length: 6 }, (_, idx) => {
+          const el = featureCardRefs.current[idx];
+          if (!el) return { dx: 0, dy: 0 };
+          const cardCx = el.offsetLeft + el.offsetWidth / 2;
+          const cardCy = el.offsetTop + el.offsetHeight / 2;
+          return {
+            dx: gridCx - cardCx + (fanX[idx] ?? 0),
+            dy: gridCy - cardCy + (fanY[idx] ?? 0)
+          };
+        });
+        setFeatureStackOffsets(nextOffsets);
+      }
+    };
+
+    measureOffsets();
+    let ro = null;
+    if (typeof ResizeObserver !== 'undefined' && featuresGridRef.current) {
+      ro = new ResizeObserver(measureOffsets);
+      ro.observe(featuresGridRef.current);
+    }
+    window.addEventListener('resize', measureOffsets);
+    return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener('resize', measureOffsets);
+    };
+  }, []);
+
+  // Scroll-pinned Features deck reveal: overlap in center -> deal card-by-card -> continue page scroll
+  useEffect(() => {
+    let rafId = null;
+
+    const updateFeaturesProgress = () => {
+      rafId = null;
+      const runway = featuresRunwayRef.current;
+      const stage = featuresStageRef.current;
+      if (!runway || !stage) return;
+
+      const rect = runway.getBoundingClientRect();
+      if (window.innerWidth <= 900) {
+        const vh = window.innerHeight || 800;
+        const raw = Math.min(1, Math.max(0, (vh * 0.85 - rect.top) / (vh * 0.58)));
+        setFeaturesScrollProgress((prev) => (Math.abs(prev - raw) < 0.001 ? prev : raw));
+        return;
+      }
+
+      const maxTravel = Math.max(1, runway.offsetHeight - stage.offsetHeight);
+      const raw = Math.min(1, Math.max(0, -rect.top / maxTravel));
+      setFeaturesScrollProgress((prev) => (Math.abs(prev - raw) < 0.0005 ? prev : raw));
+    };
+
+    const scheduleUpdate = () => {
+      if (rafId === null) {
+        rafId = requestAnimationFrame(updateFeaturesProgress);
+      }
+    };
+
+    updateFeaturesProgress();
+    window.addEventListener('scroll', scheduleUpdate, { passive: true });
+    window.addEventListener('resize', scheduleUpdate, { passive: true });
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('resize', scheduleUpdate);
+    };
+  }, []);
+
+  // Reveal all 3 stacked cards line-by-line first before scrolling the landing page
+  useEffect(() => {
+    const REVEAL_SPAN_PX = 680;
+
+    const tickAnim = () => {
+      const target = targetProgressRef.current;
+      const cur = currentProgressRef.current;
+      const diff = target - cur;
+      if (Math.abs(diff) < 0.0012) {
+        currentProgressRef.current = target;
+        setHeroScrollProgress(target);
+        progressRafRef.current = null;
+        return;
+      }
+      const next = cur + diff * 0.085;
+      currentProgressRef.current = next;
+      setHeroScrollProgress(next);
+      progressRafRef.current = requestAnimationFrame(tickAnim);
+    };
+
+    const startAnim = () => {
+      if (progressRafRef.current === null) {
+        progressRafRef.current = requestAnimationFrame(tickAnim);
+      }
+    };
+
+    const initY = window.scrollY || window.pageYOffset || 0;
+    if (initY > 6) {
+      targetProgressRef.current = 1;
+      currentProgressRef.current = 1;
+      setHeroScrollProgress(1);
+    }
+
+    const onWheel = (e) => {
+      if (window.innerWidth <= 900) return;
+      const y = window.scrollY || window.pageYOffset || 0;
+      let delta = e.deltaY;
+      if (e.deltaMode === 1) delta *= 32;
+      else if (e.deltaMode === 2) delta *= 400;
+      if (!delta) return;
+
+      // Clamp single wheel burst so each card reveals calmly with clear delay between steps
+      const clampedDelta = Math.sign(delta) * Math.min(Math.abs(delta), 95);
+
+      if (delta > 0 && y <= 4 && (targetProgressRef.current < 1 || currentProgressRef.current < 0.99)) {
+        e.preventDefault();
+        e.stopPropagation();
+        targetProgressRef.current = Math.min(1, targetProgressRef.current + clampedDelta / REVEAL_SPAN_PX);
+        startAnim();
+      } else if (delta < 0 && y <= 2 && (targetProgressRef.current > 0 || currentProgressRef.current > 0.01)) {
+        e.preventDefault();
+        e.stopPropagation();
+        targetProgressRef.current = Math.max(0, targetProgressRef.current + clampedDelta / REVEAL_SPAN_PX);
+        startAnim();
+      }
+    };
+
+    let lastTouchY = null;
+    const onTouchStart = (e) => {
+      if (e.touches && e.touches.length > 0) {
+        lastTouchY = e.touches[0].clientY;
+      }
+    };
+    const onTouchMove = (e) => {
+      if (window.innerWidth <= 900 || lastTouchY === null || !e.touches?.length) return;
+      const curTouchY = e.touches[0].clientY;
+      const delta = lastTouchY - curTouchY;
+      lastTouchY = curTouchY;
+      const y = window.scrollY || window.pageYOffset || 0;
+
+      if (delta > 0 && y <= 4 && (targetProgressRef.current < 1 || currentProgressRef.current < 0.99)) {
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+        targetProgressRef.current = Math.min(1, targetProgressRef.current + delta / REVEAL_SPAN_PX);
+        startAnim();
+      } else if (delta < 0 && y <= 2 && (targetProgressRef.current > 0 || currentProgressRef.current > 0.01)) {
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+        targetProgressRef.current = Math.max(0, targetProgressRef.current + delta / REVEAL_SPAN_PX);
+        startAnim();
+      }
+    };
+
+    const onKeyDown = (e) => {
+      if (window.innerWidth <= 900) return;
+      const tag = e.target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return;
+      const y = window.scrollY || window.pageYOffset || 0;
+
+      if ((e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') && y <= 4 && currentProgressRef.current < 0.99) {
+        e.preventDefault();
+        e.stopPropagation();
+        targetProgressRef.current = Math.min(1, targetProgressRef.current + 0.24);
+        startAnim();
+      } else if ((e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home') && y <= 2 && currentProgressRef.current > 0.01) {
+        e.preventDefault();
+        e.stopPropagation();
+        targetProgressRef.current = Math.max(0, targetProgressRef.current - 0.24);
+        startAnim();
+      }
+    };
+
+    const onScroll = () => {
+      const y = window.scrollY || window.pageYOffset || 0;
+      if (window.innerWidth <= 900) {
+        const p = Math.min(1, Math.max(0, y / 300));
+        targetProgressRef.current = p;
+        startAnim();
+      } else if (y > 8 && targetProgressRef.current < 1) {
+        // Fallback if user drags scrollbar directly
+        targetProgressRef.current = 1;
+        startAnim();
+      }
+    };
+
+    window.addEventListener('wheel', onWheel, { passive: false, capture: true });
+    window.addEventListener('touchstart', onTouchStart, { passive: true, capture: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
+    window.addEventListener('keydown', onKeyDown, { passive: false, capture: true });
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      if (progressRafRef.current !== null) cancelAnimationFrame(progressRafRef.current);
+      window.removeEventListener('wheel', onWheel, { capture: true });
+      window.removeEventListener('touchstart', onTouchStart, { capture: true });
+      window.removeEventListener('touchmove', onTouchMove, { capture: true });
+      window.removeEventListener('keydown', onKeyDown, { capture: true });
+      window.removeEventListener('scroll', onScroll);
+    };
+  }, []);
+
+  useEffect(() => {
+    const observeReveal = (el, onReveal, threshold = 0.18) => {
+      if (!el || typeof IntersectionObserver === 'undefined') {
+        onReveal(true);
+        return () => {};
+      }
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((e) => e.isIntersecting)) {
+            onReveal(true);
+            observer.disconnect();
+          }
+        },
+        { threshold, rootMargin: '0px 0px -30px 0px' }
+      );
+      observer.observe(el);
+      return () => observer.disconnect();
+    };
+
+    const cleanupFeatures = observeReveal(featuresSectionRef.current, setFeaturesRevealed, 0.05);
+    const cleanupMentor = observeReveal(mentorGridRef.current, setMentorRevealed);
+    const cleanupTeam = observeReveal(teamCardsRef.current, setTeamCardsRevealed);
+    return () => {
+      cleanupFeatures();
+      cleanupMentor();
+      cleanupTeam();
+    };
+  }, []);
+
+  const toggleDevCardFlip = (cardKey) => {
+    setFlippedCardMap((prev) => ({
+      ...prev,
+      [cardKey]: !prev[cardKey]
+    }));
+  };
 
   const features = [
     {
@@ -129,7 +432,12 @@ const LandingPage = ({ onGetStarted }) => {
               </button>
               <button
                 style={s.btnGhost}
-                onClick={() => document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' })}
+                onClick={() => {
+                  targetProgressRef.current = 1;
+                  currentProgressRef.current = 1;
+                  setHeroScrollProgress(1);
+                  document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' });
+                }}
                 id="landing-how-it-works-btn"
                 onMouseEnter={(e) => {
                   e.currentTarget.style.background = 'rgba(229, 231, 235, 0.28)';
@@ -155,47 +463,85 @@ const LandingPage = ({ onGetStarted }) => {
             </div>
           </div>
 
-          {/* Right Hero Preview Cards Column */}
-          <div style={s.heroVisualCol} className="animate-fade-in-up delay-2">
-            <div style={s.cardPreview1} className="animate-float">
-              <div style={s.previewCardHeader}>
-                <Smartphone size={16} color="#fbbf24" />
-                <span>Active Session</span>
-                <span style={s.livePingDot}></span>
-              </div>
-              <div style={s.previewCardTitle}>Operating Systems - CS301</div>
-              <div style={s.previewCardData}>
-                <span style={s.previewCardLabel}>Attendance Rate</span>
-                <span style={s.previewCardValue}>84% Present</span>
-              </div>
-            </div>
+          {/* Right Hero Preview Cards Column — starts stacked, reveals line-by-line on scroll */}
+          {(() => {
+            const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+            const clamp01 = (v) => Math.min(1, Math.max(0, v));
+            const p = heroScrollProgress;
 
-            <div style={s.cardPreview2} className="animate-float-delayed">
-              <div style={s.previewCardHeader}>
-                <MapPin size={16} color="#10b981" />
-                <span>GPS Verification</span>
-                <span style={{ ...s.livePingDot, backgroundColor: '#10b981' }}></span>
-              </div>
-              <div style={s.previewCardTitle}>Location Locked</div>
-              <div style={s.previewCardData}>
-                <span style={s.previewCardLabel}>Distance</span>
-                <span style={{ ...s.previewCardValue, color: '#10b981' }}>12m (In Radius)</span>
-              </div>
-            </div>
+            // Delayed staggered reveal windows: Card 1 -> Card 2 -> Card 3
+            const t1 = easeOut(clamp01((p - 0.06) / 0.36));
+            const t2 = easeOut(clamp01((p - 0.32) / 0.38));
+            const t3 = easeOut(clamp01((p - 0.58) / 0.42));
 
-            <div style={s.cardPreview3} className="animate-float-more-delayed">
-              <div style={s.previewCardHeader}>
-                <ShieldCheck size={16} color="#fbbf24" />
-                <span>Security Engine</span>
+            const c1Style = {
+              ...s.cardPreview1,
+              position: 'relative',
+              zIndex: 3,
+              transform: `translate3d(0, ${(heroStackOffsets.dy1 * (1 - t1)).toFixed(2)}px, 0) scale(${(1).toFixed(4)})`,
+              opacity: 1,
+              willChange: 'transform, opacity'
+            };
+            const c2Style = {
+              ...s.cardPreview2,
+              position: 'relative',
+              zIndex: 2,
+              transform: `translate3d(0, ${(heroStackOffsets.dy2 * (1 - t2)).toFixed(2)}px, 0) scale(${(0.95 + 0.05 * t2).toFixed(4)}) rotate(${(-1.6 * (1 - t2)).toFixed(2)}deg)`,
+              opacity: Number((0.72 + 0.28 * t2).toFixed(3)),
+              willChange: 'transform, opacity'
+            };
+            const c3Style = {
+              ...s.cardPreview3,
+              position: 'relative',
+              zIndex: 1,
+              transform: `translate3d(0, ${(heroStackOffsets.dy3 * (1 - t3)).toFixed(2)}px, 0) scale(${(0.90 + 0.10 * t3).toFixed(4)}) rotate(${(1.6 * (1 - t3)).toFixed(2)}deg)`,
+              opacity: Number((0.55 + 0.45 * t3).toFixed(3)),
+              willChange: 'transform, opacity'
+            };
+
+            return (
+              <div ref={heroVisualRef} style={s.heroVisualCol} className="landing-hero-stack-col">
+                <div ref={heroCard1Ref} style={c1Style}>
+                  <div style={s.previewCardHeader}>
+                    <Smartphone size={16} color="#fbbf24" />
+                    <span>Active Session</span>
+                    <span style={s.livePingDot}></span>
+                  </div>
+                  <div style={s.previewCardTitle}>Operating Systems - CS301</div>
+                  <div style={s.previewCardData}>
+                    <span style={s.previewCardLabel}>Attendance Rate</span>
+                    <span style={s.previewCardValue}>84% Present</span>
+                  </div>
+                </div>
+
+                <div ref={heroCard2Ref} style={c2Style}>
+                  <div style={s.previewCardHeader}>
+                    <MapPin size={16} color="#10b981" />
+                    <span>GPS Verification</span>
+                    <span style={{ ...s.livePingDot, backgroundColor: '#10b981' }}></span>
+                  </div>
+                  <div style={s.previewCardTitle}>Location Locked</div>
+                  <div style={s.previewCardData}>
+                    <span style={s.previewCardLabel}>Distance</span>
+                    <span style={{ ...s.previewCardValue, color: '#10b981' }}>12m (In Radius)</span>
+                  </div>
+                </div>
+
+                <div ref={heroCard3Ref} style={c3Style}>
+                  <div style={s.previewCardHeader}>
+                    <ShieldCheck size={16} color="#fbbf24" />
+                    <span>Security Engine</span>
+                  </div>
+                  <div style={s.previewCardTitle}>3-Way Verification</div>
+                  <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
+                    <span style={s.miniTag}>Live QR</span>
+                    <span style={s.miniTagSuccess}>GPS Verified</span>
+                    <span style={s.miniTagAmber}>Dynamic OTP</span>
+                  </div>
+                </div>
               </div>
-              <div style={s.previewCardTitle}>3-Way Verification</div>
-              <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
-                <span style={s.miniTag}>Live QR</span>
-                <span style={s.miniTagSuccess}>GPS Verified</span>
-                <span style={s.miniTagAmber}>Dynamic OTP</span>
-              </div>
-            </div>
-          </div>
+            );
+          })()}
 
         </div>
 
@@ -216,31 +562,106 @@ const LandingPage = ({ onGetStarted }) => {
         </div>
       </section>
 
-      {/* FEATURES SECTION (Light Theme background) */}
-      <section style={s.featuresSection}>
-        <div style={s.sectionHead}>
-          <h2 style={s.sectionTitle}>Everything You Need in One Platform</h2>
-          <p style={s.sectionSub}>Powerful features designed for modern educational institutions</p>
-        </div>
-        <div style={s.featuresGrid} className="landing-features-grid">
-          {features.map((f, i) => {
-            const isAmber = f.variant === 'amber';
-            const isDark = f.variant === 'dark';
-            const cardBg = isAmber ? '#f59e0b' : isDark ? '#1e2a3a' : '#003580';
-            const iconBg = isAmber ? '#001b3d' : '#f59e0b';
-            const iconCol = isAmber ? '#f59e0b' : '#001b3d';
-            const titleCol = isAmber ? '#001b3d' : '#ffffff';
-            const descCol = isAmber ? 'rgba(0,27,61,0.85)' : 'rgba(255,255,255,0.85)';
-            return (
-              <div key={i} style={{ ...s.featureCard, background: cardBg }} className={`feature-card-hover variant-${f.variant} landing-feature-card`}>
-                <div style={{ ...s.featureIconBox, background: iconBg }}>
-                  <span style={{ color: iconCol, display: 'flex' }}>{f.icon}</span>
-                </div>
-                <h3 style={{ ...s.featureCardTitle, color: titleCol }}>{f.title}</h3>
-                <p style={{ ...s.featureCardDesc, color: descCol }}>{f.desc}</p>
-              </div>
-            );
-          })}
+      {/* FEATURES SECTION (Light Theme background with scroll-pinned overlapped deck reveal) */}
+      <section
+        ref={featuresSectionRef}
+        style={{ ...s.featuresSection, padding: 0 }}
+        className={`landing-features-section ${featuresRevealed ? 'is-revealed' : ''}`}
+      >
+        <div ref={featuresRunwayRef} className="features-pin-runway">
+          <div ref={featuresStageRef} className="features-sticky-stage">
+            <div style={s.sectionHead} className="landing-features-head">
+              <h2 style={s.sectionTitle}>Everything You Need in One Platform</h2>
+              <p style={s.sectionSub}>Powerful features designed for modern educational institutions</p>
+            </div>
+            <div
+              ref={featuresGridRef}
+              style={{ ...s.featuresGrid, position: 'relative' }}
+              className="landing-features-grid"
+            >
+              {(() => {
+                const clamp01 = (v) => Math.min(1, Math.max(0, v));
+                const easeOutCubic = (v) => 1 - Math.pow(1 - v, 3);
+                const slotWindows = [
+                  [0.05, 0.30],
+                  [0.16, 0.42],
+                  [0.28, 0.54],
+                  [0.40, 0.66],
+                  [0.52, 0.78],
+                  [0.64, 0.92]
+                ];
+                const stackRots = [-4.0, -1.8, 0.5, 2.4, 4.2, 6.0];
+                const stackScales = [0.96, 0.94, 0.92, 0.90, 0.88, 0.86];
+
+                return features.map((f, i) => {
+                  const isAmber = f.variant === 'amber';
+                  const isDark = f.variant === 'dark';
+                  const cardBg = isAmber ? '#f59e0b' : isDark ? '#1e2a3a' : '#003580';
+                  const iconBg = isAmber ? '#001b3d' : '#f59e0b';
+                  const iconCol = isAmber ? '#f59e0b' : '#001b3d';
+                  const titleCol = isAmber ? '#001b3d' : '#ffffff';
+                  const descCol = isAmber ? 'rgba(0,27,61,0.85)' : 'rgba(255,255,255,0.85)';
+
+                  const [winStart, winEnd] = slotWindows[i] || [0, 1];
+                  const rawT = clamp01((featuresScrollProgress - winStart) / (winEnd - winStart));
+                  const t = easeOutCubic(rawT);
+                  const stackOff = featureStackOffsets[i] || { dx: 0, dy: 0 };
+
+                  const curX = isCompactViewport ? 0 : stackOff.dx * (1 - t);
+                  const curY = isCompactViewport ? (32 + i * 8) * (1 - t) : stackOff.dy * (1 - t);
+                  const baseScale = stackScales[i] ?? 0.9;
+                  const curScale = isCompactViewport
+                    ? (0.94 + 0.06 * t)
+                    : (baseScale + (1 - baseScale) * t);
+                  const curRot = isCompactViewport
+                    ? ((i % 2 === 0 ? -1.8 : 1.8) * (1 - t))
+                    : ((stackRots[i] ?? 0) * (1 - t));
+                  const curOpacity = isCompactViewport ? (0.45 + 0.55 * t) : 1;
+                  const stackShadowOpacity = (0.32 * (1 - t)).toFixed(3);
+
+                  return (
+                    <div
+                      key={i}
+                      ref={(el) => { featureCardRefs.current[i] = el; }}
+                      className="landing-feature-reveal-slot"
+                      style={{
+                        position: 'relative',
+                        zIndex: rawT >= 0.98 ? 1 : 12 - i,
+                        transform: `translate3d(${curX.toFixed(2)}px, ${curY.toFixed(2)}px, 0) scale(${curScale.toFixed(4)}) rotate(${curRot.toFixed(2)}deg)`,
+                        opacity: Number(curOpacity.toFixed(3)),
+                        pointerEvents: featuresScrollProgress >= 0.9 ? 'auto' : 'none',
+                        willChange: 'transform, opacity'
+                      }}
+                    >
+                      <div
+                        style={{
+                          ...s.featureCard,
+                          background: cardBg,
+                          position: 'relative',
+                          overflow: 'hidden',
+                          height: '100%',
+                          boxShadow: Number(stackShadowOpacity) > 0.02
+                            ? `0 22px 46px rgba(0, 27, 61, ${stackShadowOpacity})`
+                            : undefined
+                        }}
+                        className={`feature-card-hover variant-${f.variant} landing-feature-card`}
+                      >
+                        <div style={{ ...s.featureIconBox, background: iconBg }} className="landing-feature-icon">
+                          <span style={{ color: iconCol, display: 'flex' }}>{f.icon}</span>
+                        </div>
+                        <h3 style={{ ...s.featureCardTitle, color: titleCol }}>{f.title}</h3>
+                        <p style={{ ...s.featureCardDesc, color: descCol }}>{f.desc}</p>
+                        <span
+                          className={`feature-reveal-shine ${rawT >= 0.92 ? 'is-settled' : ''}`}
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+          </div>
         </div>
       </section>
 
@@ -281,7 +702,11 @@ const LandingPage = ({ onGetStarted }) => {
       {/* ACADEMIC VISIONARY & TEAM SECTION */}
       <section id="leadership-team" style={s.teamSection} className="landing-team-section">
         <div style={s.topYellowDivider} />
-        <div style={s.mentorGrid} className="landing-mentor-grid">
+        <div
+          ref={mentorGridRef}
+          style={s.mentorGrid}
+          className={`landing-mentor-grid ${mentorRevealed ? 'is-revealed' : ''}`}
+        >
           <div style={s.mentorLeftCol} className="landing-mentor-left">
             <div style={s.visionBadge}>
               <GraduationCap size={14} color="#fbbf24" />
@@ -295,9 +720,31 @@ const LandingPage = ({ onGetStarted }) => {
             </div>
           </div>
 
-          <div style={s.mentorPortraitFrame} className="landing-portrait-card">
-            <div style={s.mentorPortraitInner}>
-              <img src="/mentor-parth-joshi.jpg" alt="Prof. Parth Joshi" style={s.portraitImg} className="landing-portrait-img" />
+          <div
+            className="rummy-card-stage rummy-mentor-stage"
+            style={{ '--rummy-tilt': '-5deg', '--deal-delay': '120ms' }}
+          >
+            <div
+              className={`rummy-card-inner ${flippedCardMap.mentor ? 'is-flipped-back' : ''}`}
+              onClick={() => toggleDevCardFlip('mentor')}
+              role="button"
+              tabIndex={0}
+              title={flippedCardMap.mentor ? 'Reveal Prof. Parth Joshi' : "Flip Prof. Parth Joshi's card"}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  toggleDevCardFlip('mentor');
+                }
+              }}
+            >
+              <div style={s.mentorPortraitFrame} className="landing-portrait-card rummy-card-face rummy-card-front">
+                <div style={s.mentorPortraitInner}>
+                  <img src="/mentor-parth-joshi.jpg" alt="Prof. Parth Joshi" style={s.portraitImg} className="landing-portrait-img" />
+                </div>
+                <span className="rummy-card-shine" aria-hidden="true" />
+              </div>
+
+              <RummyCardBack tag="Mentor Card" />
             </div>
           </div>
 
@@ -341,37 +788,76 @@ const LandingPage = ({ onGetStarted }) => {
           <p style={s.teamSub}>Architecting, designing, and engineering the EduMark platform.</p>
         </div>
 
-        <div style={s.teamCardsRow} className="landing-team-cards">
-          {developers.map((dev) => (
-            <div key={dev.name} style={s.devCard}>
-              <div style={s.devPortraitFrame} className="landing-dev-portrait-card">
-                <img
-                  src={dev.image}
-                  alt={dev.name}
-                  style={{ ...s.devPortraitImg, objectPosition: dev.objectPosition || 'center top' }}
-                  className="landing-portrait-img"
-                />
+        <div
+          ref={teamCardsRef}
+          style={s.teamCardsRow}
+          className={`landing-team-cards ${teamCardsRevealed ? 'is-revealed' : ''}`}
+        >
+          {developers.map((dev, idx) => {
+            const tilts = ['-7deg', '0deg', '7deg'];
+            const delays = ['80ms', '320ms', '560ms'];
+            const isFlippedBack = Boolean(flippedCardMap[dev.name]);
+            return (
+              <div
+                key={dev.name}
+                style={{
+                  ...s.devCard,
+                  '--rummy-tilt': tilts[idx] || '0deg',
+                  '--deal-delay': delays[idx] || '0ms'
+                }}
+                className="rummy-dev-card-item"
+              >
+                <div className="rummy-card-stage">
+                  <div
+                    className={`rummy-card-inner ${isFlippedBack ? 'is-flipped-back' : ''}`}
+                    onClick={() => toggleDevCardFlip(dev.name)}
+                    role="button"
+                    tabIndex={0}
+                    title={isFlippedBack ? `Reveal ${dev.name}` : `Flip ${dev.name}'s card`}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleDevCardFlip(dev.name);
+                      }
+                    }}
+                  >
+                    {/* Front Portrait Card */}
+                    <div style={s.devPortraitFrame} className="landing-dev-portrait-card rummy-card-face rummy-card-front">
+                      <img
+                        src={dev.image}
+                        alt={dev.name}
+                        style={{ ...s.devPortraitImg, objectPosition: dev.objectPosition || 'center top' }}
+                        className="landing-portrait-img"
+                      />
+                      <span className="rummy-card-shine" aria-hidden="true" />
+                    </div>
+
+                    {/* Rummy Playing-Card Back */}
+                    <RummyCardBack tag="Developer Card" />
+                  </div>
+                </div>
+
+                <div style={s.devName} className="rummy-card-caption">{dev.name}</div>
+                {dev.linkedin ? (
+                  <a
+                    href={dev.linkedin}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ ...s.teamBtnPrimary, textDecoration: 'none' }}
+                    className="landing-team-btn-primary rummy-card-caption"
+                  >
+                    <span>LinkedIn</span>
+                    <LinkedInBadgeIcon />
+                  </a>
+                ) : (
+                  <button type="button" style={s.teamBtnPrimary} className="landing-team-btn-primary rummy-card-caption">
+                    <span>LinkedIn</span>
+                    <LinkedInBadgeIcon />
+                  </button>
+                )}
               </div>
-              <div style={s.devName}>{dev.name}</div>
-              {dev.linkedin ? (
-                <a
-                  href={dev.linkedin}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ ...s.teamBtnPrimary, textDecoration: 'none' }}
-                  className="landing-team-btn-primary"
-                >
-                  <span>LinkedIn</span>
-                  <LinkedInBadgeIcon />
-                </a>
-              ) : (
-                <button type="button" style={s.teamBtnPrimary} className="landing-team-btn-primary">
-                  <span>LinkedIn</span>
-                  <LinkedInBadgeIcon />
-                </button>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 
@@ -389,7 +875,7 @@ const LandingPage = ({ onGetStarted }) => {
 };
 
 const s = {
-  page: { minHeight: '100vh', width: '100%', maxWidth: '100%', display: 'flex', flexDirection: 'column', fontFamily: "'Inter', system-ui, sans-serif", overflowX: 'hidden' },
+  page: { minHeight: '100vh', width: '100%', maxWidth: '100%', display: 'flex', flexDirection: 'column', fontFamily: "'Inter', system-ui, sans-serif", overflowX: 'clip' },
   hero: {
     background: 'linear-gradient(180deg, #003366 0%, #004080 50%, #003366 100%)',
     display: 'flex',
@@ -521,33 +1007,36 @@ const s = {
   heroVisualCol: {
     display: 'flex',
     flexDirection: 'column',
-    gap: '40px',
+    gap: '26px',
     position: 'relative',
     padding: '10px 0',
   },
   cardPreview1: {
-    background: 'rgba(0, 35, 75, 0.65)',
-    border: '1px solid rgba(251, 191, 36, 0.35)',
-    boxShadow: '0 16px 36px rgba(0, 0, 0, 0.35)',
+    background: 'rgba(0, 31, 68, 0.94)',
+    border: '1px solid rgba(251, 191, 36, 0.42)',
+    boxShadow: '0 18px 40px rgba(0, 0, 0, 0.42)',
     padding: '22px 26px',
     borderRadius: '18px',
-    backdropFilter: 'blur(12px)',
+    backdropFilter: 'blur(16px)',
+    WebkitBackdropFilter: 'blur(16px)',
   },
   cardPreview2: {
-    background: 'rgba(0, 35, 75, 0.65)',
-    border: '1px solid rgba(16, 185, 129, 0.35)',
-    boxShadow: '0 16px 36px rgba(0, 0, 0, 0.35)',
+    background: 'rgba(0, 31, 68, 0.94)',
+    border: '1px solid rgba(16, 185, 129, 0.42)',
+    boxShadow: '0 18px 40px rgba(0, 0, 0, 0.4)',
     padding: '22px 26px',
     borderRadius: '18px',
-    backdropFilter: 'blur(12px)',
+    backdropFilter: 'blur(16px)',
+    WebkitBackdropFilter: 'blur(16px)',
   },
   cardPreview3: {
-    background: 'rgba(0, 35, 75, 0.65)',
-    border: '1px solid rgba(14, 165, 233, 0.35)',
-    boxShadow: '0 16px 36px rgba(0, 0, 0, 0.35)',
+    background: 'rgba(0, 31, 68, 0.94)',
+    border: '1px solid rgba(14, 165, 233, 0.42)',
+    boxShadow: '0 18px 40px rgba(0, 0, 0, 0.38)',
     padding: '22px 26px',
     borderRadius: '18px',
-    backdropFilter: 'blur(12px)',
+    backdropFilter: 'blur(16px)',
+    WebkitBackdropFilter: 'blur(16px)',
   },
   previewCardHeader: {
     display: 'flex',
