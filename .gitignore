@@ -1,0 +1,18 @@
+node_modules
+**/node_modules/
+.env
+.env.*
+!.env.example
+.env.local
+.DS_Store
+dist
+backend/data
+backend/admin_profile_override.json
+*.db
+*.sqlite
+*.sqlite3
+.agents
+* (2)*
+scratch/
+frontend/scratch/
+frontend/src/components/subject_ui_temp.jsx

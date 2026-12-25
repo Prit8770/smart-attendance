@@ -1,0 +1,26 @@
+{
+  "headers": [
+    {
+      "source": "/sw.js",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/index.html",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "https://smart-attendance-hs1q.onrender.com/api/$1"
+    },
+    {
+      "source": "/api",
+      "destination": "https://smart-attendance-hs1q.onrender.com/api"
+    }
+  ]
+}
