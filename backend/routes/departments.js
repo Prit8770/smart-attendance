@@ -264,8 +264,8 @@ const requireAdmin = (req, res, next) => {
   }
 };
 
-// GET /api/departments - Fetch all departments
-router.get('/', async (req, res) => {
+// GET /api/departments - Fetch all departments (Authenticated users)
+router.get('/', authenticateJWT, async (req, res) => {
   try {
     // 1. Prefer dedicated Supabase departments table when present
     try {

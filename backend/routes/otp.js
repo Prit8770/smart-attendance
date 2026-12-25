@@ -277,7 +277,8 @@ router.get('/active', authenticateJWT, requireAdmin, async (req, res) => {
 
     const nowMs = Date.now();
     const localMeta = getLocalSessionMetaMap();
-    const isFacultyRestricted = (req.user.role === 'faculty' && req.query.view !== 'admin') || req.query.view === 'faculty' || req.user.originalRole === 'admin';
+    const hasAdminPriv = Boolean(req.user.role === 'admin' || req.user.hasAdminAccess);
+    const isFacultyRestricted = !hasAdminPriv || req.query.view === 'faculty' || (req.user.originalRole === 'admin' && req.query.view !== 'admin');
     let activeSession = null;
     let secondsLeft = 0;
 

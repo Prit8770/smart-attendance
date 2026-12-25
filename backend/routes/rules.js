@@ -38,8 +38,8 @@ function saveLocalRules(rules) {
   }
 }
 
-// GET /api/rules - Fetch all active rules (Empty by default until user adds)
-router.get('/', async (req, res) => {
+// GET /api/rules - Fetch all active rules (Authenticated users)
+router.get('/', authenticateJWT, async (req, res) => {
   try {
     // 1. Try Supabase settings table if available
     try {

@@ -15,6 +15,47 @@ const {
   isPrimaryAdminFacultyRow,
   findAndSyncSingleAdminFacultyRow
 } = require('../utils/adminProfileStore');
+const { createRateLimitMiddleware } = require('../utils/rateLimiter');
+
+const loginIpRateLimiter = createRateLimitMiddleware({
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 40,
+  keyPrefix: 'auth_login_ip',
+  message: 'Too many login attempts from your network. Please wait a few minutes and try again.'
+});
+
+/** Prevents PostgREST .or() filter injection by stripping filter delimiter characters and quoting safely. */
+const toSafeFilterValue = (val) => {
+  const cleaned = String(val || '').trim().replace(/[,()"'\\]/g, '');
+  return `"${cleaned}"`;
+};
+
+/** Verifies student password using bcrypt hash when set; falls back to legacy unhashed fields only if password hash is missing. */
+async function verifyStudentPassword(inputPassword, student) {
+  const rawPass = String(inputPassword || '');
+  const cleanInput = rawPass.trim();
+  if (!cleanInput || !student) return false;
+
+  const storedHash = String(student.password || '').trim();
+  if (/^\$2[aby]\$\d{2}\$/.test(storedHash)) {
+    try {
+      if (await bcrypt.compare(rawPass, storedHash)) return true;
+      if (cleanInput !== rawPass && await bcrypt.compare(cleanInput, storedHash)) return true;
+      return false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  const cleanMobile = student.mobile ? String(student.mobile).trim() : '';
+  const cleanPlain = student.plain_password ? String(student.plain_password).trim() : '';
+  const cleanEnroll = student.enrollment_no ? String(student.enrollment_no).trim() : '';
+  return Boolean(
+    (cleanMobile && cleanInput === cleanMobile) ||
+    (cleanPlain && cleanInput === cleanPlain) ||
+    (cleanEnroll && cleanInput === cleanEnroll)
+  );
+}
 
 const getAdminOverride = () => getAdminOverrideSync();
 
@@ -265,7 +306,7 @@ function buildStudentJwtPayload(studentUser) {
 }
 
 // Universal Unified Login Route (Auto-detect Admin, Faculty, or Student)
-router.post('/login', async (req, res) => {
+router.post('/login', loginIpRateLimiter, async (req, res) => {
   const { identifier, email, username, password } = req.body;
   const rawId = (identifier || email || username || '').trim();
 
@@ -275,6 +316,8 @@ router.post('/login', async (req, res) => {
 
   try {
     const cleanId = rawId.toLowerCase();
+    const safeCleanId = toSafeFilterValue(cleanId);
+    const safeRawId = toSafeFilterValue(rawId);
 
     // Helper with single quick auto-retry for Supabase cold start / network blips
     const queryWithRetry = async (queryFn) => {
@@ -294,8 +337,8 @@ router.post('/login', async (req, res) => {
     // Query admin, faculty, student tables, admin override, and pending-deleted set concurrently for maximum speed
     const [adminRes, facultyRes, studentRes, override, pendingDeletedIds] = await Promise.all([
       queryWithRetry(() => supabase.from('admin').select('*').eq('email', cleanId).maybeSingle()),
-      queryWithRetry(() => supabase.from('faculty').select('*').or(`email.eq.${cleanId},username.eq.${rawId}`).maybeSingle()),
-      queryWithRetry(() => supabase.from('students').select('*').or(`email.eq.${cleanId},username.eq.${rawId},enrollment_no.eq.${rawId}`).maybeSingle()),
+      queryWithRetry(() => supabase.from('faculty').select('*').or(`email.eq.${safeCleanId},username.eq.${safeRawId}`).maybeSingle()),
+      queryWithRetry(() => supabase.from('students').select('*').or(`email.eq.${safeCleanId},username.eq.${safeRawId},enrollment_no.eq.${safeRawId}`).maybeSingle()),
       fetchAdminOverride(),
       getPendingDeletedIdSet()
     ]);
@@ -475,26 +518,11 @@ router.post('/login', async (req, res) => {
       if (pendingDeletedIds.has(String(student.id))) {
         return res.status(403).json({ error: 'Your student account has been deactivated by Admin.' });
       }
-      const cleanInputPassword = String(password).trim();
       const cleanStudentMobile = student.mobile ? String(student.mobile).trim() : '';
-      const cleanStudentPlain = student.plain_password ? String(student.plain_password).trim() : '';
-      const cleanStudentEnroll = student.enrollment_no ? String(student.enrollment_no).trim() : '';
-
-      // Check instant plain/mobile/enrollment match first before running CPU-heavy bcrypt
-      let isMatch = Boolean(
-        (cleanStudentMobile && cleanInputPassword === cleanStudentMobile) ||
-        (cleanStudentPlain && cleanInputPassword === cleanStudentPlain) ||
-        (cleanStudentEnroll && cleanInputPassword === cleanStudentEnroll)
-      );
-
-      if (!isMatch && student.password) {
-        try {
-          isMatch = await bcrypt.compare(password, student.password);
-        } catch (e) {}
-      }
+      const isMatch = await verifyStudentPassword(password, student);
 
       if (isMatch) {
-        if (cleanStudentMobile && (cleanStudentPlain !== cleanStudentMobile || !student.password)) {
+        if (cleanStudentMobile && !String(student.password || '').trim()) {
           bcrypt.hash(cleanStudentMobile, 10)
             .then(newHash => supabase.from('students').update({
               password: newHash,
@@ -635,7 +663,7 @@ router.post('/login', async (req, res) => {
 });
 
 // Admin Login
-router.post('/admin/login', async (req, res) => {
+router.post('/admin/login', loginIpRateLimiter, async (req, res) => {
   const { email, password } = req.body;
 
   if (!email || !password) {
@@ -716,9 +744,10 @@ router.post('/admin/login', async (req, res) => {
       }
     } catch(e) {}
 
+    const safeAdminEmail = toSafeFilterValue(adminEmail.toLowerCase());
     const { data: facMatch } = await supabase.from('faculty')
       .select('id')
-      .or(`email.eq.${adminEmail.toLowerCase()},username.eq.${adminEmail.toLowerCase()}`)
+      .or(`email.eq.${safeAdminEmail},username.eq.${safeAdminEmail}`)
       .maybeSingle();
     const facultyId = facMatch ? facMatch.id : admin.id;
 
@@ -759,7 +788,7 @@ router.post('/admin/login', async (req, res) => {
 });
 
 // Student Login
-router.post('/student/login', async (req, res) => {
+router.post('/student/login', loginIpRateLimiter, async (req, res) => {
   const { username, password } = req.body;
 
   if (!username || !password) {
@@ -767,13 +796,20 @@ router.post('/student/login', async (req, res) => {
   }
 
   try {
-    const { data: student, error } = await supabase.from('students').select('*').eq('username', username).maybeSingle();
+    const cleanUsername = String(username).trim();
+    const { data: student, error } = await supabase.from('students').select('*').eq('username', cleanUsername).maybeSingle();
     if (error || !student) {
       return res.status(401).json({ error: 'Invalid username or password' });
     }
     const pendingDeletedIds = await getPendingDeletedIdSet();
     if (pendingDeletedIds.has(String(student.id))) {
       return res.status(403).json({ error: 'Your student account has been deactivated by Admin.' });
+    }
+
+    const isStudentPasswordMatch = await verifyStudentPassword(password, student);
+
+    if (!isStudentPasswordMatch) {
+      return res.status(401).json({ error: 'Invalid username or password' });
     }
 
 
@@ -890,7 +926,7 @@ router.post('/student/login', async (req, res) => {
 });
 
 // Faculty Login
-router.post('/faculty/login', async (req, res) => {
+router.post('/faculty/login', loginIpRateLimiter, async (req, res) => {
   const { email, username, password } = req.body;
   const loginId = (email || username || '').trim();
 
@@ -899,17 +935,18 @@ router.post('/faculty/login', async (req, res) => {
   }
 
   try {
+    const safeLoginId = toSafeFilterValue(loginId);
     let { data: faculty, error } = await supabase
       .from('faculty')
       .select('*')
-      .or(`email.eq.${loginId},username.eq.${loginId},employee_no.eq.${loginId}`)
+      .or(`email.eq.${safeLoginId},username.eq.${safeLoginId},employee_no.eq.${safeLoginId}`)
       .maybeSingle();
 
     if (error && (error.code === '42703' || error.message?.includes('employee_no'))) {
       const retry = await supabase
         .from('faculty')
         .select('*')
-        .or(`email.eq.${loginId},username.eq.${loginId}`)
+        .or(`email.eq.${safeLoginId},username.eq.${safeLoginId}`)
         .maybeSingle();
       faculty = retry.data;
       error = retry.error;

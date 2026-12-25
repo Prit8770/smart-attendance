@@ -129,6 +129,14 @@ router.get('/my', authenticateJWT, async (req, res) => {
 
 // GET /api/notices - Admin/Faculty view all notices
 router.get('/', authenticateJWT, async (req, res) => {
+  const hasStaffAccess = Boolean(
+    req.user &&
+    (req.user.role === 'admin' || req.user.role === 'faculty' || req.user.isFacultyUser || req.user.hasAdminAccess || req.user.hasFacultyAccess)
+  );
+  if (!hasStaffAccess) {
+    return res.status(403).json({ error: 'Admin or Faculty access required.' });
+  }
+
   try {
     let dbNotices = [];
     try {

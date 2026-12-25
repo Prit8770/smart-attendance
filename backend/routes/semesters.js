@@ -135,8 +135,8 @@ const requireAdmin = (req, res, next) => {
   }
 };
 
-// GET /api/semesters - Fetch all semesters from Supabase DB
-router.get('/', async (req, res) => {
+// GET /api/semesters - Fetch all semesters from Supabase DB (Authenticated users)
+router.get('/', authenticateJWT, async (req, res) => {
   try {
     const [{ data, error }, extraList] = await Promise.all([
       supabase

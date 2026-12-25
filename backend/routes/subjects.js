@@ -113,8 +113,8 @@ const requireAdmin = (req, res, next) => {
   }
 };
 
-// GET /api/subjects - Fetch all subjects from Supabase DB
-router.get('/', async (req, res) => {
+// GET /api/subjects - Fetch all subjects from Supabase DB (Authenticated users)
+router.get('/', authenticateJWT, async (req, res) => {
   try {
     const [{ data, error }, deptMap] = await Promise.all([
       supabase.from('subjects').select('*'),

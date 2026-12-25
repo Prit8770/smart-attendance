@@ -26,8 +26,11 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
   }, []);
 
   useEffect(() => {
+    if (!token) return;
     let cancelled = false;
-    fetch('/api/departments')
+    fetch('/api/departments', {
+      headers: { Authorization: `Bearer ${token}` }
+    })
       .then(res => (res.ok ? res.json() : []))
       .then(data => {
         if (!cancelled && Array.isArray(data)) {
@@ -38,7 +41,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [token]);
 
   const latestAuthRef = useRef({ user, token, onLogout });
   latestAuthRef.current = { user, token, onLogout };

@@ -356,8 +356,8 @@ router.post('/start-session', authenticateJWT, requireFacultyOnly, async (req, r
   }
 });
 
-// GET the active QR session (for dashboard polling/reload synchronization)
-router.get('/active', authenticateJWT, async (req, res) => {
+// GET the active QR session (Admin or Faculty dashboard polling/reload synchronization)
+router.get('/active', authenticateJWT, requireAdminOrFaculty, async (req, res) => {
   try {
     const { data: faculties } = await supabase.from('faculty').select('id, name');
     const facMap = new Map((faculties || []).map(f => [String(f.id), f.name]));

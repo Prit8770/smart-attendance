@@ -46,8 +46,9 @@ async function runTests() {
     const admin = await dbQuery.get('SELECT * FROM admin WHERE email = ?', ['admin@ljcca.edu']);
     assert(admin !== undefined, 'Admin account admin@ljcca.edu should be seeded');
     if (admin) {
-      const isPassCorrect = bcrypt.compareSync('Jadav@7496', admin.password);
-      assert(isPassCorrect, 'Seeded admin password should match "Jadav@7496"');
+      const expectedTestPass = process.env.TEST_ADMIN_PASS || 'Admin@1234';
+      const isPassCorrect = bcrypt.compareSync(expectedTestPass, admin.password);
+      assert(isPassCorrect, 'Seeded admin password should match TEST_ADMIN_PASS');
     }
 
     // 2. Verify College Location is seeded

@@ -91,6 +91,28 @@ function cleanRecipientLabel(name) {
   return clean || 'Admin';
 }
 
+function doesLeaveBelongToFaculty(leave, user) {
+  if (!leave || !user) return false;
+  const facultyIds = new Set([user.id, user.faculty_id].filter(Boolean).map(v => String(v).trim()));
+  const facultyName = cleanRecipientLabel(user.name || '').toLowerCase();
+  const recId = String(leave.recipient_id || '').trim();
+  const recName = cleanRecipientLabel(leave.recipient_name || '').toLowerCase();
+
+  if (!recId || recId === 'ALL') return true;
+  if (facultyIds.has(recId)) return true;
+  if (facultyName && recName && (recName.includes(facultyName) || facultyName.includes(recName))) return true;
+  return false;
+}
+
+async function findLeaveRecordById(id) {
+  const leaveId = isNaN(id) ? id : Number(id);
+  try {
+    const { data, error } = await supabase.from('leaves').select('*').eq('id', leaveId).maybeSingle();
+    if (!error && data) return data;
+  } catch (e) {}
+  return getLocalLeaves().find(l => String(l.id) === String(id)) || null;
+}
+
 // GET recipients list (Faculty members + Admin) for leave application dropdown
 router.get('/recipients', authenticateJWT, async (req, res) => {
   try {
@@ -294,19 +316,8 @@ router.get('/all', authenticateJWT, async (req, res) => {
       finalLeaves = mergeLeaveLists([], getLocalLeaves());
     }
 
-    if (req.user.role === 'faculty') {
-      const facultyId = String(req.user.id || '').trim();
-      const facultyName = cleanRecipientLabel(req.user.name || '').toLowerCase();
-
-      finalLeaves = finalLeaves.filter(l => {
-        const recId = String(l.recipient_id || '').trim();
-        const recName = cleanRecipientLabel(l.recipient_name || '').toLowerCase();
-
-        if (!recId || recId === 'ALL') return true;
-        if (recId === facultyId) return true;
-        if (facultyName && recName && (recName.includes(facultyName) || facultyName.includes(recName))) return true;
-        return false;
-      });
+    if (req.user.role === 'faculty' && !req.user.hasAdminAccess) {
+      finalLeaves = finalLeaves.filter(l => doesLeaveBelongToFaculty(l, req.user));
     }
 
     return res.json(finalLeaves);
@@ -330,6 +341,17 @@ router.put('/:id/status', authenticateJWT, async (req, res) => {
   }
 
   try {
+    const isAdminCaller = req.user.role === 'admin' || req.user.hasAdminAccess === true;
+    if (!isAdminCaller) {
+      const targetLeave = await findLeaveRecordById(id);
+      if (!targetLeave) {
+        return res.status(404).json({ error: 'Leave application not found.' });
+      }
+      if (!doesLeaveBelongToFaculty(targetLeave, req.user)) {
+        return res.status(403).json({ error: 'Access denied. You can only review leave applications addressed to you.' });
+      }
+    }
+
     const leaveId = isNaN(id) ? id : Number(id);
     const updatePayload = {
       status,
@@ -391,6 +413,17 @@ router.delete('/:id', authenticateJWT, async (req, res) => {
   const { id } = req.params;
 
   try {
+    const isAdminCaller = req.user.role === 'admin' || req.user.hasAdminAccess === true;
+    if (!isAdminCaller) {
+      const targetLeave = await findLeaveRecordById(id);
+      if (!targetLeave) {
+        return res.status(404).json({ error: 'Leave application not found.' });
+      }
+      if (!doesLeaveBelongToFaculty(targetLeave, req.user)) {
+        return res.status(403).json({ error: 'Access denied. You can only delete leave applications addressed to you.' });
+      }
+    }
+
     const leaveId = isNaN(id) ? id : Number(id);
     const { error } = await supabase.from('leaves').delete().eq('id', leaveId);
     if (error && !isMissingLeavesTableError(error)) {

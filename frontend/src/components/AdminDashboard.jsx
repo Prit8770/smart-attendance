@@ -2056,8 +2056,11 @@ export default function AdminDashboard({
 
   // Fetch subjects from Supabase server DB
   const fetchDbSubjects = async () => {
+    if (!token) return;
     try {
-      const res = await fetch('/api/subjects');
+      const res = await fetch('/api/subjects', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {
@@ -2098,9 +2101,12 @@ export default function AdminDashboard({
 
   // Fetch semesters from Supabase server DB on load
   useEffect(() => {
+    if (!token) return;
+    const authHeaders = { headers: { Authorization: `Bearer ${token}` } };
+
     const fetchDbSemesters = async () => {
       try {
-        const res = await fetch('/api/semesters');
+        const res = await fetch('/api/semesters', authHeaders);
         if (res.ok) {
           const data = await res.json();
           if (Array.isArray(data)) {
@@ -2127,7 +2133,7 @@ export default function AdminDashboard({
 
     const fetchDbDepartments = async () => {
       try {
-        const res = await fetch('/api/departments');
+        const res = await fetch('/api/departments', authHeaders);
         if (res.ok) {
           const data = await res.json();
           if (Array.isArray(data)) {

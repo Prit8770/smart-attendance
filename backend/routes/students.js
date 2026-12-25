@@ -506,7 +506,11 @@ router.get('/', authenticateJWT, async (req, res) => {
       }
     }
 
-    const safeStudents = visibleStudents.map(({ password, ...rest }) => attachExtraFieldsToStudent(rest, extraMap));
+    const isAdminCaller = Boolean(req.user && (req.user.role === 'admin' || req.user.hasAdminAccess));
+    const safeStudents = visibleStudents.map(({ password, plain_password, ...rest }) => {
+      const enriched = attachExtraFieldsToStudent(rest, extraMap);
+      return isAdminCaller ? { ...enriched, plain_password } : enriched;
+    });
     safeStudents.sort((a, b) => {
       const semA = parseInt(a.semester, 10) || 0;
       const semB = parseInt(b.semester, 10) || 0;

@@ -76,9 +76,9 @@ router.post('/', authenticateJWT, requireAdmin, async (req, res) => {
   }
 });
 
-// GET /api/location/search?q=query
+// GET /api/location/search?q=query (Authenticated users)
 // Multi-engine search: Wikipedia (Colleges/Universities) + Nominatim India + Photon + Open-Meteo + Google Maps URL & Coordinates parsing
-router.get('/search', async (req, res) => {
+router.get('/search', authenticateJWT, async (req, res) => {
   const query = (req.query.q || '').trim();
   if (!query || query.length < 2) {
     return res.json({ results: [] });

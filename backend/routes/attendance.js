@@ -6,10 +6,11 @@ const { supabase } = require('../db');
 const { authenticateJWT } = require('./auth');
 const { notifyChange } = require('../syncEmitter');
 const { getPendingDeletedIdSet } = require('../utils/pendingDeletedStudents');
+const { consumeRateWindow, checkRateWindowBlocked, clearRateWindow } = require('../utils/rateLimiter');
 
 // Middleware to restrict to admins or faculty
 const requireAdmin = (req, res, next) => {
-  if (req.user && (req.user.role === 'admin' || req.user.role === 'faculty')) {
+  if (req.user && (req.user.role === 'admin' || req.user.role === 'faculty' || req.user.isFacultyUser || req.user.hasAdminAccess || req.user.hasFacultyAccess)) {
     next();
   } else {
     res.status(403).json({ error: 'Access denied. Admins or Faculty only' });
@@ -502,6 +503,15 @@ router.post('/submit', authenticateJWT, async (req, res) => {
         return res.status(400).json({ error: 'Please enter the 6-digit OTP code.' });
       }
 
+      const otpAttemptKey = `otp_fail:${req.user.id}`;
+      const otpLockStatus = checkRateWindowBlocked(otpAttemptKey, 8);
+      if (otpLockStatus.blocked) {
+        return res.status(429).json({
+          error: `Too many wrong OTP attempts. Please wait ${otpLockStatus.retryAfterSeconds} second(s) before trying again.`,
+          retryAfterSeconds: otpLockStatus.retryAfterSeconds
+        });
+      }
+
       // Fetch fresh student profile from DB to prevent stale JWT claims
       let studentSem = req.user.semester ? parseInt(req.user.semester, 10) : null;
       let studentDiv = req.user.division ? String(req.user.division).trim().toUpperCase() : '';
@@ -578,6 +588,8 @@ router.post('/submit', authenticateJWT, async (req, res) => {
         || null;
 
       if (!otpRecord) {
+        consumeRateWindow(otpAttemptKey, 3 * 60 * 1000, 8);
+
         // Check if student entered an old/rotated OTP from an active session
         const rotatedOldMatch = activeOtps.find(sess => {
           const info = getOtpWindowInfo(sess);
@@ -602,6 +614,8 @@ router.post('/submit', authenticateJWT, async (req, res) => {
 
         return res.status(400).json({ error: 'Invalid OTP. Please enter the correct 6-digit OTP shown by your faculty.' });
       }
+
+      clearRateWindow(otpAttemptKey);
 
       const otpMeta = submitMetaMap[`otp_${otpRecord.id}`] || {};
       const resolvedOtpSem = otpRecord.semester || otpMeta.semester || null;
@@ -1210,8 +1224,16 @@ router.get('/monitor', authenticateJWT, requireAdmin, async (req, res) => {
   }
 });
 
-// GET report list with filters (Admin & Faculty)
+// GET report list with filters (Admin & Faculty only)
 const getReportsHandler = async (req, res) => {
+  const hasStaffRole = Boolean(
+    req.user &&
+    (req.user.role === 'admin' || req.user.role === 'faculty' || req.user.isFacultyUser || req.user.hasAdminAccess || req.user.hasFacultyAccess)
+  );
+  if (!hasStaffRole) {
+    return res.status(403).json({ error: 'Access denied. Admins or Faculty only.' });
+  }
+
   const { date, startDate, endDate, studentId, range } = req.query;
 
   try {
@@ -1253,7 +1275,8 @@ const getReportsHandler = async (req, res) => {
     if (error) throw error;
 
     let filteredReports = reports || [];
-    const isFacultyView = req.query.view === 'faculty' || (req.user.role !== 'admin' && (req.user.role === 'faculty' || req.user.isFacultyUser || req.user.hasFacultyAccess) && req.query.view !== 'admin');
+    const hasAdminPriv = Boolean(req.user.role === 'admin' || req.user.hasAdminAccess);
+    const isFacultyView = req.query.view === 'faculty' || !hasAdminPriv;
     if (isFacultyView) {
       const allowedFacIds = await getAllFacultyIdsForUser(req.user);
 

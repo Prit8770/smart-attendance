@@ -2,6 +2,7 @@ require('./loadEnv');
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const { createRateLimitMiddleware } = require('./utils/rateLimiter');
 const { router: authRouter } = require('./routes/auth');
 const studentRouter = require('./routes/students');
 const facultyRouter = require('./routes/faculty');
@@ -26,8 +27,21 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(self), microphone=()');
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   next();
 });
+
+const globalApiLimiter = createRateLimitMiddleware({
+  windowMs: 60 * 1000,
+  maxRequests: 300,
+  keyPrefix: 'global_api_ip',
+  message: 'Too many requests. Please slow down and try again shortly.',
+  skip: (req) => req.path === '/health' || req.path === '/sync/events' || req.originalUrl.startsWith('/api/sync/events')
+});
+app.use('/api', globalApiLimiter);
 
 const extraAllowedOrigins = String(process.env.ALLOWED_ORIGINS || '')
   .split(',')
@@ -65,8 +79,8 @@ app.use(cors({
   },
   credentials: true
 }));
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ limit: '50mb', extended: true }));
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ limit: '10mb', extended: true }));
 
 // Lightweight health check for pre-warming cold backend instances
 app.get('/api/health', (req, res) => {
