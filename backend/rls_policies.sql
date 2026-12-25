@@ -8,76 +8,36 @@
 -- while these policies block direct public/anon browser & API access.
 -- ====================================================================
 
--- 1. ADMIN TABLE
-ALTER TABLE IF EXISTS public.admin ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "Allow backend full access on admin" ON public.admin;
-DROP POLICY IF EXISTS "Deny public access on admin" ON public.admin;
-CREATE POLICY "Deny public access on admin" ON public.admin FOR ALL USING (false) WITH CHECK (false);
+DO $$
+DECLARE
+  tbl text;
+  pol record;
+  target_tables text[] := ARRAY[
+    'admin', 'attendance', 'college_location', 'departments',
+    'faculty', 'leaves', 'notices', 'otp', 'qr_sessions',
+    'semesters', 'settings', 'students', 'subjects'
+  ];
+BEGIN
+  FOREACH tbl IN ARRAY target_tables LOOP
+    IF to_regclass('public.' || tbl) IS NOT NULL THEN
+      EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', tbl);
+      FOR pol IN
+        SELECT policyname
+        FROM pg_policies
+        WHERE schemaname = 'public' AND tablename = tbl
+      LOOP
+        EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', pol.policyname, tbl);
+      END LOOP;
+      EXECUTE format(
+        'CREATE POLICY %I ON public.%I FOR ALL USING (false) WITH CHECK (false)',
+        'Deny public access on ' || tbl,
+        tbl
+      );
+    END IF;
+  END LOOP;
+END $$;
 
--- 2. STUDENTS TABLE
-ALTER TABLE IF EXISTS public.students ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "Allow backend full access on students" ON public.students;
-DROP POLICY IF EXISTS "Deny public access on students" ON public.students;
-CREATE POLICY "Deny public access on students" ON public.students FOR ALL USING (false) WITH CHECK (false);
-
--- 3. FACULTY TABLE
-ALTER TABLE IF EXISTS public.faculty ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "Allow backend full access on faculty" ON public.faculty;
-DROP POLICY IF EXISTS "Deny public access on faculty" ON public.faculty;
-CREATE POLICY "Deny public access on faculty" ON public.faculty FOR ALL USING (false) WITH CHECK (false);
-
--- 4. ATTENDANCE TABLE
-ALTER TABLE IF EXISTS public.attendance ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "Allow backend full access on attendance" ON public.attendance;
-DROP POLICY IF EXISTS "Deny public access on attendance" ON public.attendance;
-CREATE POLICY "Deny public access on attendance" ON public.attendance FOR ALL USING (false) WITH CHECK (false);
-
--- 5. OTP TABLE
-ALTER TABLE IF EXISTS public.otp ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "Allow backend full access on otp" ON public.otp;
-DROP POLICY IF EXISTS "Deny public access on otp" ON public.otp;
-CREATE POLICY "Deny public access on otp" ON public.otp FOR ALL USING (false) WITH CHECK (false);
-
--- 6. QR_SESSIONS TABLE
-ALTER TABLE IF EXISTS public.qr_sessions ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "Allow backend full access on qr_sessions" ON public.qr_sessions;
-DROP POLICY IF EXISTS "Deny public access on qr_sessions" ON public.qr_sessions;
-CREATE POLICY "Deny public access on qr_sessions" ON public.qr_sessions FOR ALL USING (false) WITH CHECK (false);
-
--- 7. SETTINGS TABLE
-ALTER TABLE IF EXISTS public.settings ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "Allow backend full access on settings" ON public.settings;
-DROP POLICY IF EXISTS "Deny public access on settings" ON public.settings;
-CREATE POLICY "Deny public access on settings" ON public.settings FOR ALL USING (false) WITH CHECK (false);
-
--- 8. COLLEGE_LOCATION TABLE
-ALTER TABLE IF EXISTS public.college_location ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "Allow backend full access on college_location" ON public.college_location;
-DROP POLICY IF EXISTS "Deny public access on college_location" ON public.college_location;
-CREATE POLICY "Deny public access on college_location" ON public.college_location FOR ALL USING (false) WITH CHECK (false);
-
--- 9. DEPARTMENTS, SEMESTERS, SUBJECTS, LEAVES, NOTICES TABLES
-ALTER TABLE IF EXISTS public.departments ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "Deny public access on departments" ON public.departments;
-CREATE POLICY "Deny public access on departments" ON public.departments FOR ALL USING (false) WITH CHECK (false);
-
-ALTER TABLE IF EXISTS public.semesters ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "Deny public access on semesters" ON public.semesters;
-CREATE POLICY "Deny public access on semesters" ON public.semesters FOR ALL USING (false) WITH CHECK (false);
-
-ALTER TABLE IF EXISTS public.subjects ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "Deny public access on subjects" ON public.subjects;
-CREATE POLICY "Deny public access on subjects" ON public.subjects FOR ALL USING (false) WITH CHECK (false);
-
-ALTER TABLE IF EXISTS public.leaves ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "Deny public access on leaves" ON public.leaves;
-CREATE POLICY "Deny public access on leaves" ON public.leaves FOR ALL USING (false) WITH CHECK (false);
-
-ALTER TABLE IF EXISTS public.notices ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "Deny public access on notices" ON public.notices;
-CREATE POLICY "Deny public access on notices" ON public.notices FOR ALL USING (false) WITH CHECK (false);
-
--- 10. PERFORMANCE INDEXES
+-- PERFORMANCE INDEXES
 CREATE INDEX IF NOT EXISTS idx_students_enrollment_no ON public.students(enrollment_no);
 CREATE INDEX IF NOT EXISTS idx_students_username ON public.students(username);
 CREATE INDEX IF NOT EXISTS idx_students_semester ON public.students(semester);
