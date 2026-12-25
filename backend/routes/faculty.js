@@ -4,6 +4,7 @@ const bcrypt = require('bcryptjs');
 const { supabase } = require('../db');
 const { authenticateJWT } = require('./auth');
 const { notifyChange } = require('../syncEmitter');
+const { revokeTokensForSubject } = require('../utils/tokenRevocation');
 const {
   getAdminOverrideSync,
   fetchAdminOverride,
@@ -620,6 +621,10 @@ router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
     if (error) {
       console.error('Supabase update faculty error:', error);
       return res.status(400).json({ error: error.message || 'Failed to update faculty member' });
+    }
+
+    if (newPassword) {
+      await revokeTokensForSubject(`faculty:${String(id)}`);
     }
 
     // Save subjects in persistent map under all alias keys

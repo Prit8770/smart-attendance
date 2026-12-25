@@ -6,6 +6,7 @@ const path = require('path');
 const { supabase } = require('../db');
 const { authenticateJWT } = require('./auth');
 const { notifyChange } = require('../syncEmitter');
+const { revokeTokensForSubject } = require('../utils/tokenRevocation');
 const attendanceRouter = require('./attendance');
 const {
   getPendingDeletedIdSet,
@@ -864,6 +865,10 @@ router.put('/:id', authenticateJWT, requireAdmin, async (req, res) => {
     }
 
     if (error) throw error;
+
+    if (newPassword) {
+      await revokeTokensForSubject(`student:${String(student.id)}`);
+    }
 
     const extraMap = await fetchStudentExtraMap();
     const existingExtra = extraMap[student.enrollment_no] || extraMap[`id:${String(student.id)}`] || {};

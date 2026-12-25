@@ -316,10 +316,22 @@ router.post('/submit', authenticateJWT, async (req, res) => {
     return res.status(403).json({ error: 'Only students can submit attendance.' });
   }
 
-  const { otp, sessionId, tokenIndex, tokenValue, latitude, longitude, deviceId } = req.body;
+  const { otp, sessionId, tokenIndex, tokenValue, latitude, longitude, accuracy, deviceId } = req.body;
 
   if ((!otp && (sessionId === undefined || tokenIndex === undefined || tokenValue === undefined)) || latitude === undefined || longitude === undefined) {
     return res.status(400).json({ error: 'OTP/QR data and location (lat/lon) are required.' });
+  }
+
+  const parsedLat = Number(latitude);
+  const parsedLon = Number(longitude);
+  if (!Number.isFinite(parsedLat) || !Number.isFinite(parsedLon) || parsedLat < -90 || parsedLat > 90 || parsedLon < -180 || parsedLon > 180) {
+    return res.status(400).json({ error: 'Valid GPS coordinates (latitude/longitude) are required.' });
+  }
+
+  const hasAccuracy = accuracy !== undefined && accuracy !== null && accuracy !== '';
+  const parsedAccuracy = hasAccuracy ? Number(accuracy) : null;
+  if (parsedAccuracy !== null && (!Number.isFinite(parsedAccuracy) || parsedAccuracy < 0 || parsedAccuracy > 1500)) {
+    return res.status(400).json({ error: 'GPS location accuracy is invalid or too coarse (must be within 1500m). Please enable High Accuracy GPS and try again.' });
   }
 
   try {
@@ -330,6 +342,24 @@ router.post('/submit', authenticateJWT, async (req, res) => {
 
     const now = new Date();
     const nowMs = now.getTime();
+
+    // Verify student is not locked out and respects device binding
+    const { data: stuSecurityRow } = await supabase.from('students')
+      .select('id, locked_until, device_id')
+      .eq('id', req.user.id)
+      .maybeSingle();
+
+    if (stuSecurityRow?.locked_until) {
+      const lockMs = parseInt(stuSecurityRow.locked_until, 10);
+      if (!isNaN(lockMs) && nowMs < lockMs) {
+        const remSec = Math.ceil((lockMs - nowMs) / 1000);
+        return res.status(403).json({ error: `Student account is currently locked. Wait ${remSec}s before submitting attendance.` });
+      }
+    }
+
+    if (stuSecurityRow?.device_id && deviceId && deviceId !== 'Manual' && String(stuSecurityRow.device_id) !== String(deviceId)) {
+      return res.status(403).json({ error: 'Attendance rejected. Device mismatch with your registered device.' });
+    }
 
     // Daily Device Attendance Limit Check (Maximum 5 attendance submissions per device per day)
     if (deviceId && deviceId !== 'Manual') {
@@ -692,15 +722,58 @@ router.post('/submit', authenticateJWT, async (req, res) => {
       return res.status(500).json({ error: 'College location is not configured by Admin.' });
     }
 
-    // Calculate distance
-    const dist = calculateDistance(latitude, longitude, collegeLoc.latitude, collegeLoc.longitude);
-    const radius = collegeLoc.radius || 200.0;
-
-    const status = dist <= radius ? 'Success' : 'Failed';
-
     const submitTime = new Date();
     const localTimeStr = submitTime.toLocaleTimeString('en-US', { hour12: false });
     const localDateStr = getLocalDateString();
+
+    // Impossible-travel defense: reject physically impossible location jumps (>2km at >42 m/s within 15 minutes)
+    try {
+      const { data: recentRows } = await supabase
+        .from('attendance')
+        .select('id, date, time, latitude, longitude')
+        .eq('student_id', req.user.id)
+        .eq('date', localDateStr)
+        .eq('status', 'Success')
+        .order('id', { ascending: false })
+        .limit(3);
+
+      const prevSuccess = Array.isArray(recentRows)
+        ? recentRows.find((r) => {
+            const latNum = Number(r.latitude);
+            const lonNum = Number(r.longitude);
+            return Number.isFinite(latNum) && Number.isFinite(lonNum) && (latNum !== 0 || lonNum !== 0) && r.time;
+          })
+        : null;
+
+      if (prevSuccess) {
+        const timeMatch = String(prevSuccess.time).trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+        if (timeMatch) {
+          const prevDate = new Date(submitTime);
+          const hh = parseInt(timeMatch[1], 10) % 24;
+          const mm = parseInt(timeMatch[2], 10);
+          const ss = parseInt(timeMatch[3] || '0', 10);
+          prevDate.setHours(hh, mm, ss, 0);
+          const elapsedSec = (submitTime.getTime() - prevDate.getTime()) / 1000;
+          if (elapsedSec > 0 && elapsedSec <= 15 * 60) {
+            const jumpMeters = calculateDistance(parsedLat, parsedLon, Number(prevSuccess.latitude), Number(prevSuccess.longitude));
+            const speedMps = jumpMeters / Math.max(elapsedSec, 1);
+            if (jumpMeters > 2000 && speedMps > 42) {
+              return res.status(403).json({
+                error: 'Suspicious GPS location jump detected compared to your previous attendance today. Attendance blocked.'
+              });
+            }
+          }
+        }
+      }
+    } catch (velocityErr) {
+      // Do not fail legitimate attendance if velocity lookback query has a transient error
+    }
+
+    // Calculate distance
+    const dist = calculateDistance(parsedLat, parsedLon, collegeLoc.latitude, collegeLoc.longitude);
+    const radius = collegeLoc.radius || 200.0;
+
+    const status = dist <= radius ? 'Success' : 'Failed';
 
     const localMetaSubmit = getLocalSessionMetaMap();
     let activeSub = (qrSessionRecord && qrSessionRecord.subject) ? qrSessionRecord.subject : (otpRecord && otpRecord.subject) ? otpRecord.subject : null;
@@ -713,8 +786,8 @@ router.post('/submit', authenticateJWT, async (req, res) => {
       student_id: req.user.id,
       date: localDateStr,
       time: localTimeStr,
-      latitude,
-      longitude,
+      latitude: parsedLat,
+      longitude: parsedLon,
       distance: parseFloat(dist.toFixed(2)),
       status,
       device_id: deviceId || null,
@@ -1159,7 +1232,8 @@ router.get('/monitor', authenticateJWT, requireAdmin, async (req, res) => {
     const otpMap = new Map((otps || []).map(o => [String(o.id), o]));
 
     let filteredLogs = logs || [];
-    const isFacultyUser = req.query.view === 'faculty' || (req.user.role === 'faculty' || req.user.isFacultyUser || req.user.hasFacultyAccess) && req.query.view !== 'admin';
+    const hasAdminPrivMonitor = Boolean(req.user && (req.user.role === 'admin' || req.user.hasAdminAccess));
+    const isFacultyUser = req.query.view === 'faculty' || !hasAdminPrivMonitor;
     if (isFacultyUser) {
       const allowedFacIds = await getAllFacultyIdsForUser(req.user);
       const localMetaMonitor = getLocalSessionMetaMap();

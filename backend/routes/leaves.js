@@ -53,17 +53,27 @@ function getLocalDateString() {
   return `${year}-${month}-${day}`;
 }
 
+const ALLOWED_ATTACHMENT_MIME_TYPES = new Set([
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/webp'
+]);
+
 function extractAttachmentMetadata(attachment) {
   if (!attachment || typeof attachment !== 'string') {
-    return { fileType: null, fileSize: null };
+    return { fileType: null, fileSize: null, isValid: true };
   }
-  const match = /^data:([^;]+);base64,(.+)$/.exec(attachment);
+  const match = /^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(attachment.trim());
   if (!match) {
-    return { fileType: null, fileSize: null };
+    return { fileType: null, fileSize: null, isValid: false };
   }
+  const mime = String(match[1] || '').trim().toLowerCase();
   return {
-    fileType: match[1] || null,
-    fileSize: Buffer.from(match[2], 'base64').length
+    fileType: mime || null,
+    fileSize: Buffer.from(match[2], 'base64').length,
+    isValid: ALLOWED_ATTACHMENT_MIME_TYPES.has(mime)
   };
 }
 
@@ -159,7 +169,10 @@ router.post('/apply', authenticateJWT, async (req, res) => {
     const today = getLocalDateString();
     const cleanRecName = cleanRecipientLabel(recipient_name);
     const cleanEnroll = String(req.user.enrollment_no || req.user.username || 'STUDENT').trim();
-    const { fileType, fileSize } = extractAttachmentMetadata(attachment);
+    const { fileType, fileSize, isValid: isValidAttachment } = extractAttachmentMetadata(attachment);
+    if (attachment && !isValidAttachment) {
+      return res.status(400).json({ error: 'Invalid attachment type. Only PDF, PNG, JPG, or WEBP files are allowed.' });
+    }
     if (fileSize && fileSize > 100 * 1024) {
       return res.status(400).json({ error: 'Attachment size exceeds 100KB limit.' });
     }

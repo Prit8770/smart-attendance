@@ -817,7 +817,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
       (position) => {
         const lat = position.coords.latitude;
         const lon = position.coords.longitude;
-        setLocation({ latitude: lat, longitude: lon });
+        setLocation({ latitude: lat, longitude: lon, accuracy: position.coords.accuracy });
         if (collegeLoc) {
           const d = calculateDistance(lat, lon, collegeLoc.latitude, collegeLoc.longitude);
           setDistance(d);
@@ -836,7 +836,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
       (position) => {
         const lat = position.coords.latitude;
         const lon = position.coords.longitude;
-        setLocation({ latitude: lat, longitude: lon });
+        setLocation({ latitude: lat, longitude: lon, accuracy: position.coords.accuracy });
         if (collegeLoc) {
           const d = calculateDistance(lat, lon, collegeLoc.latitude, collegeLoc.longitude);
           setDistance(d);
@@ -942,7 +942,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
       (position) => {
         const lat = position.coords.latitude;
         const lon = position.coords.longitude;
-        setLocation({ latitude: lat, longitude: lon });
+        setLocation({ latitude: lat, longitude: lon, accuracy: position.coords.accuracy });
         if (collegeLoc) {
           const d = calculateDistance(lat, lon, collegeLoc.latitude, collegeLoc.longitude);
           setDistance(d);
@@ -965,7 +965,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
         currentLoc = await new Promise((resolve, reject) => {
           if (!navigator.geolocation) return reject(new Error('Geolocation not supported by device'));
           navigator.geolocation.getCurrentPosition(
-            pos => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+            pos => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy }),
             err => reject(err),
             { enableHighAccuracy: true, timeout: 8000 }
           );
@@ -998,6 +998,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
           ...payload,
           latitude: currentLoc.latitude,
           longitude: currentLoc.longitude,
+          ...(Number.isFinite(Number(currentLoc.accuracy)) ? { accuracy: Number(currentLoc.accuracy) } : {}),
           deviceId: getDeviceId()
         })
       });

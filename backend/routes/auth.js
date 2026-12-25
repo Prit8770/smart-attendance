@@ -16,6 +16,10 @@ const {
   findAndSyncSingleAdminFacultyRow
 } = require('../utils/adminProfileStore');
 const { createRateLimitMiddleware } = require('../utils/rateLimiter');
+const {
+  revokeTokensForSubject,
+  isTokenRevoked
+} = require('../utils/tokenRevocation');
 
 const loginIpRateLimiter = createRateLimitMiddleware({
   windowMs: 5 * 60 * 1000,
@@ -146,25 +150,99 @@ const staffAttemptsFilePath = path.join(__dirname, '../data/staff_login_attempts
 
 const STAFF_MAX_FAILED_ATTEMPTS = 5;
 const STAFF_LOCKOUT_DURATION_MS = 3 * 60 * 1000;
+const STAFF_ATTEMPTS_SETTINGS_KEY = 'staff_login_attempts_map';
+const STAFF_SYNC_RETRY_MS = 30 * 1000;
 
 const loadStaffAttemptsMap = () => {
   try {
     if (fs.existsSync(staffAttemptsFilePath)) {
       const parsed = JSON.parse(fs.readFileSync(staffAttemptsFilePath, 'utf8'));
-      if (parsed && typeof parsed === 'object') return parsed;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
     }
   } catch (e) {}
   return {};
 };
 
 let staffAttemptsCache = loadStaffAttemptsMap();
+let staffAttemptsDbLoaded = false;
+let staffAttemptsLastSyncAt = 0;
+let staffAttemptsSyncPromise = null;
 
-const saveStaffAttemptsMap = () => {
+const pruneExpiredStaffAttempts = () => {
+  const now = Date.now();
+  for (const [key, entry] of Object.entries(staffAttemptsCache)) {
+    if (!entry || typeof entry !== 'object') {
+      delete staffAttemptsCache[key];
+      continue;
+    }
+    if (entry.lockedUntil && entry.lockedUntil <= now) {
+      delete staffAttemptsCache[key];
+    } else if (!entry.lockedUntil && entry.updatedAt && (now - Number(entry.updatedAt)) > STAFF_LOCKOUT_DURATION_MS) {
+      delete staffAttemptsCache[key];
+    }
+  }
+};
+
+const syncStaffAttemptsFromDb = async () => {
+  if (staffAttemptsDbLoaded) return;
+  const now = Date.now();
+  if (staffAttemptsSyncPromise) return staffAttemptsSyncPromise;
+  if (staffAttemptsLastSyncAt && (now - staffAttemptsLastSyncAt) < STAFF_SYNC_RETRY_MS) return;
+
+  staffAttemptsLastSyncAt = now;
+  staffAttemptsSyncPromise = (async () => {
+    try {
+      const { data, error } = await supabase
+        .from('settings')
+        .select('value')
+        .eq('key', STAFF_ATTEMPTS_SETTINGS_KEY)
+        .maybeSingle();
+      if (!error && data && data.value) {
+        const parsed = typeof data.value === 'string' ? JSON.parse(data.value) : data.value;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          for (const [key, entry] of Object.entries(parsed)) {
+            if (!entry || typeof entry !== 'object') continue;
+            const localEntry = staffAttemptsCache[key];
+            if (!localEntry || Number(entry.updatedAt || 0) > Number(localEntry.updatedAt || 0)) {
+              staffAttemptsCache[key] = entry;
+            }
+          }
+        }
+        pruneExpiredStaffAttempts();
+        staffAttemptsDbLoaded = true;
+      } else if (!error) {
+        staffAttemptsDbLoaded = true;
+      }
+    } catch (e) {
+      // Keep local cache and retry later on transient errors
+    } finally {
+      staffAttemptsSyncPromise = null;
+    }
+  })();
+
+  return staffAttemptsSyncPromise;
+};
+
+const saveStaffAttemptsMap = async (awaitPersist = false) => {
+  pruneExpiredStaffAttempts();
   try {
     const dir = path.dirname(staffAttemptsFilePath);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(staffAttemptsFilePath, JSON.stringify(staffAttemptsCache, null, 2), 'utf8');
   } catch (e) {}
+
+  const dbWrite = supabase
+    .from('settings')
+    .upsert(
+      { key: STAFF_ATTEMPTS_SETTINGS_KEY, value: JSON.stringify(staffAttemptsCache) },
+      { onConflict: 'key' }
+    )
+    .then(() => {})
+    .catch(() => {});
+
+  if (awaitPersist) {
+    await dbWrite;
+  }
 };
 
 const formatLockDurationText = (remainingSec) => {
@@ -174,8 +252,9 @@ const formatLockDurationText = (remainingSec) => {
 };
 
 /** Checks whether an Admin/Faculty account is currently locked after failed attempts. */
-const getStaffLockStatus = (lockKey) => {
+const getStaffLockStatus = async (lockKey) => {
   if (!lockKey) return null;
+  await syncStaffAttemptsFromDb();
   const entry = staffAttemptsCache[lockKey];
   if (!entry) return null;
   const now = Date.now();
@@ -190,14 +269,15 @@ const getStaffLockStatus = (lockKey) => {
   }
   if (entry.lockedUntil && entry.lockedUntil <= now) {
     delete staffAttemptsCache[lockKey];
-    saveStaffAttemptsMap();
+    await saveStaffAttemptsMap(true);
   }
   return null;
 };
 
 /** Records a failed Admin/Faculty password attempt and applies a 3-minute lock on the 5th failure. */
-const recordStaffFailedAttempt = (lockKey, accountLabel = 'Admin / Faculty') => {
+const recordStaffFailedAttempt = async (lockKey, accountLabel = 'Admin / Faculty') => {
   if (!lockKey) return null;
+  await syncStaffAttemptsFromDb();
   const now = Date.now();
   const prev = staffAttemptsCache[lockKey] || { attempts: 0, lockedUntil: 0 };
   const baseAttempts = (prev.lockedUntil && prev.lockedUntil <= now) ? 0 : (Number(prev.attempts) || 0);
@@ -210,7 +290,7 @@ const recordStaffFailedAttempt = (lockKey, accountLabel = 'Admin / Faculty') => 
       lockedUntil,
       updatedAt: now
     };
-    saveStaffAttemptsMap();
+    await saveStaffAttemptsMap(true);
     const remainingSeconds = Math.ceil(STAFF_LOCKOUT_DURATION_MS / 1000);
     return {
       locked: true,
@@ -227,7 +307,7 @@ const recordStaffFailedAttempt = (lockKey, accountLabel = 'Admin / Faculty') => 
     lockedUntil: 0,
     updatedAt: now
   };
-  saveStaffAttemptsMap();
+  await saveStaffAttemptsMap(true);
   const remainingAttempts = STAFF_MAX_FAILED_ATTEMPTS - nextAttempts;
   return {
     locked: false,
@@ -238,10 +318,12 @@ const recordStaffFailedAttempt = (lockKey, accountLabel = 'Admin / Faculty') => 
 };
 
 /** Clears failed login attempt counter and lockout after a successful Admin/Faculty sign-in. */
-const clearStaffFailedAttempts = (lockKey) => {
-  if (!lockKey || !staffAttemptsCache[lockKey]) return;
+const clearStaffFailedAttempts = async (lockKey) => {
+  if (!lockKey) return;
+  await syncStaffAttemptsFromDb();
+  if (!staffAttemptsCache[lockKey]) return;
   delete staffAttemptsCache[lockKey];
-  saveStaffAttemptsMap();
+  await saveStaffAttemptsMap(true);
 };
 
 const loadFacultyRolesMap = () => {
@@ -303,6 +385,18 @@ function buildAdminJwtPayload(adminUser) {
 function buildStudentJwtPayload(studentUser) {
   const { profile_photo, photo, avatar, ...compact } = studentUser || {};
   return compact;
+}
+
+/** Signs a JWT stamped with millisecond issuance precision for immediate password-change revocation. */
+function signJwtToken(payload, expiresIn = '24h') {
+  return jwt.sign(
+    {
+      ...payload,
+      tokenIssuedAtMs: Date.now()
+    },
+    JWT_SECRET,
+    { expiresIn }
+  );
 }
 
 // Universal Unified Login Route (Auto-detect Admin, Faculty, or Student)
@@ -381,7 +475,7 @@ router.post('/login', loginIpRateLimiter, async (req, res) => {
     const staffAccountLabel = isAdminTarget ? 'Admin' : 'Faculty';
 
     if (staffLockKey) {
-      const activeLock = getStaffLockStatus(staffLockKey);
+      const activeLock = await getStaffLockStatus(staffLockKey);
       if (activeLock && activeLock.locked) {
         return res.status(429).json({
           error: `${staffAccountLabel} login is locked due to 5 wrong password attempts. Please wait ${formatLockDurationText(activeLock.remainingSeconds)} before trying again.`,
@@ -401,7 +495,7 @@ router.post('/login', loginIpRateLimiter, async (req, res) => {
       const storedAdminHash = (useDbDirectAdmin ? admin.password : (override?.passwordHash || admin.password));
       const isMatch = storedAdminHash ? await bcrypt.compare(password, storedAdminHash) : false;
       if (isMatch) {
-        clearStaffFailedAttempts(staffLockKey);
+        await clearStaffFailedAttempts(staffLockKey);
         const adminEmail = (useDbDirectAdmin ? adminDbEmail : (overrideEmail || admin.email || 'admin@ljcca.edu')).toLowerCase();
         if (useDbDirectAdmin) {
           saveAdminOverride({ email: adminEmail, previousEmail: overrideEmail, passwordHash: admin.password }).catch(() => {});
@@ -445,7 +539,7 @@ router.post('/login', loginIpRateLimiter, async (req, res) => {
           isPrimaryAdmin: true,
           originalRole: 'admin'
         };
-        const token = jwt.sign(buildAdminJwtPayload(finalAdmin), JWT_SECRET, { expiresIn: '24h' });
+        const token = signJwtToken(buildAdminJwtPayload(finalAdmin));
         return res.json({ token, user: finalAdmin });
       }
     }
@@ -462,7 +556,7 @@ router.post('/login', loginIpRateLimiter, async (req, res) => {
           const effectiveHash = override?.passwordHash || primaryAdminRow?.password || faculty.password;
           const isMatch = effectiveHash ? await bcrypt.compare(password, effectiveHash) : false;
           if (isMatch) {
-            clearStaffFailedAttempts(staffLockKey);
+            await clearStaffFailedAttempts(staffLockKey);
             const adminEmail = activePrimaryEmail || 'admin@ljcca.edu';
             const assignedAdminRoles = getFacultyRoles(faculty.id || 'admin_primary', adminEmail, adminEmail, 'ADMIN-01');
             const cleanAdminRoles = Array.from(new Set([...(assignedAdminRoles || ['admin', 'faculty']), 'admin']));
@@ -480,14 +574,14 @@ router.post('/login', loginIpRateLimiter, async (req, res) => {
               isPrimaryAdmin: true,
               originalRole: 'admin'
             };
-            const token = jwt.sign(buildAdminJwtPayload(finalAdmin), JWT_SECRET, { expiresIn: '24h' });
+            const token = signJwtToken(buildAdminJwtPayload(finalAdmin));
             return res.json({ token, user: finalAdmin });
           }
         }
       } else {
         const isMatch = faculty.password ? await bcrypt.compare(password, faculty.password) : false;
         if (isMatch) {
-          clearStaffFailedAttempts(staffLockKey);
+          await clearStaffFailedAttempts(staffLockKey);
           const assignedRoles = getFacultyRoles(faculty.id, faculty.email, faculty.username, faculty.employee_no);
           const hasAdminAccess = assignedRoles.includes('admin');
           const hasFacultyAccess = assignedRoles.includes('faculty') || !hasAdminAccess;
@@ -508,7 +602,7 @@ router.post('/login', loginIpRateLimiter, async (req, res) => {
             isFacultyUser: true,
             originalRole: hasAdminAccess ? 'admin' : 'faculty'
           };
-          const token = jwt.sign({ ...facUser }, JWT_SECRET, { expiresIn: '24h' });
+          const token = signJwtToken({ ...facUser });
           return res.json({ token, user: facUser });
         }
       }
@@ -622,14 +716,14 @@ router.post('/login', loginIpRateLimiter, async (req, res) => {
           device_id: deviceId || student.device_id,
           role: 'student'
         };
-        const token = jwt.sign(buildStudentJwtPayload(stuUser), JWT_SECRET, { expiresIn: '24h' });
+        const token = signJwtToken(buildStudentJwtPayload(stuUser));
         return res.json({ token, user: stuUser });
       }
     }
 
     // 4. Track failed attempt for Admin / Faculty account (5 wrong passwords -> 3-minute lock)
     if (staffLockKey) {
-      const attemptOutcome = recordStaffFailedAttempt(staffLockKey, staffAccountLabel);
+      const attemptOutcome = await recordStaffFailedAttempt(staffLockKey, staffAccountLabel);
       if (attemptOutcome && attemptOutcome.locked) {
         return res.status(429).json({
           error: attemptOutcome.message,
@@ -691,7 +785,7 @@ router.post('/admin/login', loginIpRateLimiter, async (req, res) => {
     }
 
     const adminLockKey = 'staff:admin_primary';
-    const activeAdminLock = getStaffLockStatus(adminLockKey);
+    const activeAdminLock = await getStaffLockStatus(adminLockKey);
     if (activeAdminLock && activeAdminLock.locked) {
       return res.status(429).json({
         error: `Admin login is locked due to 5 wrong password attempts. Please wait ${formatLockDurationText(activeAdminLock.remainingSeconds)} before trying again.`,
@@ -709,7 +803,7 @@ router.post('/admin/login', loginIpRateLimiter, async (req, res) => {
     const effectiveHash = useDbDirectAdmin ? admin.password : (override?.passwordHash || admin.password);
     const isMatch = effectiveHash ? await bcrypt.compare(password, effectiveHash) : false;
     if (!isMatch) {
-      const attemptOutcome = recordStaffFailedAttempt(adminLockKey, 'Admin');
+      const attemptOutcome = await recordStaffFailedAttempt(adminLockKey, 'Admin');
       if (attemptOutcome && attemptOutcome.locked) {
         return res.status(429).json({
           error: attemptOutcome.message,
@@ -732,7 +826,7 @@ router.post('/admin/login', loginIpRateLimiter, async (req, res) => {
       });
     }
 
-    clearStaffFailedAttempts(adminLockKey);
+    await clearStaffFailedAttempts(adminLockKey);
 
     const adminEmail = (overrideEmail || admin.email || 'admin@ljcca.edu').toLowerCase();
     let fileSubjects = [];
@@ -771,11 +865,7 @@ router.post('/admin/login', loginIpRateLimiter, async (req, res) => {
       originalRole: 'admin'
     };
 
-    const token = jwt.sign(
-      buildAdminJwtPayload(finalAdmin),
-      JWT_SECRET,
-      { expiresIn: '24h' }
-    );
+    const token = signJwtToken(buildAdminJwtPayload(finalAdmin));
 
     res.json({
       token,
@@ -814,7 +904,10 @@ router.post('/student/login', loginIpRateLimiter, async (req, res) => {
 
 
 
-    const deviceId = req.body?.deviceId || req.body?.device_id;
+    const deviceId = String(req.body?.deviceId || req.body?.device_id || '').trim();
+    if (!deviceId) {
+      return res.status(400).json({ error: 'Device ID is required for student authentication.' });
+    }
     let maxLockTime = 0;
     if (student.locked_until) {
       const sLock = parseInt(student.locked_until, 10);
@@ -877,24 +970,20 @@ router.post('/student/login', loginIpRateLimiter, async (req, res) => {
     }
 
     const resolvedStudentName = resolveStudentFullName(student) || student.name;
-    const token = jwt.sign(
-      {
-        id: student.id,
-        username: student.username,
-        email: student.email,
-        name: resolvedStudentName,
-        full_name: resolvedStudentName,
-        enrollment_no: student.enrollment_no,
-        course: student.course,
-        department_short_name: resolveStudentDepartmentShortName(student.course),
-        semester: student.semester,
-        division: student.division,
-        roll_no: student.roll_no,
-        role: 'student'
-      },
-      JWT_SECRET,
-      { expiresIn: '24h' }
-    );
+    const token = signJwtToken({
+      id: student.id,
+      username: student.username,
+      email: student.email,
+      name: resolvedStudentName,
+      full_name: resolvedStudentName,
+      enrollment_no: student.enrollment_no,
+      course: student.course,
+      department_short_name: resolveStudentDepartmentShortName(student.course),
+      semester: student.semester,
+      division: student.division,
+      roll_no: student.roll_no,
+      role: 'student'
+    });
 
     res.json({
       token,
@@ -960,7 +1049,7 @@ router.post('/faculty/login', loginIpRateLimiter, async (req, res) => {
     const isPrimaryFac = isPrimaryAdminFacultyRow(faculty, override);
     const facLockKey = isPrimaryFac ? 'staff:admin_primary' : `staff:faculty:${String(faculty.id)}`;
     const facLabel = isPrimaryFac ? 'Admin' : 'Faculty';
-    const activeFacLock = getStaffLockStatus(facLockKey);
+    const activeFacLock = await getStaffLockStatus(facLockKey);
     if (activeFacLock && activeFacLock.locked) {
       return res.status(429).json({
         error: `${facLabel} login is locked due to 5 wrong password attempts. Please wait ${formatLockDurationText(activeFacLock.remainingSeconds)} before trying again.`,
@@ -976,7 +1065,7 @@ router.post('/faculty/login', loginIpRateLimiter, async (req, res) => {
 
     const isMatch = bcrypt.compareSync(password, faculty.password);
     if (!isMatch) {
-      const attemptOutcome = recordStaffFailedAttempt(facLockKey, facLabel);
+      const attemptOutcome = await recordStaffFailedAttempt(facLockKey, facLabel);
       if (attemptOutcome && attemptOutcome.locked) {
         return res.status(429).json({
           error: attemptOutcome.message,
@@ -999,19 +1088,15 @@ router.post('/faculty/login', loginIpRateLimiter, async (req, res) => {
       });
     }
 
-    clearStaffFailedAttempts(facLockKey);
+    await clearStaffFailedAttempts(facLockKey);
 
-    const token = jwt.sign(
-      {
-        id: faculty.id,
-        username: faculty.username,
-        name: faculty.name,
-        employee_no: faculty.employee_no,
-        role: 'faculty'
-      },
-      JWT_SECRET,
-      { expiresIn: '24h' }
-    );
+    const token = signJwtToken({
+      id: faculty.id,
+      username: faculty.username,
+      name: faculty.name,
+      employee_no: faculty.employee_no,
+      role: 'faculty'
+    });
 
     res.json({
       token,
@@ -1042,9 +1127,16 @@ const authenticateJWT = (req, res, next) => {
       return res.status(401).json({ error: 'Invalid or legacy session. Please sign in with your updated Admin credentials.' });
     }
 
-    jwt.verify(token, JWT_SECRET, (err, user) => {
+    jwt.verify(token, JWT_SECRET, async (err, user) => {
       if (err) {
         return res.status(403).json({ error: 'Forbidden. Invalid or expired token' });
+      }
+      try {
+        if (await isTokenRevoked(user)) {
+          return res.status(401).json({ error: 'Session expired due to a password change or reset. Please sign in again.' });
+        }
+      } catch (revErr) {
+        console.error('Token revocation check error:', revErr);
       }
       req.user = user;
       next();
@@ -1095,7 +1187,7 @@ router.post('/change-password', authenticateJWT, async (req, res) => {
         await supabase.from('admin').update({ password: hashedNewPassword }).eq('id', admin.id);
       }
       await saveAdminOverride({ passwordHash: hashedNewPassword });
-      await findAndSyncSingleAdminFacultyRow({
+      const syncedAdminFac = await findAndSyncSingleAdminFacultyRow({
         adminEmail: override?.email || admin?.email || req.user.email || 'admin@ljcca.edu',
         name: override?.name || admin?.name || req.user.name,
         mobile: override?.mobile !== undefined ? override.mobile : (admin?.mobile || req.user.mobile || ''),
@@ -1103,6 +1195,15 @@ router.post('/change-password', authenticateJWT, async (req, res) => {
         preferredId: req.user.faculty_id,
         override
       });
+
+      const adminRevokeKeys = ['admin:primary'];
+      if (req.user.faculty_id !== undefined && req.user.faculty_id !== null) {
+        adminRevokeKeys.push(`faculty:${String(req.user.faculty_id)}`);
+      }
+      if (syncedAdminFac && syncedAdminFac.id !== undefined && syncedAdminFac.id !== null) {
+        adminRevokeKeys.push(`faculty:${String(syncedAdminFac.id)}`);
+      }
+      await revokeTokensForSubject(Array.from(new Set(adminRevokeKeys)));
 
       res.json({ message: 'Password updated successfully' });
 
@@ -1132,6 +1233,7 @@ router.post('/change-password', authenticateJWT, async (req, res) => {
         plain_password: newPassword
       }).eq('id', faculty.id);
 
+      await revokeTokensForSubject(`faculty:${String(faculty.id)}`);
       notifyChange('FACULTY_CHANGED', { action: 'password_update', facultyId: faculty.id });
 
       res.json({ message: 'Password updated successfully' });
@@ -1154,6 +1256,7 @@ router.post('/change-password', authenticateJWT, async (req, res) => {
         plain_password: newPassword 
       }).eq('id', req.user.id);
       
+      await revokeTokensForSubject(`student:${String(req.user.id)}`);
       res.json({ message: 'Password updated successfully' });
     } else {
       return res.status(403).json({ error: 'Unauthorized role' });
@@ -1206,10 +1309,11 @@ router.post('/update-profile', authenticateJWT, async (req, res) => {
           return res.status(400).json({ error: 'Email address is already in use by another admin account' });
         }
 
+        const safeCleanAdminEmail = toSafeFilterValue(cleanAdminEmail);
         const { data: matchingFacs } = await supabase
           .from('faculty')
           .select('*')
-          .or(`email.eq.${cleanAdminEmail},username.eq.${cleanAdminEmail}`);
+          .or(`email.eq.${safeCleanAdminEmail},username.eq.${safeCleanAdminEmail}`);
         const conflictingFac = (matchingFacs || []).find(f => !isPrimaryAdminFacultyRow(f, override));
         if (conflictingFac) {
           return res.status(400).json({ error: 'Email address is already in use by another faculty account' });
@@ -1301,11 +1405,7 @@ router.post('/update-profile', authenticateJWT, async (req, res) => {
         originalRole: 'admin'
       };
 
-      const token = jwt.sign(
-        newAdminUser,
-        JWT_SECRET,
-        { expiresIn: '24h' }
-      );
+      const token = signJwtToken(buildAdminJwtPayload(newAdminUser));
 
       notifyChange('FACULTY_CHANGED', { action: 'admin_profile_update' });
       notifyChange('DATA_CHANGED', { entity: 'faculty', action: 'admin_profile_update' });
@@ -1342,10 +1442,11 @@ router.post('/update-profile', authenticateJWT, async (req, res) => {
       }
 
       if (!currentFac && req.user.email) {
+        const safeUserEmail = toSafeFilterValue(String(req.user.email).toLowerCase());
         const { data: facByEmail } = await supabase
           .from('faculty')
           .select('*')
-          .or(`email.eq.${req.user.email.toLowerCase()},username.eq.${req.user.email.toLowerCase()}`)
+          .or(`email.eq.${safeUserEmail},username.eq.${safeUserEmail}`)
           .maybeSingle();
         currentFac = facByEmail;
       }
@@ -1356,10 +1457,11 @@ router.post('/update-profile', authenticateJWT, async (req, res) => {
 
       // Check email uniqueness if email is changing
       if (cleanEmail !== (currentFac.email || '').toLowerCase() && cleanEmail !== (currentFac.username || '').toLowerCase()) {
+        const safeNewEmail = toSafeFilterValue(cleanEmail);
         const { data: existingFac } = await supabase
           .from('faculty')
           .select('id')
-          .or(`email.eq.${cleanEmail},username.eq.${cleanEmail}`)
+          .or(`email.eq.${safeNewEmail},username.eq.${safeNewEmail}`)
           .maybeSingle();
 
         if (existingFac && String(existingFac.id) !== String(currentFac.id)) {
@@ -1435,11 +1537,7 @@ router.post('/update-profile', authenticateJWT, async (req, res) => {
         originalRole: hasAdminAccess ? 'admin' : 'faculty'
       };
 
-      const token = jwt.sign(
-        updatedFacUser,
-        JWT_SECRET,
-        { expiresIn: '24h' }
-      );
+      const token = signJwtToken(updatedFacUser);
 
       notifyChange('FACULTY_CHANGED', { action: 'faculty_profile_update', facultyId: currentFac.id });
 
