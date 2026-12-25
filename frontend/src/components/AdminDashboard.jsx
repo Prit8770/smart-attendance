@@ -819,6 +819,199 @@ export default function AdminDashboard({
     }
   };
 
+  const normalizeBulkHeader = (h) => String(h || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+
+  const BULK_UPLOAD_SCHEMAS = {
+    department: {
+      label: 'Department',
+      sampleHeaders: ['Department Code', 'Department Name', 'Department Short Name', 'Duration (Years)'],
+      requiredGroups: [
+        { label: 'Department Code', tokens: ['departmentcode'] },
+        { label: 'Department Name', tokens: ['departmentname'] },
+        { label: 'Department Short Name', tokens: ['departmentshortname'] },
+        { label: 'Duration (Years)', tokens: ['durationyears'] }
+      ],
+      allowedTokens: ['departmentcode', 'departmentname', 'departmentshortname', 'durationyears', 'srno', 'sno', 'slno']
+    },
+    semester: {
+      label: 'Semester',
+      sampleHeaders: ['Semester Number', 'Semester Name', 'Department', 'Term Type'],
+      requiredGroups: [
+        { label: 'Semester Number', tokens: ['semesternumber'] },
+        { label: 'Semester Name', tokens: ['semestername'] },
+        { label: 'Department', tokens: ['department'] },
+        { label: 'Term Type', tokens: ['termtype'] }
+      ],
+      allowedTokens: ['semesternumber', 'semestername', 'department', 'termtype', 'srno', 'sno', 'slno']
+    },
+    faculty: {
+      label: 'Faculty',
+      sampleHeaders: ['Full Name', 'Email ID', 'Department', 'Mobile No', 'Password'],
+      requiredGroups: [
+        { label: 'Full Name', tokens: ['fullname'] },
+        { label: 'Email ID', tokens: ['emailid'] },
+        { label: 'Department', tokens: ['department'] },
+        { label: 'Mobile No', tokens: ['mobileno'] },
+        { label: 'Password', tokens: ['password'] }
+      ],
+      allowedTokens: ['fullname', 'emailid', 'department', 'mobileno', 'password', 'srno', 'sno', 'slno']
+    },
+    subject: {
+      label: 'Subject',
+      sampleHeaders: ['Subject Name', 'Short Name', 'Subject Code', 'Department', 'Semester', 'Type'],
+      requiredGroups: [
+        { label: 'Subject Name', tokens: ['subjectname'] },
+        { label: 'Short Name', tokens: ['shortname'] },
+        { label: 'Subject Code', tokens: ['subjectcode'] },
+        { label: 'Department', tokens: ['department'] },
+        { label: 'Semester', tokens: ['semester'] },
+        { label: 'Type', tokens: ['type'] }
+      ],
+      allowedTokens: ['subjectname', 'shortname', 'subjectcode', 'department', 'semester', 'type', 'srno', 'sno', 'slno']
+    },
+    student: {
+      label: 'Student',
+      sampleHeaders: ['Enrollment No', 'Full Name', 'Email ID', 'Mobile No', 'Course', 'Semester', 'Division', 'Roll No', 'Gender', 'Date of Birth'],
+      requiredGroups: [
+        { label: 'Enrollment No', tokens: ['enrollmentno', 'enrolmentno'] },
+        { label: 'Full Name', tokens: ['fullname'] },
+        { label: 'Email ID', tokens: ['emailid', 'gmailid'] },
+        { label: 'Mobile No', tokens: ['mobileno', 'mobilenopassword'] },
+        { label: 'Course', tokens: ['course'] },
+        { label: 'Semester', tokens: ['semester'] },
+        { label: 'Division', tokens: ['division'] },
+        { label: 'Roll No', tokens: ['rollno'] },
+        { label: 'Gender', tokens: ['gender'] },
+        { label: 'Date of Birth', tokens: ['dateofbirth', 'dob'] }
+      ],
+      allowedTokens: [
+        'enrollmentno', 'enrolmentno', 'fullname', 'emailid', 'gmailid',
+        'mobileno', 'mobilenopassword', 'course', 'semester', 'division',
+        'rollno', 'gender', 'dateofbirth', 'dob', 'srno', 'sno', 'slno'
+      ]
+    }
+  };
+
+  const escapeBulkAlertHtml = (val) => String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+  const parseSpreadsheetRowsFromFile = async (file) => {
+    const buffer = await file.arrayBuffer();
+    const data = new Uint8Array(buffer);
+    let rows = [];
+
+    try {
+      const workbook = XLSX.read(data, { type: 'array', raw: false, cellDates: true });
+      if (workbook && workbook.SheetNames && workbook.SheetNames.length > 0) {
+        for (const sheetName of workbook.SheetNames) {
+          const worksheet = workbook.Sheets[sheetName];
+          if (!worksheet) continue;
+          const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '', raw: false, dateNF: 'yyyy-mm-dd' });
+          const validRows = rawRows.filter(r =>
+            Array.isArray(r) && r.some(cell => cell !== null && cell !== undefined && String(cell).trim() !== '')
+          );
+          if (validRows.length >= 2) {
+            rows = validRows;
+            break;
+          } else if (validRows.length > rows.length) {
+            rows = validRows;
+          }
+        }
+      }
+    } catch (xlsxErr) {
+      console.warn('XLSX read attempt failed, falling back to text decoder:', xlsxErr);
+    }
+
+    if (!rows || rows.length === 0) {
+      try {
+        const textDecoder = new TextDecoder('utf-8');
+        const text = textDecoder.decode(data);
+        const lines = text.split(/\r?\n/).filter(line => line.trim() !== '');
+        if (lines.length >= 1) {
+          let delimiter = ',';
+          if (lines[0].includes(';') && !lines[0].includes(',')) delimiter = ';';
+          else if (lines[0].includes('\t') && !lines[0].includes(',')) delimiter = '\t';
+          rows = lines.map(line => line.split(delimiter).map(v => v.trim().replace(/^"|"$/g, '')));
+        }
+      } catch (txtErr) {
+        console.warn('Text fallback failed:', txtErr);
+      }
+    }
+
+    return rows;
+  };
+
+  const validateBulkSampleFormat = (headerRow, schemaKey) => {
+    const schema = BULK_UPLOAD_SCHEMAS[schemaKey];
+    if (!schema) return false;
+
+    const rawHeaders = (headerRow || []).map(h => String(h || '').trim()).filter(Boolean);
+    const headerTokens = rawHeaders.map(h => normalizeBulkHeader(h)).filter(Boolean);
+    const allowedSet = new Set(schema.allowedTokens);
+
+    const missingColumns = schema.requiredGroups
+      .filter(grp => !grp.tokens.some(t => headerTokens.includes(t)))
+      .map(grp => grp.label);
+
+    const unexpectedColumns = rawHeaders.filter(h => {
+      const token = normalizeBulkHeader(h);
+      return token && !allowedSet.has(token);
+    });
+
+    if (missingColumns.length === 0 && unexpectedColumns.length === 0) {
+      return true;
+    }
+
+    const detectedOtherSchema = Object.entries(BULK_UPLOAD_SCHEMAS).find(([key, candidate]) => {
+      if (key === schemaKey) return false;
+      const candAllowed = new Set(candidate.allowedTokens);
+      const hasAllRequired = candidate.requiredGroups.every(grp => grp.tokens.some(t => headerTokens.includes(t)));
+      const hasNoUnexpected = headerTokens.length > 0 && headerTokens.every(t => candAllowed.has(t));
+      return hasAllRequired && hasNoUnexpected;
+    });
+
+    const detectedLine = detectedOtherSchema
+      ? `<p style="margin: 0 0 10px 0; padding: 8px 10px; border-radius: 6px; background: rgba(239, 68, 68, 0.1); color: #b91c1c; font-weight: 700;">
+           Detected <strong>${escapeBulkAlertHtml(detectedOtherSchema[1].label)}</strong> file uploaded in <strong>${escapeBulkAlertHtml(schema.label)}</strong> Bulk Upload. Please upload this file in the <strong>${escapeBulkAlertHtml(detectedOtherSchema[1].label)}</strong> section instead.
+         </p>`
+      : '';
+
+    const missingHtml = missingColumns.length > 0
+      ? `<p style="margin: 0 0 8px 0; color: #b91c1c;"><strong>Missing required column(s):</strong> ${missingColumns.map(escapeBulkAlertHtml).join(', ')}</p>`
+      : '';
+
+    const unexpectedHtml = unexpectedColumns.length > 0
+      ? `<p style="margin: 0 0 8px 0; color: #b91c1c;"><strong>Invalid / unexpected column(s):</strong> ${unexpectedColumns.map(escapeBulkAlertHtml).join(', ')}</p>`
+      : '';
+
+    Swal.fire({
+      icon: 'error',
+      title: `Invalid ${schema.label} Sample Format!`,
+      html: `
+        <div style="text-align: left; font-size: 0.88rem; color: #334155; line-height: 1.55;">
+          ${detectedLine}
+          ${missingHtml}
+          ${unexpectedHtml}
+          <div style="margin-top: 10px; padding: 10px 12px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px;">
+            <div style="font-weight: 700; color: #0f172a; margin-bottom: 4px;">Required ${escapeBulkAlertHtml(schema.label)} Sample Format Columns:</div>
+            <div style="color: #2563eb; font-weight: 600;">${schema.sampleHeaders.map(escapeBulkAlertHtml).join(' | ')}</div>
+          </div>
+          <p style="margin: 10px 0 0 0; font-size: 0.82rem; color: #64748b;">
+            No records were inserted. Click the <strong>"Sample Format"</strong> button in ${escapeBulkAlertHtml(schema.label)} to download the exact template.
+          </p>
+        </div>
+      `,
+      confirmButtonText: 'OK, Got It',
+      confirmButtonColor: '#e11d48'
+    });
+
+    return false;
+  };
+
   const handleDownloadDepartmentSampleTemplate = () => {
     const headers = [['Department Code', 'Department Name', 'Department Short Name', 'Duration (Years)']];
     const worksheet = XLSX.utils.aoa_to_sheet(headers);
@@ -847,7 +1040,7 @@ export default function AdminDashboard({
     showToast('Departments exported to Excel successfully!', 'success');
   };
 
-  const handleDepartmentImportFile = (e) => {
+  const handleDepartmentImportFile = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
     const fileType = file.name.split('.').pop().toLowerCase();
@@ -856,53 +1049,91 @@ export default function AdminDashboard({
       e.target.value = '';
       return;
     }
-    const reader = new FileReader();
-    reader.onload = async (evt) => {
-      try {
-        const bstr = evt.target.result;
-        const wb = XLSX.read(bstr, { type: 'binary' });
-        const wsName = wb.SheetNames[0];
-        const data = XLSX.utils.sheet_to_json(wb.Sheets[wsName]);
-        if (!data || data.length === 0) {
-          showToast('The uploaded file contains no data rows.', 'warning');
-          return;
+    try {
+      const rows = await parseSpreadsheetRowsFromFile(file);
+      if (!rows || rows.length === 0) {
+        showToast('The uploaded file is empty.', 'warning');
+        return;
+      }
+
+      if (!validateBulkSampleFormat(rows[0], 'department')) {
+        return;
+      }
+
+      if (rows.length < 2) {
+        showToast('The uploaded file contains no data rows.', 'warning');
+        return;
+      }
+
+      const headers = rows[0].map(h => normalizeBulkHeader(h));
+      let addedCount = 0;
+      let duplicateCount = 0;
+      const newDepts = [...customDepartments];
+      const existingCheckList = [...(allDepartmentsList || [])];
+      const postRequests = [];
+
+      for (let i = 1; i < rows.length; i++) {
+        const values = rows[i];
+        if (!values || values.length === 0) continue;
+
+        let c = '', n = '', sn = '', rawDur = '3';
+        headers.forEach((token, idx) => {
+          const val = values[idx] !== undefined && values[idx] !== null ? String(values[idx]).trim() : '';
+          if (token === 'departmentcode') c = val.toUpperCase();
+          else if (token === 'departmentname') n = val;
+          else if (token === 'departmentshortname') sn = val;
+          else if (token === 'durationyears') rawDur = val || '3';
+        });
+
+        const dur = parseInt(String(rawDur).replace(/\D/g, ''), 10) || 3;
+        if (!c || !n) continue;
+        if (existingCheckList.some(d => (d.code || '').toUpperCase() === c || (d.name || '').toLowerCase() === n.toLowerCase())) {
+          duplicateCount++;
+          continue;
         }
-        let addedCount = 0;
-        const newDepts = [...customDepartments];
-        for (const row of data) {
-          const c = String(row['Department Code'] || row['Code'] || row['code'] || '').trim().toUpperCase();
-          const n = String(row['Department Name'] || row['Department Full Name'] || row['Name'] || row['name'] || '').trim();
-          const sn = String(row['Department Short Name'] || row['Short Name'] || row['short_name'] || row['shortName'] || '').trim();
-          const rawDur = row['Duration (Years)'] || row['Duration'] || row['duration'] || '3';
-          const dur = parseInt(String(rawDur).replace(/\D/g, ''), 10) || 3;
-          if (!c || !n) continue;
-          if (newDepts.some(d => (d.code || '').toUpperCase() === c || (d.name || '').toLowerCase() === n.toLowerCase())) continue;
-          const deptObj = {
-            id: `dept_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`,
-            code: c,
-            name: n,
-            short_name: sn,
-            duration: dur,
-            createdAt: new Date().toISOString()
-          };
-          newDepts.push(deptObj);
-          addedCount++;
+        const deptObj = {
+          id: `dept_${Date.now()}_${i}_${Math.floor(100 + Math.random() * 900)}`,
+          code: c,
+          name: n,
+          short_name: sn,
+          duration: dur,
+          createdAt: new Date().toISOString()
+        };
+        newDepts.push(deptObj);
+        existingCheckList.push(deptObj);
+        addedCount++;
+        postRequests.push(
           fetch('/api/departments', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
             body: JSON.stringify(deptObj)
-          }).catch(() => { });
-        }
-        setCustomDepartments(newDepts);
-        try { localStorage.setItem('admin_custom_departments', JSON.stringify(newDepts)); } catch (err) { }
-        showToast(`Imported ${addedCount} department(s) successfully!`, 'success');
-      } catch (err) {
-        showToast('Error parsing file: ' + err.message, 'error');
-      } finally {
-        e.target.value = '';
+          }).catch(() => { })
+        );
       }
-    };
-    reader.readAsBinaryString(file);
+
+      if (addedCount === 0) {
+        if (duplicateCount > 0) {
+          showToast(`No new departments added. ${duplicateCount} duplicate department(s) skipped.`, 'warning');
+        } else {
+          showToast('No valid department rows found in the uploaded file.', 'warning');
+        }
+        return;
+      }
+
+      await Promise.all(postRequests);
+      setCustomDepartments(newDepts);
+      try { localStorage.setItem('admin_custom_departments', JSON.stringify(newDepts)); } catch (err) { }
+      showToast(
+        duplicateCount > 0
+          ? `Imported ${addedCount} department(s) successfully (${duplicateCount} duplicate skipped).`
+          : `Imported ${addedCount} department(s) successfully!`,
+        'success'
+      );
+    } catch (err) {
+      showToast('Error parsing file: ' + err.message, 'error');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const handleDeleteSemester = (semId, semName) => {
@@ -925,7 +1156,7 @@ export default function AdminDashboard({
     showToast('Downloaded Semester import sample format template!', 'success');
   };
 
-  const handleSemesterImportFile = (e) => {
+  const handleSemesterImportFile = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
 
@@ -936,257 +1167,218 @@ export default function AdminDashboard({
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      try {
-        let rows = [];
-        const data = new Uint8Array(event.target.result);
+    try {
+      const rows = await parseSpreadsheetRowsFromFile(file);
+      if (!rows || rows.length === 0) {
+        showToast('File is empty or missing headers.', 'warning');
+        return;
+      }
 
+      if (!validateBulkSampleFormat(rows[0], 'semester')) {
+        return;
+      }
+
+      if (rows.length < 2) {
+        showToast('File is empty or missing data rows.', 'warning');
+        return;
+      }
+
+      const headers = rows[0].map(h => normalizeBulkHeader(h));
+      const semestersToInsert = [];
+      const duplicateSemesters = [];
+      const invalidTermErrors = [];
+
+      for (let i = 1; i < rows.length; i++) {
+        const values = rows[i];
+        if (!values || values.length === 0) continue;
+
+        let semNumber = '', name = '', rawTerm = '', deptVal = '';
+
+        headers.forEach((token, idx) => {
+          const val = values[idx] !== undefined && values[idx] !== null ? values[idx].toString().trim() : '';
+          if (token === 'semesternumber') {
+            semNumber = val.replace(/\D/g, '') || val;
+          } else if (token === 'department') {
+            deptVal = val;
+          } else if (token === 'semestername') {
+            name = val;
+          } else if (token === 'termtype') {
+            rawTerm = val;
+          }
+        });
+
+        let normalizedTerm = 'Odd';
+        if (rawTerm) {
+          const cleanT = rawTerm.toLowerCase();
+          if (cleanT === 'odd' || cleanT === 'odd term') {
+            normalizedTerm = 'Odd';
+          } else if (cleanT === 'even' || cleanT === 'even term') {
+            normalizedTerm = 'Even';
+          } else {
+            invalidTermErrors.push(`Row ${i + 1}: Invalid Term Type "${rawTerm}". Allowed values are "Odd", "Even", "Odd Term", or "Even Term".`);
+            continue;
+          }
+        }
+
+        if (!semNumber && name) {
+          semNumber = name.replace(/\D/g, '');
+        }
+        if (semNumber) {
+          const cleanName = name || `Semester ${semNumber}`;
+          const normalizedDept = deptVal ? (getDepartmentShortName(deptVal) || deptVal) : '';
+          const resolveBulkDeptKey = (val) => {
+            const clean = String(val || '').trim().toLowerCase();
+            if (!clean) return '';
+            const match = (allDepartmentsList || []).find(d =>
+              String(d.name || '').trim().toLowerCase() === clean ||
+              String(d.code || '').trim().toLowerCase() === clean ||
+              String(d.short_name || d.shortName || '').trim().toLowerCase() === clean
+            );
+            return match ? String(match.code || match.name || clean).trim().toLowerCase() : clean;
+          };
+          const cleanDeptKey = resolveBulkDeptKey(normalizedDept);
+          const exists = allSemestersList.some(s =>
+            resolveBulkDeptKey(s.department || s.program || '') === cleanDeptKey &&
+            (String(s.semNumber || s.id || '').trim() === String(semNumber).trim() ||
+              String(s.name || s.semester_display_name || '').toLowerCase().trim() === cleanName.toLowerCase().trim())
+          );
+          const alreadyInBatch = semestersToInsert.some(s =>
+            resolveBulkDeptKey(s.department || '') === cleanDeptKey &&
+            (String(s.semester_number).trim() === String(semNumber).trim() ||
+              s.semester_display_name.toLowerCase().trim() === cleanName.toLowerCase().trim())
+          );
+
+          const semObj = {
+            semester_number: parseInt(semNumber, 10) || 1,
+            semester_display_name: cleanName,
+            term_type: normalizedTerm,
+            ...(normalizedDept ? { department: normalizedDept } : {})
+          };
+
+          if (exists || alreadyInBatch) {
+            duplicateSemesters.push(semObj);
+          } else {
+            semestersToInsert.push(semObj);
+          }
+        }
+      }
+
+      if (invalidTermErrors.length > 0) {
+        showToast(invalidTermErrors.join(' | '), 'error');
+        return;
+      }
+
+      // Case 1: All uploaded semesters were duplicates
+      if (duplicateSemesters.length > 0 && semestersToInsert.length === 0) {
+        const dupListHtml = duplicateSemesters.map(d =>
+          `<li><strong>${d.semester_display_name}</strong> (Semester Code/No: ${d.semester_number}, Term: ${d.term_type})</li>`
+        ).join('');
+
+        Swal.fire({
+          icon: 'warning',
+          title: 'Duplicate Semesters Found!',
+          html: `
+            <div style="text-align: left; font-size: 0.92rem; color: #334155; line-height: 1.6;">
+              <p style="margin-bottom: 10px; font-weight: 600; color: #dc2626;">
+                ⚠️ No new semesters were added because all ${duplicateSemesters.length} semester(s) in your file already exist in your semester list:
+              </p>
+              <div style="max-height: 200px; overflow-y: auto; background: #fff1f2; border: 1px solid #fecdd3; border-radius: 8px; padding: 10px 14px;">
+                <ul style="margin: 0; padding-left: 18px; color: #9f1239;">
+                  ${dupListHtml}
+                </ul>
+              </div>
+            </div>
+          `,
+          confirmButtonText: 'OK, Got It',
+          confirmButtonColor: '#e11d48'
+        });
+        return;
+      }
+
+      if (semestersToInsert.length === 0) {
+        showToast('No valid semesters found in the uploaded file.', 'warning');
+        return;
+      }
+
+      // Send semesters to backend DB via POST /api/semesters/bulk
+      const res = await fetch('/api/semesters/bulk', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ semesters: semestersToInsert })
+      });
+
+      const resData = await res.json();
+      if (!res.ok) {
+        throw new Error(resData.error || 'Failed to save semesters to database');
+      }
+
+      const insertedRows = resData.inserted || [];
+      if (insertedRows.length > 0) {
+        const newFormattedSems = insertedRows.map(s => ({
+          id: s.id,
+          semNumber: String(s.semester_number || s.id),
+          name: s.semester_display_name || `Semester ${s.semester_number || s.id}`,
+          department: s.department || s.program || '',
+          program: s.department || s.program || "Bachelor's of Computer Applications",
+          academicYear: '2025-2026',
+          term: s.term_type || 'Odd',
+          description: ''
+        }));
+
+        const updatedCustom = [...customSemesters, ...newFormattedSems];
+        setCustomSemesters(updatedCustom);
         try {
-          const workbook = XLSX.read(data, { type: 'array', raw: false, cellDates: true });
-          if (workbook && workbook.SheetNames && workbook.SheetNames.length > 0) {
-            for (const sheetName of workbook.SheetNames) {
-              const worksheet = workbook.Sheets[sheetName];
-              if (!worksheet) continue;
-              const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '', raw: false, dateNF: 'yyyy-mm-dd' });
-              const validRows = rawRows.filter(r =>
-                Array.isArray(r) && r.some(cell => cell !== null && cell !== undefined && String(cell).trim() !== '')
-              );
-              if (validRows.length >= 2) {
-                rows = validRows;
-                break;
-              } else if (validRows.length > rows.length) {
-                rows = validRows;
-              }
-            }
-          }
-        } catch (xlsxErr) {
-          console.warn('XLSX read attempt failed for semester import:', xlsxErr);
-        }
+          localStorage.setItem('admin_custom_semesters', JSON.stringify(updatedCustom));
+        } catch (err) { }
 
-        if (!rows || rows.length < 2) {
-          try {
-            const textDecoder = new TextDecoder('utf-8');
-            const text = textDecoder.decode(data);
-            const lines = text.split(/\r?\n/).filter(line => line.trim() !== '');
-            if (lines.length >= 2) {
-              let delimiter = ',';
-              if (lines[0].includes(';') && !lines[0].includes(',')) delimiter = ';';
-              else if (lines[0].includes('\t') && !lines[0].includes(',')) delimiter = '\t';
-              rows = lines.map(line => line.split(delimiter).map(v => v.trim().replace(/^"|"$/g, '')));
-            }
-          } catch (txtErr) {
-            console.warn('Text fallback failed for semester import:', txtErr);
-          }
-        }
-
-        if (!rows || rows.length < 2) {
-          showToast('File is empty or missing data rows.', 'warning');
-          return;
-        }
-
-        const headers = rows[0].map(h => (h ? h.toString().trim().toLowerCase() : ''));
-        const semestersToInsert = [];
-        const duplicateSemesters = [];
-        const invalidTermErrors = [];
-
-        for (let i = 1; i < rows.length; i++) {
-          const values = rows[i];
-          if (!values || values.length === 0) continue;
-
-          let semNumber = '', name = '', rawTerm = '', deptVal = '';
-          let hasTermHeader = false;
-
-          headers.forEach((h, idx) => {
-            const val = values[idx] !== undefined && values[idx] !== null ? values[idx].toString().trim() : '';
-            const cleanH = h ? h.toString().trim().toLowerCase() : '';
-
-            if (cleanH.includes('number') || cleanH.includes('no') || cleanH.includes('sem number') || cleanH.includes('sem no')) {
-              semNumber = val.replace(/\D/g, '') || val;
-            } else if (cleanH.includes('department') || cleanH.includes('dept') || cleanH.includes('program')) {
-              deptVal = val;
-            } else if (cleanH.includes('name') || cleanH.includes('title')) {
-              name = val;
-            } else if (cleanH.includes('term')) {
-              hasTermHeader = true;
-              rawTerm = val;
-            }
-          });
-
-          let normalizedTerm = 'Odd';
-          if (rawTerm) {
-            const cleanT = rawTerm.toLowerCase();
-            if (cleanT === 'odd' || cleanT === 'odd term') {
-              normalizedTerm = 'Odd';
-            } else if (cleanT === 'even' || cleanT === 'even term') {
-              normalizedTerm = 'Even';
-            } else {
-              invalidTermErrors.push(`Row ${i + 1}: Invalid Term Type "${rawTerm}". Allowed values are "Odd", "Even", "Odd Term", or "Even Term".`);
-              continue;
-            }
-          }
-
-          if (!semNumber && name) {
-            semNumber = name.replace(/\D/g, '');
-          }
-          if (semNumber) {
-            const cleanName = name || `Semester ${semNumber}`;
-            const normalizedDept = deptVal ? (getDepartmentShortName(deptVal) || deptVal) : '';
-            const resolveBulkDeptKey = (val) => {
-              const clean = String(val || '').trim().toLowerCase();
-              if (!clean) return '';
-              const match = (allDepartmentsList || []).find(d =>
-                String(d.name || '').trim().toLowerCase() === clean ||
-                String(d.code || '').trim().toLowerCase() === clean ||
-                String(d.short_name || d.shortName || '').trim().toLowerCase() === clean
-              );
-              return match ? String(match.code || match.name || clean).trim().toLowerCase() : clean;
-            };
-            const cleanDeptKey = resolveBulkDeptKey(normalizedDept);
-            const exists = allSemestersList.some(s =>
-              resolveBulkDeptKey(s.department || s.program || '') === cleanDeptKey &&
-              (String(s.semNumber || s.id || '').trim() === String(semNumber).trim() ||
-                String(s.name || s.semester_display_name || '').toLowerCase().trim() === cleanName.toLowerCase().trim())
-            );
-            const alreadyInBatch = semestersToInsert.some(s =>
-              resolveBulkDeptKey(s.department || '') === cleanDeptKey &&
-              (String(s.semester_number).trim() === String(semNumber).trim() ||
-                s.semester_display_name.toLowerCase().trim() === cleanName.toLowerCase().trim())
-            );
-
-            const semObj = {
-              semester_number: parseInt(semNumber, 10) || 1,
-              semester_display_name: cleanName,
-              term_type: normalizedTerm,
-              ...(normalizedDept ? { department: normalizedDept } : {})
-            };
-
-            if (exists || alreadyInBatch) {
-              duplicateSemesters.push(semObj);
-            } else {
-              semestersToInsert.push(semObj);
-            }
-          }
-        }
-
-        if (invalidTermErrors.length > 0) {
-          showToast(invalidTermErrors.join(' | '), 'error');
-          return;
-        }
-
-        // Case 1: All uploaded semesters were duplicates
-        if (duplicateSemesters.length > 0 && semestersToInsert.length === 0) {
+        if (duplicateSemesters.length > 0) {
           const dupListHtml = duplicateSemesters.map(d =>
             `<li><strong>${d.semester_display_name}</strong> (Semester Code/No: ${d.semester_number}, Term: ${d.term_type})</li>`
           ).join('');
 
           Swal.fire({
             icon: 'warning',
-            title: 'Duplicate Semesters Found!',
+            title: 'Bulk Import Completed (With Duplicates)',
             html: `
               <div style="text-align: left; font-size: 0.92rem; color: #334155; line-height: 1.6;">
-                <p style="margin-bottom: 10px; font-weight: 600; color: #dc2626;">
-                  ⚠️ No new semesters were added because all ${duplicateSemesters.length} semester(s) in your file already exist in your semester list:
+                <p style="margin-bottom: 8px; color: #16a34a; font-weight: 600;">
+                  ✅ <strong>${insertedRows.length} new semester(s)</strong> added successfully!
                 </p>
-                <div style="max-height: 200px; overflow-y: auto; background: #fff1f2; border: 1px solid #fecdd3; border-radius: 8px; padding: 10px 14px;">
-                  <ul style="margin: 0; padding-left: 18px; color: #9f1239;">
+                <p style="margin-bottom: 8px; color: #d97706; font-weight: 600;">
+                  ⚠️ <strong>${duplicateSemesters.length} semester(s)</strong> already existed and were skipped:
+                </p>
+                <div style="max-height: 180px; overflow-y: auto; background: #fffbe6; border: 1px solid #ffe58f; border-radius: 8px; padding: 10px 14px;">
+                  <ul style="margin: 0; padding-left: 18px; color: #b45309;">
                     ${dupListHtml}
                   </ul>
                 </div>
               </div>
             `,
-            confirmButtonText: 'OK, Got It',
-            confirmButtonColor: '#e11d48'
+            confirmButtonText: 'Understood',
+            confirmButtonColor: '#f59e0b'
           });
-          return;
-        }
-
-        if (semestersToInsert.length === 0) {
-          showToast('No valid semesters found in the uploaded file.', 'warning');
-          return;
-        }
-
-        // Send semesters to backend DB via POST /api/semesters/bulk
-        const res = await fetch('/api/semesters/bulk', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`
-          },
-          body: JSON.stringify({ semesters: semestersToInsert })
-        });
-
-        const resData = await res.json();
-        if (!res.ok) {
-          throw new Error(resData.error || 'Failed to save semesters to database');
-        }
-
-        const insertedRows = resData.inserted || [];
-        if (insertedRows.length > 0) {
-          const newFormattedSems = insertedRows.map(s => ({
-            id: s.id,
-            semNumber: String(s.semester_number || s.id),
-            name: s.semester_display_name || `Semester ${s.semester_number || s.id}`,
-            department: s.department || s.program || '',
-            program: s.department || s.program || "Bachelor's of Computer Applications",
-            academicYear: '2025-2026',
-            term: s.term_type || 'Odd',
-            description: ''
-          }));
-
-          const updatedCustom = [...customSemesters, ...newFormattedSems];
-          setCustomSemesters(updatedCustom);
-          try {
-            localStorage.setItem('admin_custom_semesters', JSON.stringify(updatedCustom));
-          } catch (e) { }
-
-          if (duplicateSemesters.length > 0) {
-            const dupListHtml = duplicateSemesters.map(d =>
-              `<li><strong>${d.semester_display_name}</strong> (Semester Code/No: ${d.semester_number}, Term: ${d.term_type})</li>`
-            ).join('');
-
-            Swal.fire({
-              icon: 'warning',
-              title: 'Bulk Import Completed (With Duplicates)',
-              html: `
-                <div style="text-align: left; font-size: 0.92rem; color: #334155; line-height: 1.6;">
-                  <p style="margin-bottom: 8px; color: #16a34a; font-weight: 600;">
-                    ✅ <strong>${insertedRows.length} new semester(s)</strong> added successfully!
-                  </p>
-                  <p style="margin-bottom: 8px; color: #d97706; font-weight: 600;">
-                    ⚠️ <strong>${duplicateSemesters.length} semester(s)</strong> already existed and were skipped:
-                  </p>
-                  <div style="max-height: 180px; overflow-y: auto; background: #fffbe6; border: 1px solid #ffe58f; border-radius: 8px; padding: 10px 14px;">
-                    <ul style="margin: 0; padding-left: 18px; color: #b45309;">
-                      ${dupListHtml}
-                    </ul>
-                  </div>
-                </div>
-              `,
-              confirmButtonText: 'Understood',
-              confirmButtonColor: '#f59e0b'
-            });
-          } else {
-            Swal.fire({
-              icon: 'success',
-              title: 'Bulk Import Successful!',
-              text: `Successfully imported all ${insertedRows.length} semester(s) into the database!`,
-              confirmButtonText: 'Great!',
-              confirmButtonColor: '#10b981',
-              timer: 3000
-            });
-          }
         } else {
-          showToast('No new semesters were imported (all duplicates skipped).', 'info');
+          Swal.fire({
+            icon: 'success',
+            title: 'Bulk Import Successful!',
+            text: `Successfully imported all ${insertedRows.length} semester(s) into the database!`,
+            confirmButtonText: 'Great!',
+            confirmButtonColor: '#10b981',
+            timer: 3000
+          });
         }
-      } catch (err) {
-        console.error('Error importing semester file:', err);
-        showToast(err.message || 'Failed to parse semester file.', 'error');
+      } else {
+        showToast('No new semesters were imported (all duplicates skipped).', 'info');
       }
-    };
-
-    reader.readAsArrayBuffer(file);
-    e.target.value = '';
+    } catch (err) {
+      console.error('Error importing semester file:', err);
+      showToast(err.message || 'Failed to parse semester file.', 'error');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const handleExportSemesterData = () => {
@@ -1870,7 +2062,12 @@ export default function AdminDashboard({
         const data = await res.json();
         if (Array.isArray(data)) {
           const formattedDbSubs = data.map(dbSub => {
-            const fIds = [dbSub.faculty_id_1, dbSub.faculty_id_2, dbSub.faculty_id_3].filter(Boolean).map(String);
+            const fIds = Object.keys(dbSub)
+              .filter(k => /^faculty_id_\d+$/.test(k))
+              .sort((a, b) => Number(a.replace('faculty_id_', '')) - Number(b.replace('faculty_id_', '')))
+              .map(k => dbSub[k])
+              .filter(Boolean)
+              .map(String);
             return {
               subjectName: dbSub.subject_name || dbSub.subjectName || '',
               shortName: dbSub.short_name || dbSub.shortName || '-',
@@ -5799,7 +5996,7 @@ export default function AdminDashboard({
   };
 
   // CSV & XLSX student import handler
-  const handleImportFile = (e) => {
+  const handleImportFile = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
 
@@ -5810,171 +6007,117 @@ export default function AdminDashboard({
       return;
     }
 
-    if (!allSemestersList || allSemestersList.length === 0) {
-      showToast('Bulk Upload Failed: No semester options exist in the system. Please add semester(s) in the Semester Management menu first.', 'error', 6000);
-      e.target.value = '';
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      try {
-        let rows = [];
-        const data = new Uint8Array(event.target.result);
-
-        // Attempt 1: Read via XLSX library across all sheets
-        try {
-          const workbook = XLSX.read(data, { type: 'array', raw: false, cellDates: true });
-          if (workbook && workbook.SheetNames && workbook.SheetNames.length > 0) {
-            for (const sheetName of workbook.SheetNames) {
-              const worksheet = workbook.Sheets[sheetName];
-              if (!worksheet) continue;
-              const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '', raw: false, dateNF: 'yyyy-mm-dd' });
-              const validRows = rawRows.filter(r =>
-                Array.isArray(r) && r.some(cell => cell !== null && cell !== undefined && String(cell).trim() !== '')
-              );
-              if (validRows.length >= 2) {
-                rows = validRows;
-                break;
-              } else if (validRows.length > rows.length) {
-                rows = validRows;
-              }
-            }
-          }
-        } catch (xlsxErr) {
-          console.warn('XLSX read attempt failed, falling back to text decoder:', xlsxErr);
-        }
-
-        // Attempt 2: Fallback to plain text splitting for raw CSV/TSV
-        if (!rows || rows.length < 2) {
-          try {
-            const textDecoder = new TextDecoder('utf-8');
-            const text = textDecoder.decode(data);
-            const lines = text.split(/\r?\n/).filter(line => line.trim() !== '');
-            if (lines.length >= 2) {
-              let delimiter = ',';
-              if (lines[0].includes(';') && !lines[0].includes(',')) delimiter = ';';
-              else if (lines[0].includes('\t') && !lines[0].includes(',')) delimiter = '\t';
-              rows = lines.map(line => line.split(delimiter).map(v => v.trim().replace(/^"|"$/g, '')));
-            }
-          } catch (txtErr) {
-            console.warn('Text fallback failed:', txtErr);
-          }
-        }
-
-        if (!rows || rows.length < 2) {
-          showToast('File is empty or missing data rows. Please ensure your file has headers and at least 1 data row.', 'warning');
-          return;
-        }
-
-        // Dynamically detect header row (first row with recognized column keywords like enroll, name, roll, mobile, etc.)
-        let headerRowIdx = 0;
-        for (let r = 0; r < Math.min(rows.length, 10); r++) {
-          const rowCells = rows[r].map(c => String(c || '').trim().toLowerCase().replace(/[^a-z0-9]/g, ''));
-          const hasEnroll = rowCells.some(c => c.includes('enroll') || c.includes('enrol') || c.includes('reg') || c === 'eno' || c === 'grno' || c === 'studentid');
-          const hasName = rowCells.some(c => c.includes('name') || c.includes('student'));
-          const hasRoll = rowCells.some(c => c.includes('roll'));
-          const hasMobile = rowCells.some(c => c.includes('mobile') || c.includes('phone') || c.includes('contact'));
-
-          if ((hasEnroll && (hasName || hasRoll || hasMobile)) || (hasName && hasRoll) || (hasName && hasMobile)) {
-            headerRowIdx = r;
-            break;
-          }
-        }
-
-        const headers = rows[headerRowIdx].map(h => (h ? h.toString().trim().toLowerCase() : ''));
-        const studentsList = [];
-        let invalidEnrollmentCount = 0;
-        const semesterValidationErrors = [];
-        const availableSemLabels = allSemestersList
-          .map(s => s.name || `Semester ${s.semNumber || s.id}`)
-          .join(', ');
-
-        for (let i = headerRowIdx + 1; i < rows.length; i++) {
-          const values = rows[i];
-          if (!values || values.length === 0 || !values.some(v => v !== null && v !== undefined && String(v).trim() !== '')) continue;
-
-          const stuObj = {};
-          headers.forEach((header, index) => {
-            let val = values[index] !== undefined && values[index] !== null ? values[index].toString().trim() : '';
-            parseHeaderToStudentField(header, val, stuObj);
-          });
-
-          if (stuObj.enrollment_no || stuObj.name) {
-            const cleanEnroll = cleanEnrollmentString(stuObj.enrollment_no || '');
-            if (!cleanEnroll || !/^[A-Za-z0-9]+$/.test(cleanEnroll)) {
-              invalidEnrollmentCount++;
-              continue;
-            }
-
-            const rawSem = stuObj.semester;
-            if (!rawSem || !isSemesterInOptions(rawSem, allSemestersList)) {
-              const semDisplay = rawSem ? `"${rawSem}"` : 'Not provided';
-              const studentLabel = stuObj.name || `Enrollment: ${cleanEnroll}`;
-              semesterValidationErrors.push(`Row ${i + 1} (${studentLabel}): Semester ${semDisplay} is not available in semester options. Only students of configured semesters (${availableSemLabels}) can be added.`);
-              continue;
-            }
-
-            // Find canonical semester number/ID
-            const matchedSem = allSemestersList.find(s => {
-              const semNum = String(s.semNumber || s.id || '').trim();
-              const semNumDigit = semNum.replace(/\D/g, '');
-              const inputDigit = String(rawSem).replace(/\D/g, '');
-              return semNum === String(rawSem).trim() || (inputDigit && semNumDigit && inputDigit === semNumDigit) || String(s.name || '').toLowerCase() === String(rawSem).toLowerCase();
-            });
-
-            stuObj.enrollment_no = cleanEnroll;
-            stuObj.course = stuObj.course || 'B.E.';
-            stuObj.semester = matchedSem ? String(matchedSem.semNumber || matchedSem.id) : String(rawSem).replace(/\D/g, '') || '1';
-            stuObj.mobile = cleanDigitString(stuObj.mobile || '') || '0000000000';
-            if (stuObj.gender) stuObj.gender = normalizeStudentGender(stuObj.gender);
-            if (stuObj.dob) stuObj.dob = normalizeStudentDob(stuObj.dob);
-            studentsList.push(stuObj);
-          }
-        }
-
-        if (semesterValidationErrors.length > 0) {
-          Swal.fire({
-            icon: 'error',
-            title: 'Bulk Upload Failed!',
-            html: `
-              <div style="text-align: left; max-height: 250px; overflow-y: auto; font-size: 0.84rem; padding: 10px 12px; background: rgba(239, 68, 68, 0.08); border-radius: 8px; border: 1px solid rgba(239, 68, 68, 0.25);">
-                <strong style="color: #b91c1c;">Found ${semesterValidationErrors.length} invalid semester issue(s):</strong>
-                <ul style="margin-top: 8px; padding-left: 18px; line-height: 1.5; color: #dc2626;">
-                  ${semesterValidationErrors.slice(0, 15).map(e => `<li>${e}</li>`).join('')}
-                  ${semesterValidationErrors.length > 15 ? `<li style="font-weight: 700;">...and ${semesterValidationErrors.length - 15} more errors</li>` : ''}
-                </ul>
-              </div>
-              <p style="margin-top: 10px; font-size: 0.82rem; color: #64748b;">
-                Bulk upload only allows adding students for active semester options (${availableSemLabels}). Please add missing semesters in the Semester Management section or adjust your file.
-              </p>
-            `,
-            confirmButtonText: 'Review & Fix',
-            confirmButtonColor: '#f59e0b'
-          });
-          e.target.value = '';
-          return;
-        }
-
-        if (invalidEnrollmentCount > 0) {
-          showToast(`Skipped ${invalidEnrollmentCount} student rows: Enrollment Number must contain letters or digits only!`, 'warning');
-        }
-
-        if (studentsList.length === 0) {
-          showToast('Import Failed: Enrollment Number must contain letters or digits only! No valid student rows found.', 'error');
-          return;
-        }
-
-        const allowedSemesters = allSemestersList.map(s => String(s.semNumber || s.id).trim());
-        sendBulkImport(studentsList, allowedSemesters);
-      } catch (err) {
-        console.error('Error parsing file for student import:', err);
-        showToast('Failed to parse file. Please ensure it is a valid CSV or XLSX Excel file.', 'error');
+    try {
+      const rows = await parseSpreadsheetRowsFromFile(file);
+      if (!rows || rows.length === 0) {
+        showToast('File is empty or missing headers.', 'warning');
+        return;
       }
-    };
 
-    reader.readAsArrayBuffer(file);
-    e.target.value = '';
+      if (!validateBulkSampleFormat(rows[0], 'student')) {
+        return;
+      }
+
+      if (!allSemestersList || allSemestersList.length === 0) {
+        showToast('Bulk Upload Failed: No semester options exist in the system. Please add semester(s) in the Semester Management menu first.', 'error', 6000);
+        return;
+      }
+
+      if (rows.length < 2) {
+        showToast('File is empty or missing data rows. Please ensure your file has headers and at least 1 data row.', 'warning');
+        return;
+      }
+
+      const headers = rows[0].map(h => (h ? h.toString().trim().toLowerCase() : ''));
+      const studentsList = [];
+      let invalidEnrollmentCount = 0;
+      const semesterValidationErrors = [];
+      const availableSemLabels = allSemestersList
+        .map(s => s.name || `Semester ${s.semNumber || s.id}`)
+        .join(', ');
+
+      for (let i = 1; i < rows.length; i++) {
+        const values = rows[i];
+        if (!values || values.length === 0 || !values.some(v => v !== null && v !== undefined && String(v).trim() !== '')) continue;
+
+        const stuObj = {};
+        headers.forEach((header, index) => {
+          let val = values[index] !== undefined && values[index] !== null ? values[index].toString().trim() : '';
+          parseHeaderToStudentField(header, val, stuObj);
+        });
+
+        if (stuObj.enrollment_no || stuObj.name) {
+          const cleanEnroll = cleanEnrollmentString(stuObj.enrollment_no || '');
+          if (!cleanEnroll || !/^[A-Za-z0-9]+$/.test(cleanEnroll)) {
+            invalidEnrollmentCount++;
+            continue;
+          }
+
+          const rawSem = stuObj.semester;
+          if (!rawSem || !isSemesterInOptions(rawSem, allSemestersList)) {
+            const semDisplay = rawSem ? `"${rawSem}"` : 'Not provided';
+            const studentLabel = stuObj.name || `Enrollment: ${cleanEnroll}`;
+            semesterValidationErrors.push(`Row ${i + 1} (${studentLabel}): Semester ${semDisplay} is not available in semester options. Only students of configured semesters (${availableSemLabels}) can be added.`);
+            continue;
+          }
+
+          // Find canonical semester number/ID
+          const matchedSem = allSemestersList.find(s => {
+            const semNum = String(s.semNumber || s.id || '').trim();
+            const semNumDigit = semNum.replace(/\D/g, '');
+            const inputDigit = String(rawSem).replace(/\D/g, '');
+            return semNum === String(rawSem).trim() || (inputDigit && semNumDigit && inputDigit === semNumDigit) || String(s.name || '').toLowerCase() === String(rawSem).toLowerCase();
+          });
+
+          stuObj.enrollment_no = cleanEnroll;
+          stuObj.course = stuObj.course || 'B.E.';
+          stuObj.semester = matchedSem ? String(matchedSem.semNumber || matchedSem.id) : String(rawSem).replace(/\D/g, '') || '1';
+          stuObj.mobile = cleanDigitString(stuObj.mobile || '') || '0000000000';
+          if (stuObj.gender) stuObj.gender = normalizeStudentGender(stuObj.gender);
+          if (stuObj.dob) stuObj.dob = normalizeStudentDob(stuObj.dob);
+          studentsList.push(stuObj);
+        }
+      }
+
+      if (semesterValidationErrors.length > 0) {
+        Swal.fire({
+          icon: 'error',
+          title: 'Bulk Upload Failed!',
+          html: `
+            <div style="text-align: left; max-height: 250px; overflow-y: auto; font-size: 0.84rem; padding: 10px 12px; background: rgba(239, 68, 68, 0.08); border-radius: 8px; border: 1px solid rgba(239, 68, 68, 0.25);">
+              <strong style="color: #b91c1c;">Found ${semesterValidationErrors.length} invalid semester issue(s):</strong>
+              <ul style="margin-top: 8px; padding-left: 18px; line-height: 1.5; color: #dc2626;">
+                ${semesterValidationErrors.slice(0, 15).map(errMsg => `<li>${errMsg}</li>`).join('')}
+                ${semesterValidationErrors.length > 15 ? `<li style="font-weight: 700;">...and ${semesterValidationErrors.length - 15} more errors</li>` : ''}
+              </ul>
+            </div>
+            <p style="margin-top: 10px; font-size: 0.82rem; color: #64748b;">
+              Bulk upload only allows adding students for active semester options (${availableSemLabels}). Please add missing semesters in the Semester Management section or adjust your file.
+            </p>
+          `,
+          confirmButtonText: 'Review & Fix',
+          confirmButtonColor: '#f59e0b'
+        });
+        return;
+      }
+
+      if (invalidEnrollmentCount > 0) {
+        showToast(`Skipped ${invalidEnrollmentCount} student rows: Enrollment Number must contain letters or digits only!`, 'warning');
+      }
+
+      if (studentsList.length === 0) {
+        showToast('Import Failed: Enrollment Number must contain letters or digits only! No valid student rows found.', 'error');
+        return;
+      }
+
+      const allowedSemesters = allSemestersList.map(s => String(s.semNumber || s.id).trim());
+      sendBulkImport(studentsList, allowedSemesters);
+    } catch (err) {
+      console.error('Error parsing file for student import:', err);
+      showToast('Failed to parse file. Please ensure it is a valid CSV or XLSX Excel file.', 'error');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   // Student CRUD Submission (Optimized <1s Response Time)
@@ -8018,7 +8161,7 @@ export default function AdminDashboard({
   };
 
   // CSV & XLSX subject import handler
-  const handleSubjectImportFile = (e) => {
+  const handleSubjectImportFile = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
 
@@ -8029,87 +8172,51 @@ export default function AdminDashboard({
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      try {
-        let rows = [];
-        const data = new Uint8Array(event.target.result);
+    try {
+      const rows = await parseSpreadsheetRowsFromFile(file);
+      if (!rows || rows.length === 0) {
+        showToast('File is empty or missing headers.', 'warning');
+        return;
+      }
 
-        try {
-          const workbook = XLSX.read(data, { type: 'array', raw: false, cellDates: true });
-          if (workbook && workbook.SheetNames && workbook.SheetNames.length > 0) {
-            for (const sheetName of workbook.SheetNames) {
-              const worksheet = workbook.Sheets[sheetName];
-              if (!worksheet) continue;
-              const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '', raw: false, dateNF: 'yyyy-mm-dd' });
-              const validRows = rawRows.filter(r =>
-                Array.isArray(r) && r.some(cell => cell !== null && cell !== undefined && String(cell).trim() !== '')
-              );
-              if (validRows.length >= 2) {
-                rows = validRows;
-                break;
-              } else if (validRows.length > rows.length) {
-                rows = validRows;
-              }
-            }
+      if (!validateBulkSampleFormat(rows[0], 'subject')) {
+        return;
+      }
+
+      if (rows.length < 2) {
+        showToast('File is empty or missing data rows. Please ensure your file has headers and at least 1 data row.', 'warning');
+        return;
+      }
+
+      const headers = rows[0].map(h => normalizeBulkHeader(h));
+      const subjectsToSync = [];
+      const duplicateSubjects = [];
+      const facultySubjectUpdates = new Map();
+      const updatedGlobalCatalog = [...(globalSubjectsCatalog || [])];
+
+      for (let i = 1; i < rows.length; i++) {
+        const values = rows[i];
+        if (!values || values.length === 0) continue;
+
+        let subName = '', shortName = '', code = '', deptVal = '', semester = '1', type = 'Theory', facEmail = '';
+
+        headers.forEach((token, idx) => {
+          const val = values[idx] !== undefined && values[idx] !== null ? values[idx].toString().trim() : '';
+
+          if (token === 'subjectname') {
+            subName = val;
+          } else if (token === 'shortname') {
+            shortName = val;
+          } else if (token === 'subjectcode') {
+            code = val;
+          } else if (token === 'department') {
+            deptVal = val;
+          } else if (token === 'semester') {
+            semester = val.replace(/\D/g, '') || '1';
+          } else if (token === 'type') {
+            type = val || 'Theory';
           }
-        } catch (xlsxErr) {
-          console.warn('XLSX read attempt failed for subject import:', xlsxErr);
-        }
-
-        if (!rows || rows.length < 2) {
-          try {
-            const textDecoder = new TextDecoder('utf-8');
-            const text = textDecoder.decode(data);
-            const lines = text.split(/\r?\n/).filter(line => line.trim() !== '');
-            if (lines.length >= 2) {
-              let delimiter = ',';
-              if (lines[0].includes(';') && !lines[0].includes(',')) delimiter = ';';
-              else if (lines[0].includes('\t') && !lines[0].includes(',')) delimiter = '\t';
-              rows = lines.map(line => line.split(delimiter).map(v => v.trim().replace(/^"|"$/g, '')));
-            }
-          } catch (txtErr) {
-            console.warn('Text fallback failed for subject import:', txtErr);
-          }
-        }
-
-        if (!rows || rows.length < 2) {
-          showToast('File is empty or missing data rows. Please ensure your file has headers and at least 1 data row.', 'warning');
-          return;
-        }
-
-        const headers = rows[0].map(h => (h ? h.toString().trim().toLowerCase() : ''));
-        const subjectsToSync = [];
-        const duplicateSubjects = [];
-        const facultySubjectUpdates = new Map();
-        const updatedGlobalCatalog = [...(globalSubjectsCatalog || [])];
-
-        for (let i = 1; i < rows.length; i++) {
-          const values = rows[i];
-          if (!values || values.length === 0) continue;
-
-          let subName = '', shortName = '', code = '', deptVal = '', semester = '1', type = 'Theory', facEmail = '';
-
-          headers.forEach((h, idx) => {
-            const val = values[idx] !== undefined && values[idx] !== null ? values[idx].toString().trim() : '';
-            const cleanH = h ? h.toString().trim().toLowerCase() : '';
-
-            if (cleanH.includes('subject name') || cleanH.includes('sub name') || (cleanH.includes('name') && !cleanH.includes('short') && !cleanH.includes('fac'))) {
-              subName = val;
-            } else if (cleanH.includes('short')) {
-              shortName = val;
-            } else if (cleanH.includes('code')) {
-              code = val;
-            } else if (cleanH.includes('department') || cleanH.includes('dept') || cleanH.includes('course')) {
-              deptVal = val;
-            } else if (cleanH.includes('sem')) {
-              semester = val.replace(/\D/g, '') || '1';
-            } else if (cleanH.includes('type')) {
-              type = val || 'Theory';
-            } else if (cleanH.includes('email') || cleanH.includes('fac') || cleanH.includes('teacher')) {
-              facEmail = val;
-            }
-          });
+        });
 
           if (subName) {
             const cleanSubName = subName.trim();
@@ -8292,14 +8399,12 @@ export default function AdminDashboard({
             timer: 3000
           });
         }
-      } catch (err) {
-        console.error('Error importing subjects file:', err);
-        showToast('Failed to parse subject file.', 'error');
-      }
-    };
-
-    reader.readAsArrayBuffer(file);
-    e.target.value = '';
+    } catch (err) {
+      console.error('Error importing subjects file:', err);
+      showToast('Failed to parse subject file.', 'error');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const handleExportSubjectsData = () => {
@@ -8339,7 +8444,7 @@ export default function AdminDashboard({
   };
 
   // CSV & XLSX faculty import handler
-  const handleFacultyImportFile = (e) => {
+  const handleFacultyImportFile = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
 
@@ -8350,105 +8455,67 @@ export default function AdminDashboard({
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      try {
-        let rows = [];
-        const data = new Uint8Array(event.target.result);
-
-        // First attempt: Try reading via XLSX library across ALL sheets in workbook
-        try {
-          const workbook = XLSX.read(data, { type: 'array', raw: false, cellDates: true });
-          if (workbook && workbook.SheetNames && workbook.SheetNames.length > 0) {
-            for (const sheetName of workbook.SheetNames) {
-              const worksheet = workbook.Sheets[sheetName];
-              if (!worksheet) continue;
-              const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '', raw: false, dateNF: 'yyyy-mm-dd' });
-              const validRows = rawRows.filter(r =>
-                Array.isArray(r) && r.some(cell => cell !== null && cell !== undefined && String(cell).trim() !== '')
-              );
-              if (validRows.length >= 2) {
-                rows = validRows;
-                break;
-              } else if (validRows.length > rows.length) {
-                rows = validRows;
-              }
-            }
-          }
-        } catch (xlsxErr) {
-          console.warn('XLSX read attempt failed, falling back to text decoder:', xlsxErr);
-        }
-
-        // Second attempt: Fallback to plain text splitting if rows is still empty (useful for raw CSV/TSV)
-        if (!rows || rows.length < 2) {
-          try {
-            const textDecoder = new TextDecoder('utf-8');
-            const text = textDecoder.decode(data);
-            const lines = text.split(/\r?\n/).filter(line => line.trim() !== '');
-            if (lines.length >= 2) {
-              let delimiter = ',';
-              if (lines[0].includes(';') && !lines[0].includes(',')) delimiter = ';';
-              else if (lines[0].includes('\t') && !lines[0].includes(',')) delimiter = '\t';
-              rows = lines.map(line => line.split(delimiter).map(v => v.trim().replace(/^"|"$/g, '')));
-            }
-          } catch (txtErr) {
-            console.warn('Text fallback failed:', txtErr);
-          }
-        }
-
-        if (!rows || rows.length < 2) {
-          showToast('File is empty or missing data rows. Please ensure your file has headers and at least 1 data row.', 'warning');
-          return;
-        }
-
-        const headers = rows[0].map(h => (h ? h.toString().trim().toLowerCase() : ''));
-        const facultyList = [];
-
-        for (let i = 1; i < rows.length; i++) {
-          const values = rows[i];
-          if (!values || values.length === 0) continue;
-
-          const facObj = {};
-          headers.forEach((h, idx) => {
-            const val = values[idx] !== undefined && values[idx] !== null ? values[idx].toString().trim() : '';
-            const cleanH = h ? h.toString().trim().toLowerCase() : '';
-
-            if (cleanH.includes('name')) {
-              facObj.name = val;
-            } else if (cleanH.includes('email') || cleanH.includes('gmail') || cleanH.includes('mail')) {
-              facObj.email = val;
-            } else if (cleanH.includes('dept') || cleanH.includes('department')) {
-              facObj.department = val;
-            } else if (cleanH.includes('mobile') || cleanH.includes('phone') || cleanH.includes('contact')) {
-              facObj.mobile = val;
-            } else if (cleanH.includes('pass')) {
-              facObj.password = val;
-            }
-          });
-
-          if (facObj.name || facObj.email) {
-            facObj.name = facObj.name || `Faculty ${i}`;
-            facObj.email = facObj.email || `faculty_${Date.now()}_${i}@college.edu`;
-            facObj.department = facObj.department || 'BCA';
-            facObj.mobile = facObj.mobile || '0000000000';
-            facultyList.push(facObj);
-          }
-        }
-
-        if (facultyList.length === 0) {
-          showToast('Import Failed: No valid faculty records found in file.', 'error');
-          return;
-        }
-
-        sendBulkFacultyImport(facultyList);
-      } catch (err) {
-        console.error('Error reading faculty file:', err);
-        showToast('Failed to parse file. Please ensure it is a valid CSV or XLSX file.', 'error');
+    try {
+      const rows = await parseSpreadsheetRowsFromFile(file);
+      if (!rows || rows.length === 0) {
+        showToast('File is empty or missing headers.', 'warning');
+        return;
       }
-    };
 
-    reader.readAsArrayBuffer(file);
-    e.target.value = '';
+      if (!validateBulkSampleFormat(rows[0], 'faculty')) {
+        return;
+      }
+
+      if (rows.length < 2) {
+        showToast('File is empty or missing data rows. Please ensure your file has headers and at least 1 data row.', 'warning');
+        return;
+      }
+
+      const headers = rows[0].map(h => normalizeBulkHeader(h));
+      const facultyList = [];
+
+      for (let i = 1; i < rows.length; i++) {
+        const values = rows[i];
+        if (!values || values.length === 0) continue;
+
+        const facObj = {};
+        headers.forEach((token, idx) => {
+          const val = values[idx] !== undefined && values[idx] !== null ? values[idx].toString().trim() : '';
+
+          if (token === 'fullname') {
+            facObj.name = val;
+          } else if (token === 'emailid') {
+            facObj.email = val;
+          } else if (token === 'department') {
+            facObj.department = val;
+          } else if (token === 'mobileno') {
+            facObj.mobile = cleanDigitString(val) || val;
+          } else if (token === 'password') {
+            facObj.password = val;
+          }
+        });
+
+        if (facObj.name || facObj.email) {
+          facObj.name = facObj.name || `Faculty ${i}`;
+          facObj.email = facObj.email || `faculty_${Date.now()}_${i}@college.edu`;
+          facObj.department = facObj.department || 'BCA';
+          facObj.mobile = facObj.mobile || '0000000000';
+          facultyList.push(facObj);
+        }
+      }
+
+      if (facultyList.length === 0) {
+        showToast('Import Failed: No valid faculty records found in file.', 'error');
+        return;
+      }
+
+      sendBulkFacultyImport(facultyList);
+    } catch (err) {
+      console.error('Error reading faculty file:', err);
+      showToast('Failed to parse file. Please ensure it is a valid CSV or XLSX file.', 'error');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const handleExportFacultyData = () => {

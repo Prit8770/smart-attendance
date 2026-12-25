@@ -5748,9 +5748,7 @@ button.compact-date-btn {
 
   .admin-main-wrapper {
     position: relative;
-    z-index: 1;
     padding: 12px 18px 12px 20px;
-    contain: layout style;
   }
 
   /* Pause expensive main-area blur/shadow transitions during sidebar slide for silky FPS */
@@ -6285,8 +6283,9 @@ button.compact-date-btn {
 }
 
 .landing-team-cards.is-revealed .rummy-card-shine,
-.landing-mentor-grid.is-revealed .rummy-card-shine {
-  animation: rummyShineSweep 1.05s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--deal-delay, 0ms) + 380ms) forwards;
+.landing-mentor-grid.is-revealed .rummy-card-shine,
+.rummy-card-shine.is-settled {
+  animation: rummyShineSweep 1.05s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--deal-delay, 0ms) + 120ms) forwards;
 }
 
 @keyframes rummyShineSweep {
@@ -6402,9 +6401,281 @@ button.compact-date-btn {
     transform 0.55s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--deal-delay, 0ms) + 280ms);
 }
 
+.login-masked-input {
+  -webkit-text-security: disc;
+  text-security: disc;
+}
+
 .landing-team-cards.is-revealed .rummy-dev-card-item .rummy-card-caption {
   opacity: 1;
   transform: translateY(0);
+}
+
+/* ==========================================================================
+   Hero Stack Scroll-Pinned Reveal (Landing Page)
+   ========================================================================== */
+.hero-pin-runway {
+  position: relative;
+  width: 100%;
+  height: calc(100vh + 900px);
+}
+
+.hero-sticky-stage {
+  position: sticky;
+  top: 0;
+  width: 100%;
+  min-height: 100vh;
+  padding: 36px 0 24px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+@media (max-width: 900px) {
+  .hero-pin-runway {
+    height: auto !important;
+  }
+
+  .hero-sticky-stage {
+    position: static !important;
+    min-height: auto !important;
+    padding: 20px 0 0 0 !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-pin-runway {
+    height: auto !important;
+  }
+
+  .hero-sticky-stage {
+    position: static !important;
+    min-height: auto !important;
+    padding: 36px 0 24px 0 !important;
+  }
+}
+
+/* ==========================================================================
+   3 Simple Steps Scroll-Pinned Chain Reveal (Landing Page)
+   ========================================================================== */
+.steps-pin-runway {
+  position: relative;
+  width: 100%;
+  height: calc(100vh + 1150px);
+}
+
+.steps-sticky-stage {
+  position: sticky;
+  top: 0;
+  width: 100%;
+  min-height: 100vh;
+  padding: 52px 4%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+@media (max-width: 900px) {
+  .steps-pin-runway {
+    height: auto !important;
+  }
+
+  .steps-sticky-stage {
+    position: static !important;
+    min-height: auto !important;
+    padding: 40px 0 12px 0 !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .steps-pin-runway {
+    height: auto !important;
+  }
+
+  .steps-sticky-stage {
+    position: static !important;
+    min-height: auto !important;
+    padding: 60px 4% 20px 4% !important;
+  }
+}
+
+/* ==========================================================================
+   Landing Page Text & Button Load + Scroll Reveal Effects
+   ========================================================================== */
+.hero-reveal-item {
+  opacity: 0;
+  transform: translate3d(0, 22px, 0);
+  transition:
+    opacity 0.72s cubic-bezier(0.22, 1, 0.36, 1) var(--hero-delay, 0ms),
+    transform 0.8s cubic-bezier(0.16, 1, 0.3, 1) var(--hero-delay, 0ms);
+  will-change: transform, opacity;
+}
+
+.landing-hero-left.is-loaded .hero-reveal-item {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+.hero-reveal-line {
+  display: block;
+  opacity: 0;
+  transform: translate3d(0, 26px, 0);
+  clip-path: inset(-12% -12% 100% -12%);
+  transition:
+    opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1) var(--hero-delay, 0ms),
+    transform 0.82s cubic-bezier(0.16, 1, 0.3, 1) var(--hero-delay, 0ms),
+    clip-path 0.82s cubic-bezier(0.16, 1, 0.3, 1) var(--hero-delay, 0ms);
+  will-change: transform, opacity, clip-path;
+}
+
+.landing-hero-left.is-loaded .hero-reveal-line {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  clip-path: inset(-12% -12% -12% -12%);
+}
+
+.hero-reveal-btn-wrap {
+  display: inline-flex;
+  opacity: 0;
+  transform: translate3d(0, 20px, 0) scale(0.92);
+  transition:
+    opacity 0.68s cubic-bezier(0.22, 1, 0.36, 1) var(--hero-delay, 0ms),
+    transform 0.78s cubic-bezier(0.16, 1, 0.3, 1) var(--hero-delay, 0ms);
+  will-change: transform, opacity;
+}
+
+.landing-hero-left.is-loaded .hero-reveal-btn-wrap {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.scroll-reveal-card {
+  opacity: 0;
+  transform: translate3d(0, 26px, 0);
+  transition:
+    opacity 0.75s cubic-bezier(0.22, 1, 0.36, 1) var(--sr-delay, 0ms),
+    transform 0.85s cubic-bezier(0.16, 1, 0.3, 1) var(--sr-delay, 0ms);
+  will-change: transform, opacity;
+}
+
+.scroll-reveal-group.is-in-view .scroll-reveal-card {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+.scroll-reveal-group.is-in-view .stat-box-hover.scroll-reveal-card:hover {
+  transform: translateY(-4px);
+  transition-delay: 0ms;
+  transition-duration: 0.28s;
+}
+
+.landing-stat-card.scroll-reveal-card {
+  opacity: 0;
+  transform: translate3d(0, 42px, 0) scale(0.9);
+  transition:
+    opacity 0.72s cubic-bezier(0.22, 1, 0.36, 1) var(--sr-delay, 0ms),
+    transform 0.88s cubic-bezier(0.16, 1, 0.3, 1) var(--sr-delay, 0ms);
+}
+
+.scroll-reveal-group.is-in-view .landing-stat-card.scroll-reveal-card {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.scroll-reveal-group.is-in-view .landing-stat-card.stat-box-hover.scroll-reveal-card:hover {
+  transform: translateY(-4px);
+  transition-delay: 0ms;
+  transition-duration: 0.28s;
+}
+
+.stat-reveal-shine {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 24%,
+    rgba(251, 191, 36, 0.18) 48%,
+    rgba(255, 255, 255, 0.12) 56%,
+    transparent 78%
+  );
+  transform: translateX(-140%);
+  opacity: 0;
+}
+
+.scroll-reveal-group.is-in-view .stat-reveal-shine {
+  animation: statShineSweep 0.95s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--sr-delay, 0ms) + 220ms) forwards;
+}
+
+@keyframes statShineSweep {
+  0% {
+    transform: translateX(-140%);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(140%);
+    opacity: 0;
+  }
+}
+
+.scroll-reveal-text {
+  opacity: 0;
+  transform: translate3d(0, 26px, 0);
+  clip-path: inset(-12% -12% 100% -12%);
+  transition:
+    opacity 0.72s cubic-bezier(0.22, 1, 0.36, 1) var(--sr-delay, 0ms),
+    transform 0.85s cubic-bezier(0.16, 1, 0.3, 1) var(--sr-delay, 0ms),
+    clip-path 0.85s cubic-bezier(0.16, 1, 0.3, 1) var(--sr-delay, 0ms);
+  will-change: transform, opacity, clip-path;
+}
+
+.scroll-reveal-group.is-in-view .scroll-reveal-text {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  clip-path: inset(-12% -12% -12% -12%);
+}
+
+.scroll-reveal-group.is-in-view .stat-box-hover.scroll-reveal-text:hover {
+  transform: translateY(-4px);
+  transition-delay: 0ms;
+  transition-duration: 0.28s;
+}
+
+.scroll-reveal-btn-wrap {
+  display: inline-flex;
+  opacity: 0;
+  transform: translate3d(0, 20px, 0) scale(0.93);
+  transition:
+    opacity 0.68s cubic-bezier(0.22, 1, 0.36, 1) var(--sr-delay, 0ms),
+    transform 0.78s cubic-bezier(0.16, 1, 0.3, 1) var(--sr-delay, 0ms);
+  will-change: transform, opacity;
+}
+
+.scroll-reveal-group.is-in-view .scroll-reveal-btn-wrap {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-reveal-item,
+  .hero-reveal-line,
+  .hero-reveal-btn-wrap,
+  .scroll-reveal-card,
+  .scroll-reveal-text,
+  .scroll-reveal-btn-wrap {
+    opacity: 1 !important;
+    transform: none !important;
+    clip-path: none !important;
+    transition: none !important;
+  }
+
+  .stat-reveal-shine {
+    animation: none !important;
+    display: none;
+  }
 }
 
 /* ==========================================================================
@@ -6413,7 +6684,7 @@ button.compact-date-btn {
 .features-pin-runway {
   position: relative;
   width: 100%;
-  height: calc(100vh + 1350px);
+  height: calc(100vh + 2350px);
 }
 
 .features-sticky-stage {

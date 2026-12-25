@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import Login from './components/Login';
 import LandingPage from './components/LandingPage';
 import PwaInstallPrompt from './components/PwaInstallPrompt';
-import PageLoader from './components/PageLoader';
 import SmoothScrollManager from './components/SmoothScrollManager';
 import { getApiUrl } from './apiConfig';
 
@@ -49,6 +48,7 @@ const triggerStudentLockoutServer = (studentUser, authToken) => {
     if (idVal) localStorage.setItem('student_lockout_user_id', String(idVal));
 
     const payload = JSON.stringify({
+      token: authToken || '',
       studentId: studentUser?.id,
       identifier: studentUser?.email || studentUser?.username || studentUser?.enrollment_no,
       deviceId: devId,
@@ -97,31 +97,6 @@ export default function App() {
   const toggleTheme = () => {
     setTheme(prev => prev === 'dark' ? 'light' : 'dark');
   };
-
-  // Smoothly dismiss the initial HTML splash loader once React initialization completes
-  useEffect(() => {
-    if (initializing) return;
-    const splashEl = document.getElementById('edumark-splash-loader');
-    if (!splashEl) return;
-
-    const minDisplayMs = 1200;
-    const startTs = window.__edumarkLoaderStart || Date.now();
-    const elapsed = Date.now() - startTs;
-    const remaining = Math.max(0, minDisplayMs - elapsed);
-
-    let removeTimer = null;
-    const hideTimer = setTimeout(() => {
-      splashEl.classList.add('edumark-splash-hide');
-      removeTimer = setTimeout(() => {
-        if (splashEl.parentNode) splashEl.parentNode.removeChild(splashEl);
-      }, 580);
-    }, remaining);
-
-    return () => {
-      clearTimeout(hideTimer);
-      if (removeTimer) clearTimeout(removeTimer);
-    };
-  }, [initializing]);
 
   const handleSwitchRole = (newRole) => {
     setActiveRole(newRole);
@@ -417,9 +392,7 @@ export default function App() {
   return (
     <>
       <SmoothScrollManager />
-      {initializing ? (
-        <PageLoader message="Attendance Management System" />
-      ) : (
+      {initializing ? null : (
         <div style={styles.container}>
           {!user ? (
             !showLogin ? (
@@ -431,9 +404,7 @@ export default function App() {
               <Login onLoginSuccess={handleLoginSuccess} onBack={() => setShowLogin(false)} />
             )
           ) : (
-            <Suspense
-              fallback={<PageLoader message="Attendance Management System" />}
-            >
+            <Suspense fallback={null}>
               {effectiveRole === 'admin' ? (
                 <AdminDashboard
                   user={user}

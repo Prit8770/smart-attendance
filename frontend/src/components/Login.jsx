@@ -10,6 +10,7 @@ export default function Login({ onLoginSuccess, onBack }) {
   }, []);
 
   const [identifier, setIdentifier] = useState('');
+  const [showEmail, setShowEmail] = useState(false);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -388,7 +389,7 @@ export default function Login({ onLoginSuccess, onBack }) {
               <Mail size={18} style={styles.inputIcon} />
               <input
                 type="text"
-                className="glass-input login-input-with-icon"
+                className={`glass-input login-input-with-icon${showEmail ? '' : ' login-masked-input'}`}
                 placeholder="Enter Your Email ID (Gmail)"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
@@ -396,8 +397,33 @@ export default function Login({ onLoginSuccess, onBack }) {
                 autoComplete="username email"
                 name="username"
                 id="username"
-                style={{ paddingLeft: '46px' }}
+                style={{
+                  paddingLeft: '46px',
+                  paddingRight: '44px',
+                  width: '100%',
+                  WebkitTextSecurity: showEmail ? 'none' : 'disc'
+                }}
               />
+              <button
+                type="button"
+                onClick={() => setShowEmail(!showEmail)}
+                style={{
+                  position: 'absolute',
+                  right: '12px',
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#94a3b8',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '4px',
+                  zIndex: 2
+                }}
+                title={showEmail ? "Hide Email ID" : "Show Email ID"}
+              >
+                {showEmail ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
             </div>
           </div>
 

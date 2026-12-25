@@ -1,11 +1,16 @@
-require('dotenv').config();
+require('./loadEnv');
 const bcrypt = require('bcryptjs');
 const { supabase } = require('./db');
 
 async function createOrUpdateAdmin() {
-  const email = 'admin@ljcca.edu';
-  const plainPassword = 'ljcca@1999';
-  const name = 'Administrator';
+  const email = String(process.env.ADMIN_SEED_EMAIL || 'admin@ljcca.edu').trim();
+  const plainPassword = String(process.env.ADMIN_SEED_PASSWORD || '').trim();
+  const name = String(process.env.ADMIN_SEED_NAME || 'Administrator').trim();
+
+  if (!plainPassword) {
+    console.error('Missing ADMIN_SEED_PASSWORD environment variable. Set it before running setup_admin.js.');
+    process.exit(1);
+  }
 
   console.log(`Checking for admin account: ${email}...`);
 

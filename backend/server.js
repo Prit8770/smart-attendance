@@ -1,4 +1,4 @@
-require('dotenv').config();
+require('./loadEnv');
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
@@ -20,22 +20,47 @@ const departmentsRouter = require('./routes/departments');
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Middleware
-const allowedOrigins = [
+// Security headers & restricted CORS policy
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+
+const extraAllowedOrigins = String(process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map(s => s.trim())
+  .filter(Boolean);
+
+const allowedOrigins = new Set([
   process.env.FRONTEND_URL,
   process.env.APP_URL,
   'https://attendance.edumark.app',
   'http://localhost:3050',
-  'http://localhost:5000'
-].filter(Boolean);
+  'http://127.0.0.1:3050',
+  'http://localhost:5000',
+  'http://127.0.0.1:5000',
+  ...extraAllowedOrigins
+].filter(Boolean));
+
+const isAllowedOrigin = (origin) => {
+  if (!origin) return true; // Mobile apps, same-origin, or CLI tools
+  if (allowedOrigins.has(origin)) return true;
+  if (/^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin)) return true;
+  if (process.env.NODE_ENV !== 'production' && /^http:\/\/(?:localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+):3050$/.test(origin)) {
+    return true;
+  }
+  return false;
+};
 
 app.use(cors({
   origin: (origin, callback) => {
-    // Allow requests with no origin (like mobile apps, cURL, server-to-server)
-    if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) {
+    if (isAllowedOrigin(origin)) {
       callback(null, true);
     } else {
-      callback(null, true); // Permissive CORS for public API client endpoints
+      callback(new Error('Not allowed by CORS'));
     }
   },
   credentials: true

@@ -30,6 +30,8 @@ const RummyCardBack = ({ tag = 'Developer Card' }) => (
 );
 
 const LandingPage = ({ onGetStarted }) => {
+  const heroRunwayRef = useRef(null);
+  const heroStageRef = useRef(null);
   const heroVisualRef = useRef(null);
   const heroCard1Ref = useRef(null);
   const heroCard2Ref = useRef(null);
@@ -39,14 +41,22 @@ const LandingPage = ({ onGetStarted }) => {
   const featuresStageRef = useRef(null);
   const featuresGridRef = useRef(null);
   const featureCardRefs = useRef([]);
+  const stepsRunwayRef = useRef(null);
+  const stepsStageRef = useRef(null);
   const mentorGridRef = useRef(null);
   const teamCardsRef = useRef(null);
   const targetProgressRef = useRef(0);
   const currentProgressRef = useRef(0);
-  const progressRafRef = useRef(null);
   const [heroScrollProgress, setHeroScrollProgress] = useState(0);
   const [heroStackOffsets, setHeroStackOffsets] = useState({ dy1: 150, dy2: 4, dy3: -142 });
+  const featuresTargetRef = useRef(0);
+  const featuresCurrentRef = useRef(0);
+  const featuresRafRef = useRef(null);
   const [featuresScrollProgress, setFeaturesScrollProgress] = useState(0);
+  const stepsTargetRef = useRef(0);
+  const stepsCurrentRef = useRef(0);
+  const stepsRafRef = useRef(null);
+  const [stepsScrollProgress, setStepsScrollProgress] = useState(0);
   const [featureStackOffsets, setFeatureStackOffsets] = useState(() =>
     Array.from({ length: 6 }, () => ({ dx: 0, dy: 0 }))
   );
@@ -54,6 +64,9 @@ const LandingPage = ({ onGetStarted }) => {
     typeof window !== 'undefined' ? window.innerWidth <= 900 : false
   );
   const [featuresRevealed, setFeaturesRevealed] = useState(false);
+  const [heroLoaded, setHeroLoaded] = useState(false);
+  const [revealedGroups, setRevealedGroups] = useState({});
+  const [statPercent, setStatPercent] = useState(0);
   const [mentorRevealed, setMentorRevealed] = useState(false);
   const [teamCardsRevealed, setTeamCardsRevealed] = useState(false);
   const [flippedCardMap, setFlippedCardMap] = useState({});
@@ -114,12 +127,34 @@ const LandingPage = ({ onGetStarted }) => {
     };
   }, []);
 
-  // Scroll-pinned Features deck reveal: overlap in center -> deal card-by-card -> continue page scroll
+  // Scroll-pinned Features deck reveal: overlap in center -> delayed card-by-card deal -> continue page scroll
   useEffect(() => {
-    let rafId = null;
+    let scrollCheckRaf = null;
 
-    const updateFeaturesProgress = () => {
-      rafId = null;
+    const tickFeatures = () => {
+      const target = featuresTargetRef.current;
+      const cur = featuresCurrentRef.current;
+      const diff = target - cur;
+      if (Math.abs(diff) < 0.001) {
+        featuresCurrentRef.current = target;
+        setFeaturesScrollProgress(target);
+        featuresRafRef.current = null;
+        return;
+      }
+      const next = cur + diff * 0.085;
+      featuresCurrentRef.current = next;
+      setFeaturesScrollProgress(next);
+      featuresRafRef.current = requestAnimationFrame(tickFeatures);
+    };
+
+    const startFeaturesAnim = () => {
+      if (featuresRafRef.current === null) {
+        featuresRafRef.current = requestAnimationFrame(tickFeatures);
+      }
+    };
+
+    const updateFeaturesTarget = () => {
+      scrollCheckRaf = null;
       const runway = featuresRunwayRef.current;
       const stage = featuresStageRef.current;
       if (!runway || !stage) return;
@@ -127,159 +162,188 @@ const LandingPage = ({ onGetStarted }) => {
       const rect = runway.getBoundingClientRect();
       if (window.innerWidth <= 900) {
         const vh = window.innerHeight || 800;
-        const raw = Math.min(1, Math.max(0, (vh * 0.85 - rect.top) / (vh * 0.58)));
-        setFeaturesScrollProgress((prev) => (Math.abs(prev - raw) < 0.001 ? prev : raw));
+        const raw = Math.min(1, Math.max(0, (vh * 0.85 - rect.top) / (vh * 0.65)));
+        featuresTargetRef.current = raw;
+        startFeaturesAnim();
         return;
       }
 
       const maxTravel = Math.max(1, runway.offsetHeight - stage.offsetHeight);
       const raw = Math.min(1, Math.max(0, -rect.top / maxTravel));
-      setFeaturesScrollProgress((prev) => (Math.abs(prev - raw) < 0.0005 ? prev : raw));
+      featuresTargetRef.current = raw;
+      startFeaturesAnim();
     };
 
     const scheduleUpdate = () => {
-      if (rafId === null) {
-        rafId = requestAnimationFrame(updateFeaturesProgress);
+      if (scrollCheckRaf === null) {
+        scrollCheckRaf = requestAnimationFrame(updateFeaturesTarget);
       }
     };
 
-    updateFeaturesProgress();
+    // Sync initial state without lag if already scrolled down on load
+    const initRunway = featuresRunwayRef.current;
+    const initStage = featuresStageRef.current;
+    if (initRunway && initStage) {
+      const rect = initRunway.getBoundingClientRect();
+      const maxTravel = Math.max(1, initRunway.offsetHeight - initStage.offsetHeight);
+      const initRaw = window.innerWidth <= 900
+        ? Math.min(1, Math.max(0, ((window.innerHeight || 800) * 0.85 - rect.top) / ((window.innerHeight || 800) * 0.65)))
+        : Math.min(1, Math.max(0, -rect.top / maxTravel));
+      featuresTargetRef.current = initRaw;
+      featuresCurrentRef.current = initRaw;
+      setFeaturesScrollProgress(initRaw);
+    }
+
     window.addEventListener('scroll', scheduleUpdate, { passive: true });
     window.addEventListener('resize', scheduleUpdate, { passive: true });
     return () => {
-      if (rafId !== null) cancelAnimationFrame(rafId);
+      if (scrollCheckRaf !== null) cancelAnimationFrame(scrollCheckRaf);
+      if (featuresRafRef.current !== null) cancelAnimationFrame(featuresRafRef.current);
       window.removeEventListener('scroll', scheduleUpdate);
       window.removeEventListener('resize', scheduleUpdate);
     };
   }, []);
 
-  // Reveal all 3 stacked cards line-by-line first before scrolling the landing page
+  // Start with 3 Hero cards overlapped like a stack; reveal line-by-line on scroll via sticky runway before page scrolls down
   useEffect(() => {
-    const REVEAL_SPAN_PX = 680;
+    let scrollCheckRaf = null;
+    let animRafId = null;
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const tickAnim = () => {
       const target = targetProgressRef.current;
       const cur = currentProgressRef.current;
       const diff = target - cur;
-      if (Math.abs(diff) < 0.0012) {
+      if (Math.abs(diff) < 0.001) {
         currentProgressRef.current = target;
         setHeroScrollProgress(target);
-        progressRafRef.current = null;
+        animRafId = null;
         return;
       }
-      const next = cur + diff * 0.085;
+      const next = cur + diff * 0.12;
       currentProgressRef.current = next;
       setHeroScrollProgress(next);
-      progressRafRef.current = requestAnimationFrame(tickAnim);
+      animRafId = requestAnimationFrame(tickAnim);
     };
 
     const startAnim = () => {
-      if (progressRafRef.current === null) {
-        progressRafRef.current = requestAnimationFrame(tickAnim);
+      if (animRafId === null) {
+        animRafId = requestAnimationFrame(tickAnim);
       }
     };
 
-    const initY = window.scrollY || window.pageYOffset || 0;
-    if (initY > 6) {
-      targetProgressRef.current = 1;
-      currentProgressRef.current = 1;
-      setHeroScrollProgress(1);
-    }
+    const computeRaw = () => {
+      if (prefersReducedMotion) return 1;
+      const runway = heroRunwayRef.current;
+      const stage = heroStageRef.current;
+      if (!runway || !stage) return 0;
 
-    const onWheel = (e) => {
-      if (window.innerWidth <= 900) return;
-      const y = window.scrollY || window.pageYOffset || 0;
-      let delta = e.deltaY;
-      if (e.deltaMode === 1) delta *= 32;
-      else if (e.deltaMode === 2) delta *= 400;
-      if (!delta) return;
-
-      // Clamp single wheel burst so each card reveals calmly with clear delay between steps
-      const clampedDelta = Math.sign(delta) * Math.min(Math.abs(delta), 95);
-
-      if (delta > 0 && y <= 4 && (targetProgressRef.current < 1 || currentProgressRef.current < 0.99)) {
-        e.preventDefault();
-        e.stopPropagation();
-        targetProgressRef.current = Math.min(1, targetProgressRef.current + clampedDelta / REVEAL_SPAN_PX);
-        startAnim();
-      } else if (delta < 0 && y <= 2 && (targetProgressRef.current > 0 || currentProgressRef.current > 0.01)) {
-        e.preventDefault();
-        e.stopPropagation();
-        targetProgressRef.current = Math.max(0, targetProgressRef.current + clampedDelta / REVEAL_SPAN_PX);
-        startAnim();
-      }
-    };
-
-    let lastTouchY = null;
-    const onTouchStart = (e) => {
-      if (e.touches && e.touches.length > 0) {
-        lastTouchY = e.touches[0].clientY;
-      }
-    };
-    const onTouchMove = (e) => {
-      if (window.innerWidth <= 900 || lastTouchY === null || !e.touches?.length) return;
-      const curTouchY = e.touches[0].clientY;
-      const delta = lastTouchY - curTouchY;
-      lastTouchY = curTouchY;
-      const y = window.scrollY || window.pageYOffset || 0;
-
-      if (delta > 0 && y <= 4 && (targetProgressRef.current < 1 || currentProgressRef.current < 0.99)) {
-        if (e.cancelable) e.preventDefault();
-        e.stopPropagation();
-        targetProgressRef.current = Math.min(1, targetProgressRef.current + delta / REVEAL_SPAN_PX);
-        startAnim();
-      } else if (delta < 0 && y <= 2 && (targetProgressRef.current > 0 || currentProgressRef.current > 0.01)) {
-        if (e.cancelable) e.preventDefault();
-        e.stopPropagation();
-        targetProgressRef.current = Math.max(0, targetProgressRef.current + delta / REVEAL_SPAN_PX);
-        startAnim();
-      }
-    };
-
-    const onKeyDown = (e) => {
-      if (window.innerWidth <= 900) return;
-      const tag = e.target?.tagName?.toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return;
-      const y = window.scrollY || window.pageYOffset || 0;
-
-      if ((e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') && y <= 4 && currentProgressRef.current < 0.99) {
-        e.preventDefault();
-        e.stopPropagation();
-        targetProgressRef.current = Math.min(1, targetProgressRef.current + 0.24);
-        startAnim();
-      } else if ((e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home') && y <= 2 && currentProgressRef.current > 0.01) {
-        e.preventDefault();
-        e.stopPropagation();
-        targetProgressRef.current = Math.max(0, targetProgressRef.current - 0.24);
-        startAnim();
-      }
-    };
-
-    const onScroll = () => {
-      const y = window.scrollY || window.pageYOffset || 0;
       if (window.innerWidth <= 900) {
-        const p = Math.min(1, Math.max(0, y / 300));
-        targetProgressRef.current = p;
-        startAnim();
-      } else if (y > 8 && targetProgressRef.current < 1) {
-        // Fallback if user drags scrollbar directly
-        targetProgressRef.current = 1;
-        startAnim();
+        const y = window.scrollY || window.pageYOffset || 0;
+        return Math.min(1, Math.max(0, y / 300));
+      }
+
+      const rect = runway.getBoundingClientRect();
+      const maxTravel = Math.max(1, runway.offsetHeight - stage.offsetHeight);
+      return Math.min(1, Math.max(0, -rect.top / maxTravel));
+    };
+
+    const updateHeroTarget = () => {
+      scrollCheckRaf = null;
+      const raw = computeRaw();
+      targetProgressRef.current = raw;
+      startAnim();
+    };
+
+    const scheduleUpdate = () => {
+      if (scrollCheckRaf === null) {
+        scrollCheckRaf = requestAnimationFrame(updateHeroTarget);
       }
     };
 
-    window.addEventListener('wheel', onWheel, { passive: false, capture: true });
-    window.addEventListener('touchstart', onTouchStart, { passive: true, capture: true });
-    window.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
-    window.addEventListener('keydown', onKeyDown, { passive: false, capture: true });
-    window.addEventListener('scroll', onScroll, { passive: true });
+    // Sync initial state without lag (overlapped at top = 0; revealed = 1 if loaded deep down)
+    const initRaw = computeRaw();
+    targetProgressRef.current = initRaw;
+    currentProgressRef.current = initRaw;
+    setHeroScrollProgress(initRaw);
+
+    window.addEventListener('scroll', scheduleUpdate, { passive: true });
+    window.addEventListener('resize', scheduleUpdate, { passive: true });
     return () => {
-      if (progressRafRef.current !== null) cancelAnimationFrame(progressRafRef.current);
-      window.removeEventListener('wheel', onWheel, { capture: true });
-      window.removeEventListener('touchstart', onTouchStart, { capture: true });
-      window.removeEventListener('touchmove', onTouchMove, { capture: true });
-      window.removeEventListener('keydown', onKeyDown, { capture: true });
-      window.removeEventListener('scroll', onScroll);
+      if (scrollCheckRaf !== null) cancelAnimationFrame(scrollCheckRaf);
+      if (animRafId !== null) cancelAnimationFrame(animRafId);
+      window.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('resize', scheduleUpdate);
+    };
+  }, []);
+
+  // Scroll-pinned 3 Simple Steps chain reveal: Step 1 -> Link 1 -> Step 2 -> Link 2 -> Step 3 -> then scroll to CTA
+  useEffect(() => {
+    let scrollCheckRaf = null;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const tickSteps = () => {
+      const target = stepsTargetRef.current;
+      const cur = stepsCurrentRef.current;
+      const diff = target - cur;
+      if (Math.abs(diff) < 0.001) {
+        stepsCurrentRef.current = target;
+        setStepsScrollProgress(target);
+        stepsRafRef.current = null;
+        return;
+      }
+      const next = cur + diff * 0.1;
+      stepsCurrentRef.current = next;
+      setStepsScrollProgress(next);
+      stepsRafRef.current = requestAnimationFrame(tickSteps);
+    };
+
+    const computeStepsRaw = () => {
+      if (prefersReducedMotion) return 1;
+      const runway = stepsRunwayRef.current;
+      const stage = stepsStageRef.current;
+      if (!runway || !stage) return 0;
+      const rect = runway.getBoundingClientRect();
+      if (window.innerWidth <= 900) {
+        return rect.top < (window.innerHeight || 800) * 0.85 ? 1 : 0;
+      }
+      const maxTravel = Math.max(1, runway.offsetHeight - stage.offsetHeight);
+      return Math.min(1, Math.max(0, -rect.top / maxTravel));
+    };
+
+    const updateStepsTarget = () => {
+      scrollCheckRaf = null;
+      stepsTargetRef.current = computeStepsRaw();
+      if (stepsRafRef.current === null) {
+        stepsRafRef.current = requestAnimationFrame(tickSteps);
+      }
+    };
+
+    const scheduleUpdate = () => {
+      if (scrollCheckRaf === null) {
+        scrollCheckRaf = requestAnimationFrame(updateStepsTarget);
+      }
+    };
+
+    const initSteps = computeStepsRaw();
+    stepsTargetRef.current = initSteps;
+    stepsCurrentRef.current = initSteps;
+    setStepsScrollProgress(initSteps);
+
+    window.addEventListener('scroll', scheduleUpdate, { passive: true });
+    window.addEventListener('resize', scheduleUpdate, { passive: true });
+    return () => {
+      if (scrollCheckRaf !== null) cancelAnimationFrame(scrollCheckRaf);
+      if (stepsRafRef.current !== null) cancelAnimationFrame(stepsRafRef.current);
+      window.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('resize', scheduleUpdate);
     };
   }, []);
 
@@ -305,12 +369,95 @@ const LandingPage = ({ onGetStarted }) => {
     const cleanupFeatures = observeReveal(featuresSectionRef.current, setFeaturesRevealed, 0.05);
     const cleanupMentor = observeReveal(mentorGridRef.current, setMentorRevealed);
     const cleanupTeam = observeReveal(teamCardsRef.current, setTeamCardsRevealed);
+
+    // Trigger Hero text & buttons reveal right when LandingPage mounts
+    let heroRaf1 = null;
+    let heroRaf2 = null;
+    heroRaf1 = requestAnimationFrame(() => {
+      heroRaf2 = requestAnimationFrame(() => {
+        setHeroLoaded(true);
+      });
+    });
+
+    // Observe all scroll-reveal text & button groups via React state (persists across scroll re-renders)
+    let scrollTextObserver = null;
+    const revealGroups = Array.from(document.querySelectorAll('[data-reveal-group]'));
+    const markRevealed = (id) => {
+      if (!id) return;
+      setRevealedGroups((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
+    };
+
+    // Immediately reveal any group already visible or scrolled past on load/refresh
+    const vhNow = typeof window !== 'undefined' ? (window.innerHeight || 800) : 800;
+    revealGroups.forEach((grp) => {
+      const r = grp.getBoundingClientRect();
+      if (r.top < vhNow * 0.96) {
+        markRevealed(grp.getAttribute('data-reveal-group'));
+      }
+    });
+
+    if (typeof IntersectionObserver !== 'undefined' && revealGroups.length > 0) {
+      scrollTextObserver = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              markRevealed(entry.target.getAttribute('data-reveal-group'));
+              scrollTextObserver.unobserve(entry.target);
+            }
+          });
+        },
+        { threshold: 0.12, rootMargin: '0px 0px -30px 0px' }
+      );
+      revealGroups.forEach((grp) => scrollTextObserver.observe(grp));
+    } else {
+      revealGroups.forEach((grp) => markRevealed(grp.getAttribute('data-reveal-group')));
+    }
+
     return () => {
       cleanupFeatures();
       cleanupMentor();
       cleanupTeam();
+      if (heroRaf1 !== null) cancelAnimationFrame(heroRaf1);
+      if (heroRaf2 !== null) cancelAnimationFrame(heroRaf2);
+      if (scrollTextObserver) scrollTextObserver.disconnect();
     };
   }, []);
+
+  // Count up Proxy Prevention percentage rapidly (0 -> 100% within ~0.82s) when Stats Row reveals
+  useEffect(() => {
+    if (!revealedGroups.stats) return;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) {
+      setStatPercent(100);
+      return;
+    }
+
+    let rafId = null;
+    let startTs = null;
+    const DURATION_MS = 820;
+
+    const stepCount = (ts) => {
+      if (startTs === null) startTs = ts;
+      const progress = Math.min(1, (ts - startTs) / DURATION_MS);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const val = Math.min(100, Math.round(eased * 100));
+      setStatPercent(val);
+      if (progress < 1) {
+        rafId = requestAnimationFrame(stepCount);
+      } else {
+        setStatPercent(100);
+        rafId = null;
+      }
+    };
+
+    rafId = requestAnimationFrame(stepCount);
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
+  }, [revealedGroups.stats]);
 
   const toggleDevCardFlip = (cardKey) => {
     setFlippedCardMap((prev) => ({
@@ -399,17 +546,19 @@ const LandingPage = ({ onGetStarted }) => {
     <div style={s.page} className="landing-page-root">
 
       {/* HERO SECTION */}
-      <section style={s.hero} className="landing-hero-section">
-        <div style={s.heroLayout} className="animate-fade-in-up landing-hero-layout">
+      <section style={{ ...s.hero, padding: '0 0 80px 0' }} className="landing-hero-section">
+        <div ref={heroRunwayRef} className="hero-pin-runway">
+          <div ref={heroStageRef} className="hero-sticky-stage">
+            <div style={s.heroLayout} className="landing-hero-layout">
 
           {/* Left Hero Text Column */}
-          <div style={s.heroTextCol}>
-            <div style={s.badge}>
+          <div style={s.heroTextCol} className={`landing-hero-left ${heroLoaded ? 'is-loaded' : ''}`}>
+            <div style={{ ...s.badge, '--hero-delay': '60ms' }} className="hero-reveal-item">
               <Zap size={16} color="#fbbf24" className="spin-slow" />
               <span>Edu<span style={{ color: '#fbbf24' }}>Mark</span> Academic Platform</span>
             </div>
 
-            <div style={s.heroBrandWrap}>
+            <div style={{ ...s.heroBrandWrap, '--hero-delay': '170ms' }} className="hero-reveal-item">
               <div style={s.heroLogoIcon}>
                 <GraduationCap size={36} color="#001b3d" />
               </div>
@@ -417,49 +566,57 @@ const LandingPage = ({ onGetStarted }) => {
             </div>
 
             <h2 style={s.heroSubtitle}>
-              Transform Academic Management <br />
-              <span style={{ color: '#fbbf24' }}>with Intelligence & Security</span>
+              <span className="hero-reveal-line" style={{ '--hero-delay': '280ms' }}>
+                Transform Academic Management
+              </span>
+              <span className="hero-reveal-line" style={{ color: '#fbbf24', '--hero-delay': '400ms' }}>
+                with Intelligence &amp; Security
+              </span>
             </h2>
 
-            <p style={s.heroDesc}>
+            <p style={{ ...s.heroDesc, '--hero-delay': '520ms' }} className="hero-reveal-item">
               The most comprehensive platform for universities to track attendance,
               manage examinations, and analyze student performance with AI-powered insights.
             </p>
 
             <div style={s.heroBtns}>
-              <button style={s.btnPrimary} onClick={onGetStarted} id="landing-get-started-btn">
-                Get Started <Zap size={18} color="#c2410c" fill="#ea580c" style={{ display: 'inline-flex', verticalAlign: 'middle' }} />
-              </button>
-              <button
-                style={s.btnGhost}
-                onClick={() => {
-                  targetProgressRef.current = 1;
-                  currentProgressRef.current = 1;
-                  setHeroScrollProgress(1);
-                  document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' });
-                }}
-                id="landing-how-it-works-btn"
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = 'rgba(229, 231, 235, 0.28)';
-                  e.currentTarget.style.borderColor = '#e5e7eb';
-                  e.currentTarget.style.transform = 'translateY(-2px)';
-                  e.currentTarget.style.boxShadow = '0 10px 25px rgba(0, 0, 0, 0.25), 0 0 16px rgba(229, 231, 235, 0.35)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = 'rgba(229, 231, 235, 0.16)';
-                  e.currentTarget.style.borderColor = 'rgba(229, 231, 235, 0.45)';
-                  e.currentTarget.style.transform = 'none';
-                  e.currentTarget.style.boxShadow = '0 8px 24px rgba(0, 0, 0, 0.18), inset 0 1px 1px rgba(255, 255, 255, 0.3)';
-                }}
-              >
-                How it Works
-              </button>
+              <div className="hero-reveal-btn-wrap" style={{ '--hero-delay': '640ms' }}>
+                <button style={s.btnPrimary} onClick={onGetStarted} id="landing-get-started-btn">
+                  Get Started <Zap size={18} color="#c2410c" fill="#ea580c" style={{ display: 'inline-flex', verticalAlign: 'middle' }} />
+                </button>
+              </div>
+              <div className="hero-reveal-btn-wrap" style={{ '--hero-delay': '750ms' }}>
+                <button
+                  style={s.btnGhost}
+                  onClick={() => {
+                    targetProgressRef.current = 1;
+                    currentProgressRef.current = 1;
+                    setHeroScrollProgress(1);
+                    document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  id="landing-how-it-works-btn"
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.background = 'rgba(229, 231, 235, 0.28)';
+                    e.currentTarget.style.borderColor = '#e5e7eb';
+                    e.currentTarget.style.transform = 'translateY(-2px)';
+                    e.currentTarget.style.boxShadow = '0 10px 25px rgba(0, 0, 0, 0.25), 0 0 16px rgba(229, 231, 235, 0.35)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.background = 'rgba(229, 231, 235, 0.16)';
+                    e.currentTarget.style.borderColor = 'rgba(229, 231, 235, 0.45)';
+                    e.currentTarget.style.transform = 'none';
+                    e.currentTarget.style.boxShadow = '0 8px 24px rgba(0, 0, 0, 0.18), inset 0 1px 1px rgba(255, 255, 255, 0.3)';
+                  }}
+                >
+                  How it Works
+                </button>
+              </div>
             </div>
 
             <div style={s.trustRow}>
-              <span style={s.trustItem}><CheckCircle size={15} color="#10b981" /> No Hardware Needed</span>
-              <span style={s.trustItem}><CheckCircle size={15} color="#10b981" /> Cloud Synced</span>
-              <span style={s.trustItem}><CheckCircle size={15} color="#10b981" /> 100% Anti-Proxy</span>
+              <span style={{ ...s.trustItem, '--hero-delay': '850ms' }} className="hero-reveal-item"><CheckCircle size={15} color="#10b981" /> No Hardware Needed</span>
+              <span style={{ ...s.trustItem, '--hero-delay': '940ms' }} className="hero-reveal-item"><CheckCircle size={15} color="#10b981" /> Cloud Synced</span>
+              <span style={{ ...s.trustItem, '--hero-delay': '1030ms' }} className="hero-reveal-item"><CheckCircle size={15} color="#10b981" /> 100% Anti-Proxy</span>
             </div>
           </div>
 
@@ -469,10 +626,10 @@ const LandingPage = ({ onGetStarted }) => {
             const clamp01 = (v) => Math.min(1, Math.max(0, v));
             const p = heroScrollProgress;
 
-            // Delayed staggered reveal windows: Card 1 -> Card 2 -> Card 3
-            const t1 = easeOut(clamp01((p - 0.06) / 0.36));
-            const t2 = easeOut(clamp01((p - 0.32) / 0.38));
-            const t3 = easeOut(clamp01((p - 0.58) / 0.42));
+            // Sequential line-by-line reveal: Card 1 -> Card 2 -> Card 3
+            const t1 = easeOut(clamp01((p - 0.04) / 0.30));
+            const t2 = easeOut(clamp01((p - 0.32) / 0.32));
+            const t3 = easeOut(clamp01((p - 0.62) / 0.32));
 
             const c1Style = {
               ...s.cardPreview1,
@@ -486,16 +643,16 @@ const LandingPage = ({ onGetStarted }) => {
               ...s.cardPreview2,
               position: 'relative',
               zIndex: 2,
-              transform: `translate3d(0, ${(heroStackOffsets.dy2 * (1 - t2)).toFixed(2)}px, 0) scale(${(0.95 + 0.05 * t2).toFixed(4)}) rotate(${(-1.6 * (1 - t2)).toFixed(2)}deg)`,
-              opacity: Number((0.72 + 0.28 * t2).toFixed(3)),
+              transform: `translate3d(${(-10 * (1 - t2)).toFixed(2)}px, ${((heroStackOffsets.dy2 + 4) * (1 - t2)).toFixed(2)}px, 0) scale(${(0.95 + 0.05 * t2).toFixed(4)}) rotate(${(-2.2 * (1 - t2)).toFixed(2)}deg)`,
+              opacity: Number((0.92 + 0.08 * t2).toFixed(3)),
               willChange: 'transform, opacity'
             };
             const c3Style = {
               ...s.cardPreview3,
               position: 'relative',
               zIndex: 1,
-              transform: `translate3d(0, ${(heroStackOffsets.dy3 * (1 - t3)).toFixed(2)}px, 0) scale(${(0.90 + 0.10 * t3).toFixed(4)}) rotate(${(1.6 * (1 - t3)).toFixed(2)}deg)`,
-              opacity: Number((0.55 + 0.45 * t3).toFixed(3)),
+              transform: `translate3d(${(10 * (1 - t3)).toFixed(2)}px, ${(heroStackOffsets.dy3 * (1 - t3)).toFixed(2)}px, 0) scale(${(0.90 + 0.10 * t3).toFixed(4)}) rotate(${(2.2 * (1 - t3)).toFixed(2)}deg)`,
+              opacity: Number((0.88 + 0.12 * t3).toFixed(3)),
               willChange: 'transform, opacity'
             };
 
@@ -543,21 +700,30 @@ const LandingPage = ({ onGetStarted }) => {
             );
           })()}
 
+            </div>
+          </div>
         </div>
 
         {/* Stats Row */}
-        <div style={s.statsRow} className="animate-fade-in-up delay-3 landing-stats-row">
-          <div style={s.statCard} className="stat-box-hover landing-stat-card">
-            <div style={s.statNum} className="stat-num-glow">100%</div>
-            <div style={s.statLabel}>Proxy Prevention</div>
+        <div
+          data-reveal-group="stats"
+          style={s.statsRow}
+          className={`landing-stats-row scroll-reveal-group ${revealedGroups.stats ? 'is-in-view' : ''}`}
+        >
+          <div style={{ ...s.statCard, position: 'relative', overflow: 'hidden', '--sr-delay': '80ms' }} className="stat-box-hover landing-stat-card scroll-reveal-card">
+            <div style={{ ...s.statNum, fontVariantNumeric: 'tabular-nums' }} className="stat-num-glow">{statPercent}%</div>
+            <div style={{ ...s.statLabel, '--sr-delay': '210ms' }} className="scroll-reveal-text">Proxy Prevention</div>
+            <span className="stat-reveal-shine" aria-hidden="true" />
           </div>
-          <div style={s.statCard} className="stat-box-hover landing-stat-card">
-            <div style={s.statNum} className="stat-num-glow">&#60;&nbsp;5s</div>
-            <div style={s.statLabel}>Average Scan Time</div>
+          <div style={{ ...s.statCard, position: 'relative', overflow: 'hidden', '--sr-delay': '240ms' }} className="stat-box-hover landing-stat-card scroll-reveal-card">
+            <div style={{ ...s.statNum, '--sr-delay': '320ms' }} className="stat-num-glow scroll-reveal-text">&#60;&nbsp;5s</div>
+            <div style={{ ...s.statLabel, '--sr-delay': '400ms' }} className="scroll-reveal-text">Average Scan Time</div>
+            <span className="stat-reveal-shine" aria-hidden="true" />
           </div>
-          <div style={s.statCard} className="stat-box-hover landing-stat-card">
-            <div style={s.statNum} className="stat-num-glow">NAAC</div>
-            <div style={s.statLabel}>Compliant Reports</div>
+          <div style={{ ...s.statCard, position: 'relative', overflow: 'hidden', '--sr-delay': '400ms' }} className="stat-box-hover landing-stat-card scroll-reveal-card">
+            <div style={{ ...s.statNum, '--sr-delay': '480ms' }} className="stat-num-glow scroll-reveal-text">NAAC</div>
+            <div style={{ ...s.statLabel, '--sr-delay': '560ms' }} className="scroll-reveal-text">Compliant Reports</div>
+            <span className="stat-reveal-shine" aria-hidden="true" />
           </div>
         </div>
       </section>
@@ -570,9 +736,13 @@ const LandingPage = ({ onGetStarted }) => {
       >
         <div ref={featuresRunwayRef} className="features-pin-runway">
           <div ref={featuresStageRef} className="features-sticky-stage">
-            <div style={s.sectionHead} className="landing-features-head">
-              <h2 style={s.sectionTitle}>Everything You Need in One Platform</h2>
-              <p style={s.sectionSub}>Powerful features designed for modern educational institutions</p>
+            <div
+              data-reveal-group="featuresHead"
+              style={s.sectionHead}
+              className={`landing-features-head scroll-reveal-group ${featuresRevealed || revealedGroups.featuresHead ? 'is-in-view' : ''}`}
+            >
+              <h2 style={{ ...s.sectionTitle, '--sr-delay': '40ms' }} className="scroll-reveal-text">Everything You Need in One Platform</h2>
+              <p style={{ ...s.sectionSub, '--sr-delay': '160ms' }} className="scroll-reveal-text">Powerful features designed for modern educational institutions</p>
             </div>
             <div
               ref={featuresGridRef}
@@ -583,12 +753,12 @@ const LandingPage = ({ onGetStarted }) => {
                 const clamp01 = (v) => Math.min(1, Math.max(0, v));
                 const easeOutCubic = (v) => 1 - Math.pow(1 - v, 3);
                 const slotWindows = [
-                  [0.05, 0.30],
-                  [0.16, 0.42],
-                  [0.28, 0.54],
-                  [0.40, 0.66],
-                  [0.52, 0.78],
-                  [0.64, 0.92]
+                  [0.08, 0.25],
+                  [0.21, 0.38],
+                  [0.34, 0.51],
+                  [0.47, 0.64],
+                  [0.60, 0.77],
+                  [0.73, 0.92]
                 ];
                 const stackRots = [-4.0, -1.8, 0.5, 2.4, 4.2, 6.0];
                 const stackScales = [0.96, 0.94, 0.92, 0.90, 0.88, 0.86];
@@ -666,35 +836,166 @@ const LandingPage = ({ onGetStarted }) => {
       </section>
 
       {/* HOW IT WORKS & CTA (Combined in seamless dark background) */}
-      <section id="how-it-works" style={s.stepsSection} className="landing-steps-section">
-        <div style={s.sectionHead} className="landing-section-head">
-          <h2 style={{ ...s.sectionTitle, color: '#ffffff' }}>3 Simple Steps</h2>
-          <p style={{ ...s.sectionSub, color: 'rgba(147,197,253,0.85)' }}>No biometric scanners or ID cards required. Just your smartphone.</p>
-        </div>
-        <div style={s.stepsGrid} className="landing-steps-grid">
-          {steps.map((st, i) => (
-            <React.Fragment key={i}>
-              <div style={s.stepCard} className="landing-step-card">
-                <div style={{ ...s.stepCircle, animationDelay: `${i * 0.8}s` }} className="step-icon-glow landing-step-circle">{st.num}</div>
-                <h3 style={s.stepTitle} className="landing-step-title">{st.title}</h3>
-                <p style={s.stepDesc} className="landing-step-desc">{st.desc}</p>
-              </div>
-              {i < steps.length - 1 && <div style={s.stepConnector} className="landing-step-connector" />}
-            </React.Fragment>
-          ))}
+      <section id="how-it-works" style={{ ...s.stepsSection, paddingTop: 0 }} className="landing-steps-section">
+        <div ref={stepsRunwayRef} className="steps-pin-runway">
+          <div ref={stepsStageRef} className="steps-sticky-stage">
+            {(() => {
+              const clamp01 = (v) => Math.min(1, Math.max(0, v));
+              const easeOutCubic = (v) => 1 - Math.pow(1 - v, 3);
+              const sp = isCompactViewport ? (revealedGroups.stepsGrid ? 1 : stepsScrollProgress) : stepsScrollProgress;
+
+              const headTitleT = easeOutCubic(clamp01((sp - 0.01) / 0.14));
+              const headSubT = easeOutCubic(clamp01((sp - 0.06) / 0.14));
+              const stepWindows = [
+                [0.12, 0.34],
+                [0.46, 0.68],
+                [0.78, 0.96]
+              ];
+              const connWindows = [
+                [0.32, 0.48],
+                [0.64, 0.80]
+              ];
+
+              return (
+                <>
+                  <div
+                    data-reveal-group="stepsHead"
+                    style={s.sectionHead}
+                    className="landing-section-head"
+                  >
+                    <h2
+                      style={{
+                        ...s.sectionTitle,
+                        color: '#ffffff',
+                        opacity: Number(headTitleT.toFixed(3)),
+                        transform: `translate3d(0, ${(24 * (1 - headTitleT)).toFixed(2)}px, 0)`,
+                        clipPath: `inset(-12% -12% ${((1 - headTitleT) * 100).toFixed(1)}% -12%)`,
+                        willChange: 'transform, opacity, clip-path'
+                      }}
+                    >
+                      3 Simple Steps
+                    </h2>
+                    <p
+                      style={{
+                        ...s.sectionSub,
+                        color: 'rgba(147,197,253,0.85)',
+                        opacity: Number(headSubT.toFixed(3)),
+                        transform: `translate3d(0, ${(20 * (1 - headSubT)).toFixed(2)}px, 0)`,
+                        clipPath: `inset(-12% -12% ${((1 - headSubT) * 100).toFixed(1)}% -12%)`,
+                        willChange: 'transform, opacity, clip-path'
+                      }}
+                    >
+                      No biometric scanners or ID cards required. Just your smartphone.
+                    </p>
+                  </div>
+                  <div
+                    data-reveal-group="stepsGrid"
+                    style={s.stepsGrid}
+                    className="landing-steps-grid"
+                  >
+                    {steps.map((st, i) => {
+                      const [stStart, stEnd] = stepWindows[i] || [0, 1];
+                      const circleT = easeOutCubic(clamp01((sp - stStart) / ((stEnd - stStart) * 0.62)));
+                      const titleT = easeOutCubic(clamp01((sp - (stStart + 0.04)) / ((stEnd - stStart) * 0.72)));
+                      const descT = easeOutCubic(clamp01((sp - (stStart + 0.08)) / ((stEnd - stStart) * 0.76)));
+
+                      const [cnStart, cnEnd] = connWindows[i] || [0, 1];
+                      const connT = easeOutCubic(clamp01((sp - cnStart) / (cnEnd - cnStart)));
+
+                      return (
+                        <React.Fragment key={i}>
+                          <div style={s.stepCard} className="landing-step-card">
+                            <div
+                              style={{
+                                ...s.stepCircle,
+                                animationDelay: `${i * 0.8}s`,
+                                opacity: Number(circleT.toFixed(3)),
+                                transform: `scale(${(0.55 + 0.45 * circleT).toFixed(4)}) translate3d(0, ${(20 * (1 - circleT)).toFixed(2)}px, 0)`,
+                                willChange: 'transform, opacity'
+                              }}
+                              className="step-icon-glow landing-step-circle"
+                            >
+                              {st.num}
+                            </div>
+                            <h3
+                              style={{
+                                ...s.stepTitle,
+                                opacity: Number(titleT.toFixed(3)),
+                                transform: `translate3d(0, ${(18 * (1 - titleT)).toFixed(2)}px, 0)`,
+                                clipPath: `inset(-12% -12% ${((1 - titleT) * 100).toFixed(1)}% -12%)`,
+                                willChange: 'transform, opacity, clip-path'
+                              }}
+                              className="landing-step-title"
+                            >
+                              {st.title}
+                            </h3>
+                            <p
+                              style={{
+                                ...s.stepDesc,
+                                opacity: Number(descT.toFixed(3)),
+                                transform: `translate3d(0, ${(16 * (1 - descT)).toFixed(2)}px, 0)`,
+                                clipPath: `inset(-12% -12% ${((1 - descT) * 100).toFixed(1)}% -12%)`,
+                                willChange: 'transform, opacity, clip-path'
+                              }}
+                              className="landing-step-desc"
+                            >
+                              {st.desc}
+                            </p>
+                          </div>
+                          {i < steps.length - 1 && (
+                            <div
+                              style={{
+                                ...s.stepConnector,
+                                height: '3px',
+                                width: '76px',
+                                borderRadius: '999px',
+                                position: 'relative',
+                                overflow: 'hidden',
+                                background: 'rgba(255, 255, 255, 0.14)'
+                              }}
+                              className="landing-step-connector"
+                            >
+                              <div
+                                style={{
+                                  position: 'absolute',
+                                  inset: 0,
+                                  borderRadius: '999px',
+                                  background: 'linear-gradient(90deg, #fbbf24 0%, #fde68a 60%, #38bdf8 100%)',
+                                  boxShadow: connT > 0.05 ? '0 0 12px rgba(251, 191, 36, 0.65)' : 'none',
+                                  transformOrigin: 'left center',
+                                  transform: `scaleX(${connT.toFixed(4)})`,
+                                  willChange: 'transform'
+                                }}
+                              />
+                            </div>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </div>
+                </>
+              );
+            })()}
+          </div>
         </div>
 
         {/* CTA CARD (Seamlessly embedded) */}
-        <div style={s.ctaContainer} className="landing-cta-container">
+        <div
+          data-reveal-group="cta"
+          style={s.ctaContainer}
+          className={`landing-cta-container scroll-reveal-group ${revealedGroups.cta ? 'is-in-view' : ''}`}
+        >
           <div style={s.ctaCard} className="shimmer-wrapper landing-cta-card">
-            <div style={s.ctaBadgeIcon}>
+            <div style={{ ...s.ctaBadgeIcon, '--sr-delay': '50ms' }} className="scroll-reveal-card">
               <GraduationCap size={24} color="#001b3d" />
             </div>
-            <h2 style={s.ctaTitle} className="landing-cta-title">Ready to Transform Your Campus Attendance?</h2>
-            <p style={s.ctaDesc} className="landing-cta-desc">Join the portal now and experience seamless attendance tracking.</p>
-            <button style={s.btnPrimary} onClick={onGetStarted} id="landing-cta-btn" className="landing-cta-btn">
-              Login to Portal &nbsp;<ChevronRight size={18} style={{ display: 'inline', verticalAlign: 'middle' }} />
-            </button>
+            <h2 style={{ ...s.ctaTitle, '--sr-delay': '140ms' }} className="landing-cta-title scroll-reveal-text">Ready to Transform Your Campus Attendance?</h2>
+            <p style={{ ...s.ctaDesc, '--sr-delay': '240ms' }} className="landing-cta-desc scroll-reveal-text">Join the portal now and experience seamless attendance tracking.</p>
+            <div className="scroll-reveal-btn-wrap" style={{ '--sr-delay': '340ms' }}>
+              <button style={s.btnPrimary} onClick={onGetStarted} id="landing-cta-btn" className="landing-cta-btn">
+                Login to Portal &nbsp;<ChevronRight size={18} style={{ display: 'inline', verticalAlign: 'middle' }} />
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -776,7 +1077,7 @@ const LandingPage = ({ onGetStarted }) => {
 
         <div style={s.teamDivider} />
 
-        <div style={s.teamHeader}>
+        <div style={s.teamHeader} className="landing-team-header">
           <div style={s.visionBadge}>
             <Code size={13} color="#fbbf24" />
             <span>ENGINEERING &amp; INNOVATION</span>
@@ -785,7 +1086,9 @@ const LandingPage = ({ onGetStarted }) => {
             <div style={s.visionBoldLine}>The minds</div>
             <div style={s.visionSerifLine}>behind the code.</div>
           </div>
-          <p style={s.teamSub}>Architecting, designing, and engineering the EduMark platform.</p>
+          <p style={s.teamSub}>
+            Architecting, designing, and engineering the EduMark platform.
+          </p>
         </div>
 
         <div
@@ -862,13 +1165,17 @@ const LandingPage = ({ onGetStarted }) => {
       </section>
 
       {/* FOOTER */}
-      <footer style={s.footer} className="landing-footer">
-        <div style={s.footerLogo}>
+      <footer
+        data-reveal-group="footer"
+        style={s.footer}
+        className={`landing-footer scroll-reveal-group ${revealedGroups.footer ? 'is-in-view' : ''}`}
+      >
+        <div style={{ ...s.footerLogo, '--sr-delay': '40ms' }} className="scroll-reveal-text">
           <div style={s.logoIcon}><GraduationCap size={18} color="#001b3d" /></div>
           <span style={{ ...s.navBrand, fontSize: '1.2rem' }}>Edu<span style={{ color: '#fbbf24' }}>Mark</span></span>
         </div>
-        <p style={s.footerText}>&#169; {new Date().getFullYear()} EduMark Smart Attendance System.</p>
-        <p style={s.footerCredit}>This Module is Build, Designed, and Devloped by <span style={{ color: '#fbbf24', fontWeight: '700' }}>Dabhi Prit, Jadav Dashrath</span> and <span style={{ color: '#fbbf24', fontWeight: '700' }}>Jiya Rampariya</span></p>
+        <p style={{ ...s.footerText, '--sr-delay': '140ms' }} className="scroll-reveal-text">&#169; {new Date().getFullYear()} EduMark Smart Attendance System.</p>
+        <p style={{ ...s.footerCredit, '--sr-delay': '240ms' }} className="scroll-reveal-text">This Module is Build, Designed, and Devloped by <span style={{ color: '#fbbf24', fontWeight: '700' }}>Dabhi Prit, Jadav Dashrath</span> and <span style={{ color: '#fbbf24', fontWeight: '700' }}>Jiya Rampariya</span></p>
       </footer>
     </div>
   );

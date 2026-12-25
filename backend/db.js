@@ -1,4 +1,4 @@
-require('dotenv').config();
+require('./loadEnv');
 const { createClient } = require('@supabase/supabase-js');
 
 // Since we are using the ANON KEY in a backend context, you must ensure that
@@ -6,8 +6,12 @@ const { createClient } = require('@supabase/supabase-js');
 // OR you must disable RLS entirely for these tables in the Supabase Dashboard,
 // because our Express.js backend handles the authentication rules instead.
 
-const SUPABASE_URL = process.env.SUPABASE_URL || 'https://diicgeybjhzfkogafiky.supabase.co';
-const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRpaWNnZXliamh6ZmtvZ2FmaWt5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODU0ODQ2NjAsImV4cCI6MjEwMTA2MDY2MH0.rKiJAxqePvj-O0cWD6iSCauEiA3zYIh2tO1fSzszYGk';
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY;
+
+if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+  throw new Error('Missing SUPABASE_URL or SUPABASE_ANON_KEY. Configure them in backend/.env.local or environment variables.');
+}
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 

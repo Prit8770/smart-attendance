@@ -367,29 +367,49 @@ router.put('/assign-faculty', authenticateJWT, requireAdmin, async (req, res) =>
       });
     }
 
-    cleanFacultyIds = Array.from(new Set(cleanFacultyIds)).slice(0, 3);
-
-    const f1 = cleanFacultyIds[0] || null;
-    const f2 = cleanFacultyIds[1] || null;
-    const f3 = cleanFacultyIds[2] || null;
-
-    const updateFields = {
-      faculty_id_1: f1,
-      faculty_id_2: f2,
-      faculty_id_3: f3
+    const isMissingFacultyColErr = (err) => {
+      if (!err) return false;
+      const msg = String(err.message || '');
+      return (err.code === 'PGRST204' || err.code === '42703') && /faculty_id_/i.test(msg);
     };
 
-    let query = supabase.from('subjects').update(updateFields);
+    const { data: sampleSubjectRow } = await supabase.from('subjects').select('*').limit(1).maybeSingle();
+    const detectedSlots = sampleSubjectRow
+      ? Object.keys(sampleSubjectRow)
+          .filter(k => /^faculty_id_\d+$/.test(k))
+          .map(k => Number(k.replace('faculty_id_', '')))
+          .sort((a, b) => a - b)
+      : [1, 2, 3, 4, 5];
+    const activeSlots = detectedSlots.length > 0 ? detectedSlots : [1, 2, 3, 4, 5];
 
-    if (subId && !isNaN(Number(subId))) {
-      query = query.eq('id', subId);
-    } else if (subCode) {
-      query = query.eq('subject_code', subCode).eq('semester', subSem);
-    } else {
-      query = query.ilike('subject_name', subName).eq('semester', subSem).eq('type', subType);
+    cleanFacultyIds = Array.from(new Set(cleanFacultyIds)).slice(0, activeSlots.length);
+
+    const buildUpdateFields = (slotsList) => {
+      const fields = {};
+      slotsList.forEach((slotNum, idx) => {
+        fields[`faculty_id_${slotNum}`] = cleanFacultyIds[idx] || null;
+      });
+      return fields;
+    };
+
+    const runSubjectFacultyUpdate = (fields) => {
+      let query = supabase.from('subjects').update(fields);
+      if (subId && !isNaN(Number(subId))) {
+        query = query.eq('id', subId);
+      } else if (subCode) {
+        query = query.eq('subject_code', subCode).eq('semester', subSem);
+      } else {
+        query = query.ilike('subject_name', subName).eq('semester', subSem).eq('type', subType);
+      }
+      return query.select();
+    };
+
+    let { data: subData, error: subError } = await runSubjectFacultyUpdate(buildUpdateFields(activeSlots));
+
+    if (subError && isMissingFacultyColErr(subError)) {
+      const fallbackSlots = activeSlots.filter(n => n <= 3);
+      ({ data: subData, error: subError } = await runSubjectFacultyUpdate(buildUpdateFields(fallbackSlots.length > 0 ? fallbackSlots : [1, 2, 3])));
     }
-
-    let { data: subData, error: subError } = await query.select();
 
     if (subError) {
       console.error('Supabase assign-faculty update error:', subError);

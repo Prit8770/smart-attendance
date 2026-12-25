@@ -172,9 +172,10 @@ async function findAndSyncSingleAdminFacultyRow({
         // Relink child references so deleting duplicate admin row never violates FKs or loses sessions
         try { await supabase.from('qr_sessions').update({ created_by_faculty_id: primaryRow.id }).eq('created_by_faculty_id', dupId); } catch (e) {}
         try { await supabase.from('otp').update({ generated_by: primaryRow.id }).eq('generated_by', dupId); } catch (e) {}
-        try { await supabase.from('subjects').update({ faculty_id_1: primaryRow.id }).eq('faculty_id_1', dupId); } catch (e) {}
-        try { await supabase.from('subjects').update({ faculty_id_2: primaryRow.id }).eq('faculty_id_2', dupId); } catch (e) {}
-        try { await supabase.from('subjects').update({ faculty_id_3: primaryRow.id }).eq('faculty_id_3', dupId); } catch (e) {}
+        for (let slot = 1; slot <= 5; slot++) {
+          const col = `faculty_id_${slot}`;
+          try { await supabase.from('subjects').update({ [col]: primaryRow.id }).eq(col, dupId); } catch (e) {}
+        }
       }
       try {
         await supabase.from('faculty').delete().in('id', dupIds);

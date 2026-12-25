@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const { supabase } = require('../db');
@@ -17,7 +18,39 @@ const {
 
 const getAdminOverride = () => getAdminOverrideSync();
 
-const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_college_attendance_key_123!';
+/** Fetches subjects assigned to any of the given faculty IDs across faculty_id_1..5 (with 1..3 fallback). */
+const fetchSubjectsByFacultyIds = async (facultyIdsList) => {
+  const ids = Array.from(new Set((facultyIdsList || []).filter(Boolean)));
+  if (ids.length === 0) return [];
+
+  const buildOrClause = (maxSlot) =>
+    ids.flatMap(id =>
+      Array.from({ length: maxSlot }, (_, idx) => `faculty_id_${idx + 1}.eq.${id}`)
+    ).join(',');
+
+  try {
+    const { data, error } = await supabase
+      .from('subjects')
+      .select('*')
+      .or(buildOrClause(5));
+    if (!error && Array.isArray(data)) {
+      return data;
+    }
+
+    const { data: fallbackData } = await supabase
+      .from('subjects')
+      .select('*')
+      .or(buildOrClause(3));
+    return Array.isArray(fallbackData) ? fallbackData : [];
+  } catch (e) {
+    return [];
+  }
+};
+
+const JWT_SECRET = process.env.JWT_SECRET || (() => {
+  console.warn('[SECURITY WARNING] JWT_SECRET environment variable is not set; using an ephemeral runtime secret.');
+  return crypto.randomBytes(32).toString('hex');
+})();
 
 /** Resolves full student display name from available profile name columns. */
 const resolveStudentFullName = (student) => {
@@ -1431,15 +1464,7 @@ router.get('/me', authenticateJWT, async (req, res) => {
           }
         }
 
-        let assignedTableSubjects = [];
-        try {
-          const { data: matchedTableSubs } = await supabase.from('subjects')
-            .select('*')
-            .or(`faculty_id_1.eq.${faculty.id},faculty_id_2.eq.${faculty.id},faculty_id_3.eq.${faculty.id}`);
-          if (matchedTableSubs && Array.isArray(matchedTableSubs)) {
-            assignedTableSubjects = matchedTableSubs;
-          }
-        } catch(e) {}
+        let assignedTableSubjects = await fetchSubjectsByFacultyIds([faculty.id]);
 
         const subMap = new Map();
         const mergeSub = (s) => {
@@ -1554,22 +1579,8 @@ router.get('/me', authenticateJWT, async (req, res) => {
         }
       }
 
-      let assignedTableSubjects = [];
-      try {
-        const idsToCheck = Array.from(new Set([facultyId, adminId, '78', 78].filter(Boolean)));
-        const orClause = idsToCheck.flatMap(id => [
-          `faculty_id_1.eq.${id}`,
-          `faculty_id_2.eq.${id}`,
-          `faculty_id_3.eq.${id}`
-        ]).join(',');
-
-        const { data: matchedTableSubs } = await supabase.from('subjects')
-          .select('*')
-          .or(orClause);
-        if (matchedTableSubs && Array.isArray(matchedTableSubs)) {
-          assignedTableSubjects = matchedTableSubs;
-        }
-      } catch(e) {}
+      const idsToCheck = Array.from(new Set([facultyId, adminId, '78', 78].filter(Boolean)));
+      let assignedTableSubjects = await fetchSubjectsByFacultyIds(idsToCheck);
 
       let fileSubjects = [];
       try {
@@ -1656,29 +1667,31 @@ router.post('/student/lock', authenticateJWT, async (req, res) => {
 });
 
 router.post('/student/lockout', async (req, res) => {
-  const { studentId, identifier, deviceId, durationMs } = req.body || {};
-  let targetId = studentId;
+  const { token: bodyToken } = req.body || {};
+  const authHeader = req.headers.authorization;
+  const headerToken = authHeader && authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
+  const tokenStr = headerToken || bodyToken;
 
-  if (!targetId && req.headers.authorization) {
-    try {
-      const tokenStr = req.headers.authorization.split(' ')[1];
-      const decoded = jwt.verify(tokenStr, JWT_SECRET);
-      if (decoded && decoded.role === 'student') {
-        targetId = decoded.id;
-      }
-    } catch (e) {}
+  if (!tokenStr) {
+    return res.status(401).json({ error: 'Authentication required to lock student session' });
   }
 
-  const duration = (typeof durationMs === 'number' && durationMs > 0) ? durationMs : (3 * 60 * 1000);
-  const lockUntil = Date.now() + duration;
+  let decoded = null;
+  try {
+    decoded = jwt.verify(String(tokenStr), JWT_SECRET);
+  } catch (e) {
+    return res.status(403).json({ error: 'Invalid or expired session token' });
+  }
+
+  if (!decoded || decoded.role !== 'student' || !decoded.id) {
+    return res.status(403).json({ error: 'Student session required' });
+  }
+
+  // Enforce fixed server-side lockout duration and target only the authenticated student
+  const lockUntil = Date.now() + (3 * 60 * 1000);
 
   try {
-    if (targetId) {
-      await supabase.from('students').update({ locked_until: lockUntil.toString() }).eq('id', targetId);
-    } else if (identifier) {
-      const cleanId = String(identifier).trim().toLowerCase();
-      await supabase.from('students').update({ locked_until: lockUntil.toString() }).or(`email.eq.${cleanId},username.eq.${cleanId},enrollment_no.eq.${cleanId}`);
-    }
+    await supabase.from('students').update({ locked_until: lockUntil.toString() }).eq('id', decoded.id);
 
     // NOTE: Device-wide lock intentionally removed.
     // Locking by device_id was causing ALL students on that device to get locked,

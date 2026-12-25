@@ -91,6 +91,7 @@ export default function StudentDashboard({ user, token, onLogout, theme, toggleT
 
     try {
       const payload = JSON.stringify({
+        token: activeToken || '',
         studentId: activeUser?.id,
         identifier: activeUser?.email || activeUser?.username || activeUser?.enrollment_no,
         deviceId: localStorage.getItem('attendance_device_id') || '',
