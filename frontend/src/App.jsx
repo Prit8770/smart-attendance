@@ -260,8 +260,12 @@ export default function App() {
     const refreshUserRole = async () => {
       const reqEpoch = sessionEpochRef.current;
       const activeToken = localStorage.getItem('attendance_token');
-      if (!activeToken || activeToken !== token) {
+      if (!activeToken) {
         handleLogout({ broadcast: false });
+        return;
+      }
+      if (activeToken !== token) {
+        // Token was just rotated (e.g. email/password update); let [token] effect re-sync cleanly
         return;
       }
       try {
@@ -288,7 +292,9 @@ export default function App() {
             });
           }
         } else if (res.status === 401 || res.status === 403) {
-          handleLogout();
+          if (localStorage.getItem('attendance_token') === token) {
+            handleLogout();
+          }
         }
       } catch (e) {
         console.error('Error refreshing user role in App:', e);

@@ -18,6 +18,7 @@ import { compareSubjectSemRows, buildSubjectWiseReportRows, buildApprovedLeaveLo
 import DeleteConfirmModal from './DeleteConfirmModal';
 import SidebarCollapseButton from './SidebarCollapseButton';
 import SidebarNavSearch from './SidebarNavSearch';
+import ProfileSettingsPanel from './ProfileSettingsPanel';
 
 // Global Division Normalizer and Matcher Helpers
 const normalizeDiv = (d) => String(d || '').replace(/div/gi, '').trim().toUpperCase();
@@ -354,24 +355,6 @@ export default function FacultyDashboard({
     }
   };
 
-  // Change Password
-  const [changePasswordForm, setChangePasswordForm] = useState({
-    currentPassword: '',
-    newPassword: '',
-    confirmPassword: ''
-  });
-  const [settingsMessage, setSettingsMessage] = useState({ text: '', type: '' });
-  const [settingsLoading, setSettingsLoading] = useState(false);
-
-  // Faculty Profile Update State
-  const [profileForm, setProfileForm] = useState({
-    name: '',
-    email: '',
-    mobile: ''
-  });
-  const [profileMessage, setProfileMessage] = useState({ text: '', type: '' });
-  const [profileLoading, setProfileLoading] = useState(false);
-
   // Attendance live monitor & reports with instant hydration
   const [liveLogs, setLiveLogs] = useState(() => {
     try {
@@ -425,11 +408,12 @@ export default function FacultyDashboard({
   const [sessionFolderTab, setSessionFolderTab] = useState('present'); // 'present' | 'absent'
   const [fetchedFacultyUser, setFetchedFacultyUser] = useState(null);
 
-  const fetchMyProfile = async () => {
-    if (!token) return;
+  const fetchMyProfile = async (overrideToken = null) => {
+    const reqToken = overrideToken || localStorage.getItem('attendance_token') || token;
+    if (!reqToken) return;
     try {
       const res = await fetch('/api/auth/me', {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${reqToken}` }
       });
       if (res.ok) {
         const data = await res.json();
@@ -446,7 +430,10 @@ export default function FacultyDashboard({
           } catch (e) { }
         }
       } else if (res.status === 401 || res.status === 404) {
-        if (onLogout) onLogout();
+        const latestToken = localStorage.getItem('attendance_token');
+        if (!latestToken || latestToken === reqToken) {
+          if (onLogout) onLogout();
+        }
       }
     } catch (err) {
       console.error('Error fetching faculty profile:', err);
@@ -517,18 +504,6 @@ export default function FacultyDashboard({
     (facultySessionsToday || []).filter(s => s && (s.type === 'QR' || !s.type)).length
   );
   const remainingQrSessions = Math.max(0, (qrDailyLimit || 5) - qrSessionsRunCount);
-
-  // Synchronize profile form state with active faculty user
-  useEffect(() => {
-    const targetUser = activeUser || user;
-    if (targetUser) {
-      setProfileForm({
-        name: targetUser.name || '',
-        email: targetUser.email || '',
-        mobile: targetUser.mobile || ''
-      });
-    }
-  }, [activeUser?.name, activeUser?.email, activeUser?.mobile, user?.name, user?.email, user?.mobile]);
 
   const [folderDateLoading, setFolderDateLoading] = useState(false);
 
@@ -2466,88 +2441,6 @@ export default function FacultyDashboard({
     }
   };
 
-  // Handle Faculty Profile Update Submission
-  const handleUpdateProfile = async (e) => {
-    e.preventDefault();
-    setProfileMessage({ text: '', type: '' });
-    setProfileLoading(true);
-    try {
-      const res = await fetch('/api/auth/update-profile', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          name: profileForm.name,
-          email: profileForm.email,
-          mobile: profileForm.mobile
-        })
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setProfileMessage({ text: 'Profile updated successfully! All details synchronized.', type: 'success' });
-        if (onUpdateUser) {
-          onUpdateUser(data.user, data.token);
-        } else {
-          localStorage.setItem('attendance_user', JSON.stringify(data.user));
-          if (data.token) localStorage.setItem('attendance_token', data.token);
-        }
-        if (data.user) {
-          setFetchedFacultyUser(data.user);
-        }
-        fetchMyProfile();
-      } else {
-        setProfileMessage({ text: data.error || 'Failed to update profile.', type: 'danger' });
-      }
-    } catch (err) {
-      console.error('Profile update error:', err);
-      setProfileMessage({ text: 'Network error. Failed to connect to server.', type: 'danger' });
-    } finally {
-      setProfileLoading(false);
-    }
-  };
-
-  const handlePasswordChangeSubmit = async (e) => {
-    e.preventDefault();
-    setSettingsLoading(true);
-    setSettingsMessage({ text: '', type: '' });
-
-    if (changePasswordForm.newPassword !== changePasswordForm.confirmPassword) {
-      setSettingsMessage({ text: 'New passwords do not match.', type: 'danger' });
-      setSettingsLoading(false);
-      return;
-    }
-
-    try {
-      const res = await fetch('/api/auth/change-password', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          currentPassword: changePasswordForm.currentPassword,
-          newPassword: changePasswordForm.newPassword
-        })
-      });
-
-      const data = await res.json();
-
-      if (res.ok) {
-        setSettingsMessage({ text: 'Password changed successfully!', type: 'success' });
-        setChangePasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
-      } else {
-        setSettingsMessage({ text: data.error || 'Failed to change password.', type: 'danger' });
-      }
-    } catch (err) {
-      console.error('Password change error:', err);
-      setSettingsMessage({ text: 'Network error. Failed to connect to server.', type: 'danger' });
-    } finally {
-      setSettingsLoading(false);
-    }
-  };
-
   // Export Reports
   const handleExportPDF = () => {
     if (reportType === 'subject_date_wise') {
@@ -3458,7 +3351,7 @@ export default function FacultyDashboard({
               onClick={() => { setActiveTab('settings'); setMobileMenuOpen(false); }}
             >
               <KeyRound size={19} />
-              <span>Settings</span>
+              <span>Profile & Settings</span>
             </button>
           </nav>
 
@@ -4766,11 +4659,11 @@ export default function FacultyDashboard({
                   // Allowed semesters for current report filter
                   const subjectAllowedSemSet = hasSubjectFilter
                     ? new Set(
-                        (allFacultySubjects || [])
-                          .filter(s => matchesSelectedSubject(s.subjectName || s.name || s.subject_name || s.shortName || s.code))
-                          .map(s => getSemNum(s.semester))
-                          .filter(Boolean)
-                      )
+                      (allFacultySubjects || [])
+                        .filter(s => matchesSelectedSubject(s.subjectName || s.name || s.subject_name || s.shortName || s.code))
+                        .map(s => getSemNum(s.semester))
+                        .filter(Boolean)
+                    )
                     : null;
 
                   // 2. Filter students strictly to faculty's assigned semesters & active report filters
@@ -4965,9 +4858,9 @@ export default function FacultyDashboard({
 
                   const scopedSessions = (normRangeStart && normRangeEnd)
                     ? scopedBaseSessions.filter(sess => {
-                        const sDate = normalizeLeaveDate(sess.date);
-                        return Boolean(sDate && sDate >= normRangeStart && sDate <= normRangeEnd);
-                      })
+                      const sDate = normalizeLeaveDate(sess.date);
+                      return Boolean(sDate && sDate >= normRangeStart && sDate <= normRangeEnd);
+                    })
                     : scopedBaseSessions;
 
                   // 6. Bucket every scoped student with >= 1 conducted session & accumulate Present/Absent totals
@@ -5222,10 +5115,85 @@ export default function FacultyDashboard({
 
                   return (
                     <>
-                    <div className="admin-reports-charts-container" style={{ marginTop: '20px', width: '100%' }}>
-                      {donutCards.map((card) => (
+                      <div className="admin-reports-charts-container" style={{ marginTop: '20px', width: '100%' }}>
+                        {donutCards.map((card) => (
+                          <div
+                            key={card.key}
+                            className="glass-panel"
+                            style={{
+                              background: '#ffffff',
+                              border: '1.5px solid #e2e8f0',
+                              borderRadius: '16px',
+                              padding: '24px 28px',
+                              boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              justifyContent: 'flex-start',
+                              boxSizing: 'border-box'
+                            }}
+                          >
+                            <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#0f172a', margin: '0 0 18px 0' }}>
+                              {card.title}
+                            </h4>
+
+                            <div style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '24px',
+                              flexWrap: 'wrap',
+                              width: '100%',
+                              flex: 1
+                            }}>
+                              <div style={{ position: 'relative', width: '160px', height: '160px', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto', flexShrink: 0 }}>
+                                <svg viewBox="0 0 140 140" style={{ width: '156px', height: '156px', transform: 'rotate(-90deg)' }}>
+                                  <circle cx="70" cy="70" r={radius} fill="none" stroke="#f1f5f9" strokeWidth="18" />
+                                  {card.segments.map((seg) => (
+                                    seg.value > 0 ? (
+                                      <circle
+                                        key={seg.label}
+                                        cx="70"
+                                        cy="70"
+                                        r={radius}
+                                        fill="none"
+                                        stroke={seg.color}
+                                        strokeWidth="18"
+                                        strokeDasharray={seg.strokeDasharray}
+                                        strokeDashoffset={seg.strokeDashoffset}
+                                        style={{ transition: 'stroke-dasharray 0.5s ease' }}
+                                      />
+                                    ) : null
+                                  ))}
+                                </svg>
+                                <div style={{ position: 'absolute', textAlign: 'center', pointerEvents: 'none' }}>
+                                  <div style={{ fontSize: '1.75rem', fontWeight: '800', color: '#0f172a', lineHeight: 1 }}>
+                                    {card.totalLabel}
+                                  </div>
+                                  <div style={{ fontSize: '0.74rem', fontWeight: '600', color: '#64748b', marginTop: '4px' }}>
+                                    {card.subLabel}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', flex: 1, minWidth: '185px' }}>
+                                {card.items.map((item) => (
+                                  <div key={item.label} style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                                    <span style={{ width: '10px', height: '10px', borderRadius: card.dotRadius, background: item.color, marginTop: '5px', flexShrink: 0 }} />
+                                    <div>
+                                      <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>{item.label}</div>
+                                      <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a' }}>
+                                        {item.text}
+                                      </div>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+
+                        {/* Weekly Attendance Trend Bar Chart Card */}
                         <div
-                          key={card.key}
                           className="glass-panel"
                           style={{
                             background: '#ffffff',
@@ -5235,293 +5203,218 @@ export default function FacultyDashboard({
                             boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
                             display: 'flex',
                             flexDirection: 'column',
-                            justifyContent: 'flex-start',
+                            justifyContent: 'space-between',
                             boxSizing: 'border-box'
                           }}
                         >
-                          <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#0f172a', margin: '0 0 18px 0' }}>
-                            {card.title}
+                          <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#0f172a', margin: '0 0 22px 0' }}>
+                            Weekly Attendance Trend
                           </h4>
 
-                          <div style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: '24px',
-                            flexWrap: 'wrap',
-                            width: '100%',
-                            flex: 1
-                          }}>
-                            <div style={{ position: 'relative', width: '160px', height: '160px', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto', flexShrink: 0 }}>
-                              <svg viewBox="0 0 140 140" style={{ width: '156px', height: '156px', transform: 'rotate(-90deg)' }}>
-                                <circle cx="70" cy="70" r={radius} fill="none" stroke="#f1f5f9" strokeWidth="18" />
-                                {card.segments.map((seg) => (
-                                  seg.value > 0 ? (
-                                    <circle
-                                      key={seg.label}
-                                      cx="70"
-                                      cy="70"
-                                      r={radius}
-                                      fill="none"
-                                      stroke={seg.color}
-                                      strokeWidth="18"
-                                      strokeDasharray={seg.strokeDasharray}
-                                      strokeDashoffset={seg.strokeDashoffset}
-                                      style={{ transition: 'stroke-dasharray 0.5s ease' }}
-                                    />
-                                  ) : null
-                                ))}
-                              </svg>
-                              <div style={{ position: 'absolute', textAlign: 'center', pointerEvents: 'none' }}>
-                                <div style={{ fontSize: '1.75rem', fontWeight: '800', color: '#0f172a', lineHeight: 1 }}>
-                                  {card.totalLabel}
+                          <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
+                            <div style={{ position: 'relative', height: '150px', display: 'flex', alignItems: 'flex-end', justifyContent: 'space-around', paddingLeft: '44px' }}>
+                              {['100%', '75%', '50%', '25%', '0%'].map((lvl, idx) => (
+                                <div
+                                  key={lvl}
+                                  style={{
+                                    position: 'absolute',
+                                    left: 0,
+                                    right: 0,
+                                    top: `${idx * 25}%`,
+                                    transform: 'translateY(-50%)',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    pointerEvents: 'none'
+                                  }}
+                                >
+                                  <span style={{ fontSize: '0.73rem', fontWeight: '500', color: '#94a3b8', width: '36px', textAlign: 'right', paddingRight: '8px' }}>
+                                    {lvl}
+                                  </span>
+                                  <div style={{ flex: 1, borderTop: idx === 4 ? '1px solid #e2e8f0' : '1px dashed #e2e8f0' }} />
                                 </div>
-                                <div style={{ fontSize: '0.74rem', fontWeight: '600', color: '#64748b', marginTop: '4px' }}>
-                                  {card.subLabel}
-                                </div>
-                              </div>
-                            </div>
+                              ))}
 
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', flex: 1, minWidth: '185px' }}>
-                              {card.items.map((item) => (
-                                <div key={item.label} style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-                                  <span style={{ width: '10px', height: '10px', borderRadius: card.dotRadius, background: item.color, marginTop: '5px', flexShrink: 0 }} />
-                                  <div>
-                                    <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>{item.label}</div>
-                                    <div style={{ fontSize: '0.98rem', fontWeight: '700', color: '#0f172a' }}>
-                                      {item.text}
-                                    </div>
-                                  </div>
+                              {weeklyData.map((d) => (
+                                <div
+                                  key={d.day}
+                                  style={{
+                                    position: 'relative',
+                                    height: '100%',
+                                    width: '44px',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    alignItems: 'center',
+                                    justifyContent: 'flex-end',
+                                    zIndex: 1
+                                  }}
+                                >
+                                  <span
+                                    style={{
+                                      position: 'absolute',
+                                      bottom: `calc(${d.pct}% + 5px)`,
+                                      fontSize: '0.74rem',
+                                      fontWeight: '700',
+                                      color: '#0f172a',
+                                      whiteSpace: 'nowrap'
+                                    }}
+                                  >
+                                    {d.pct}%
+                                  </span>
+                                  <div
+                                    style={{
+                                      width: '26px',
+                                      height: `${d.pct}%`,
+                                      background: 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%)',
+                                      borderRadius: '5px 5px 0 0',
+                                      transition: 'height 0.4s ease'
+                                    }}
+                                  />
                                 </div>
                               ))}
                             </div>
-                          </div>
-                        </div>
-                      ))}
 
-                      {/* Weekly Attendance Trend Bar Chart Card */}
-                      <div
-                        className="glass-panel"
-                        style={{
-                          background: '#ffffff',
-                          border: '1.5px solid #e2e8f0',
-                          borderRadius: '16px',
-                          padding: '24px 28px',
-                          boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          justifyContent: 'space-between',
-                          boxSizing: 'border-box'
-                        }}
-                      >
-                        <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#0f172a', margin: '0 0 22px 0' }}>
-                          Weekly Attendance Trend
-                        </h4>
-
-                        <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
-                          <div style={{ position: 'relative', height: '150px', display: 'flex', alignItems: 'flex-end', justifyContent: 'space-around', paddingLeft: '44px' }}>
-                            {['100%', '75%', '50%', '25%', '0%'].map((lvl, idx) => (
-                              <div
-                                key={lvl}
-                                style={{
-                                  position: 'absolute',
-                                  left: 0,
-                                  right: 0,
-                                  top: `${idx * 25}%`,
-                                  transform: 'translateY(-50%)',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  pointerEvents: 'none'
-                                }}
-                              >
-                                <span style={{ fontSize: '0.73rem', fontWeight: '500', color: '#94a3b8', width: '36px', textAlign: 'right', paddingRight: '8px' }}>
-                                  {lvl}
-                                </span>
-                                <div style={{ flex: 1, borderTop: idx === 4 ? '1px solid #e2e8f0' : '1px dashed #e2e8f0' }} />
-                              </div>
-                            ))}
-
-                            {weeklyData.map((d) => (
-                              <div
-                                key={d.day}
-                                style={{
-                                  position: 'relative',
-                                  height: '100%',
-                                  width: '44px',
-                                  display: 'flex',
-                                  flexDirection: 'column',
-                                  alignItems: 'center',
-                                  justifyContent: 'flex-end',
-                                  zIndex: 1
-                                }}
-                              >
+                            <div style={{ display: 'flex', justifyContent: 'space-around', paddingLeft: '44px', marginTop: '8px' }}>
+                              {weeklyData.map((d) => (
                                 <span
+                                  key={d.day}
                                   style={{
-                                    position: 'absolute',
-                                    bottom: `calc(${d.pct}% + 5px)`,
-                                    fontSize: '0.74rem',
-                                    fontWeight: '700',
-                                    color: '#0f172a',
-                                    whiteSpace: 'nowrap'
+                                    width: '44px',
+                                    textAlign: 'center',
+                                    fontSize: '0.78rem',
+                                    fontWeight: '600',
+                                    color: '#64748b'
                                   }}
                                 >
-                                  {d.pct}%
+                                  {d.day}
                                 </span>
-                                <div
-                                  style={{
-                                    width: '26px',
-                                    height: `${d.pct}%`,
-                                    background: 'linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%)',
-                                    borderRadius: '5px 5px 0 0',
-                                    transition: 'height 0.4s ease'
-                                  }}
-                                />
-                              </div>
-                            ))}
+                              ))}
+                            </div>
                           </div>
 
-                          <div style={{ display: 'flex', justifyContent: 'space-around', paddingLeft: '44px', marginTop: '8px' }}>
-                            {weeklyData.map((d) => (
-                              <span
-                                key={d.day}
-                                style={{
-                                  width: '44px',
-                                  textAlign: 'center',
-                                  fontSize: '0.78rem',
-                                  fontWeight: '600',
-                                  color: '#64748b'
-                                }}
-                              >
-                                {d.day}
-                              </span>
-                            ))}
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', marginTop: '14px' }}>
+                            <span style={{ width: '10px', height: '10px', background: '#2563eb', borderRadius: '2px' }} />
+                            <span style={{ fontSize: '0.8rem', fontWeight: '600', color: '#475569' }}>Attendance %</span>
                           </div>
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', marginTop: '14px' }}>
-                          <span style={{ width: '10px', height: '10px', background: '#2563eb', borderRadius: '2px' }} />
-                          <span style={{ fontSize: '0.8rem', fontWeight: '600', color: '#475569' }}>Attendance %</span>
-                        </div>
-                      </div>
-
-                      {/* Class-wise Attendance Table Card */}
-                      <div
-                        className="glass-panel"
-                        style={{
-                          background: '#ffffff',
-                          border: '1.5px solid #e2e8f0',
-                          borderRadius: '16px',
-                          padding: '24px 28px',
-                          boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          boxSizing: 'border-box'
-                        }}
-                      >
-                        <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#0f172a', margin: '0 0 18px 0' }}>
-                          Class-wise Attendance
-                        </h4>
-
-                        <div style={{ borderRadius: '10px', overflowX: 'auto' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>
-                            <thead>
-                              <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
-                                <th style={{ textAlign: 'left', padding: '11px 14px', fontWeight: '600', color: '#475569' }}>Class</th>
-                                <th style={{ textAlign: 'center', padding: '11px 14px', fontWeight: '600', color: '#475569' }}>Total Students</th>
-                                <th style={{ textAlign: 'right', padding: '11px 14px', fontWeight: '600', color: '#475569' }}>Attendance Rate</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {classData.length > 0 ? (
-                                classData.map((cls, idx) => (
-                                  <tr key={cls.name} style={{ borderBottom: idx < classData.length - 1 ? '1px solid #f1f5f9' : 'none' }}>
-                                    <td style={{ padding: '12px 14px', fontWeight: '600', color: '#0f172a', whiteSpace: 'nowrap' }}>{cls.name}</td>
-                                    <td style={{ padding: '12px 14px', textAlign: 'center', fontWeight: '600', color: '#334155' }}>{cls.count}</td>
-                                    <td style={{ padding: '12px 14px', textAlign: 'right' }}>
-                                      <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: '10px' }}>
-                                        <span style={{ fontWeight: '700', color: '#0f172a', minWidth: '52px', textAlign: 'right' }}>
-                                          {cls.rate.toFixed(2)}%
-                                        </span>
-                                        <div style={{ width: '68px', height: '7px', background: '#e2e8f0', borderRadius: '999px', overflow: 'hidden', flexShrink: 0 }}>
-                                          <div
-                                            style={{
-                                              width: `${Math.max(0, Math.min(100, cls.rate))}%`,
-                                              height: '100%',
-                                              background: '#2563eb',
-                                              borderRadius: '999px',
-                                              transition: 'width 0.4s ease'
-                                            }}
-                                          />
-                                        </div>
-                                      </div>
-                                    </td>
-                                  </tr>
-                                ))
-                              ) : (
-                                <tr>
-                                  <td colSpan={3} style={{ padding: '20px 14px', textAlign: 'center', color: '#64748b', fontWeight: '500' }}>
-                                    No assigned semester attendance records found
-                                  </td>
-                                </tr>
-                              )}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Daily Summary (Today), Monthly Report & Attendance Analytics Cards */}
-                    <div className="admin-reports-summary-cards-container" style={{ marginTop: '20px', width: '100%' }}>
-                      {periodCards.map((pCard) => (
+                        {/* Class-wise Attendance Table Card */}
                         <div
-                          key={pCard.key}
                           className="glass-panel"
                           style={{
                             background: '#ffffff',
                             border: '1.5px solid #e2e8f0',
                             borderRadius: '16px',
-                            padding: '22px 24px',
+                            padding: '24px 28px',
                             boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
                             display: 'flex',
                             flexDirection: 'column',
-                            justifyContent: 'space-between',
                             boxSizing: 'border-box'
                           }}
                         >
-                          <h4 style={{ fontSize: '1.02rem', fontWeight: '700', color: '#0f172a', margin: '0 0 18px 0' }}>
-                            {pCard.title}
+                          <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#0f172a', margin: '0 0 18px 0' }}>
+                            Class-wise Attendance
                           </h4>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                            <div style={{
-                              background: '#eff6ff',
-                              padding: '13px',
-                              borderRadius: '14px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              flexShrink: 0
-                            }}>
-                              {pCard.icon === 'trending'
-                                ? <TrendingUp size={30} color="#2563eb" strokeWidth={2.2} />
-                                : <Calendar size={30} color="#2563eb" strokeWidth={2.2} />}
-                            </div>
 
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flex: 1, gap: '6px' }}>
-                              {pCard.metrics.map((m, mIdx) => (
-                                <React.Fragment key={m.label}>
-                                  {mIdx > 0 && <div style={{ width: '1px', height: '38px', background: '#e2e8f0' }} />}
-                                  <div style={{ textAlign: 'center', flex: 1 }}>
-                                    <div style={{ fontSize: '0.75rem', fontWeight: '600', color: '#64748b', marginBottom: '4px', whiteSpace: 'nowrap' }}>{m.label}</div>
-                                    <div style={{ fontSize: '1.25rem', fontWeight: '800', color: m.color }}>{m.value}</div>
-                                  </div>
-                                </React.Fragment>
-                              ))}
-                            </div>
+                          <div style={{ borderRadius: '10px', overflowX: 'auto' }}>
+                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>
+                              <thead>
+                                <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                                  <th style={{ textAlign: 'left', padding: '11px 14px', fontWeight: '600', color: '#475569' }}>Class</th>
+                                  <th style={{ textAlign: 'center', padding: '11px 14px', fontWeight: '600', color: '#475569' }}>Total Students</th>
+                                  <th style={{ textAlign: 'right', padding: '11px 14px', fontWeight: '600', color: '#475569' }}>Attendance Rate</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {classData.length > 0 ? (
+                                  classData.map((cls, idx) => (
+                                    <tr key={cls.name} style={{ borderBottom: idx < classData.length - 1 ? '1px solid #f1f5f9' : 'none' }}>
+                                      <td style={{ padding: '12px 14px', fontWeight: '600', color: '#0f172a', whiteSpace: 'nowrap' }}>{cls.name}</td>
+                                      <td style={{ padding: '12px 14px', textAlign: 'center', fontWeight: '600', color: '#334155' }}>{cls.count}</td>
+                                      <td style={{ padding: '12px 14px', textAlign: 'right' }}>
+                                        <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: '10px' }}>
+                                          <span style={{ fontWeight: '700', color: '#0f172a', minWidth: '52px', textAlign: 'right' }}>
+                                            {cls.rate.toFixed(2)}%
+                                          </span>
+                                          <div style={{ width: '68px', height: '7px', background: '#e2e8f0', borderRadius: '999px', overflow: 'hidden', flexShrink: 0 }}>
+                                            <div
+                                              style={{
+                                                width: `${Math.max(0, Math.min(100, cls.rate))}%`,
+                                                height: '100%',
+                                                background: '#2563eb',
+                                                borderRadius: '999px',
+                                                transition: 'width 0.4s ease'
+                                              }}
+                                            />
+                                          </div>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  ))
+                                ) : (
+                                  <tr>
+                                    <td colSpan={3} style={{ padding: '20px 14px', textAlign: 'center', color: '#64748b', fontWeight: '500' }}>
+                                      No assigned semester attendance records found
+                                    </td>
+                                  </tr>
+                                )}
+                              </tbody>
+                            </table>
                           </div>
                         </div>
-                      ))}
-                    </div>
-                  </>
+                      </div>
+
+                      {/* Daily Summary (Today), Monthly Report & Attendance Analytics Cards */}
+                      <div className="admin-reports-summary-cards-container" style={{ marginTop: '20px', width: '100%' }}>
+                        {periodCards.map((pCard) => (
+                          <div
+                            key={pCard.key}
+                            className="glass-panel"
+                            style={{
+                              background: '#ffffff',
+                              border: '1.5px solid #e2e8f0',
+                              borderRadius: '16px',
+                              padding: '22px 24px',
+                              boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              justifyContent: 'space-between',
+                              boxSizing: 'border-box'
+                            }}
+                          >
+                            <h4 style={{ fontSize: '1.02rem', fontWeight: '700', color: '#0f172a', margin: '0 0 18px 0' }}>
+                              {pCard.title}
+                            </h4>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                              <div style={{
+                                background: '#eff6ff',
+                                padding: '13px',
+                                borderRadius: '14px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexShrink: 0
+                              }}>
+                                {pCard.icon === 'trending'
+                                  ? <TrendingUp size={30} color="#2563eb" strokeWidth={2.2} />
+                                  : <Calendar size={30} color="#2563eb" strokeWidth={2.2} />}
+                              </div>
+
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flex: 1, gap: '6px' }}>
+                                {pCard.metrics.map((m, mIdx) => (
+                                  <React.Fragment key={m.label}>
+                                    {mIdx > 0 && <div style={{ width: '1px', height: '38px', background: '#e2e8f0' }} />}
+                                    <div style={{ textAlign: 'center', flex: 1 }}>
+                                      <div style={{ fontSize: '0.75rem', fontWeight: '600', color: '#64748b', marginBottom: '4px', whiteSpace: 'nowrap' }}>{m.label}</div>
+                                      <div style={{ fontSize: '1.25rem', fontWeight: '800', color: m.color }}>{m.value}</div>
+                                    </div>
+                                  </React.Fragment>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </>
                   );
                 })()}
 
@@ -6298,143 +6191,28 @@ export default function FacultyDashboard({
               <div style={styles.tabPanel}>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '24px', maxWidth: '1000px', margin: '0 auto', width: '100%' }}>
 
-                  {/* CARD 1: UPDATE PROFILE DETAILS */}
-                  <div className="glass-panel" style={{ padding: isMobile ? '20px 16px' : '30px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '14px' }}>
-                      <div style={{ background: 'rgba(59, 130, 246, 0.15)', padding: '10px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <User size={24} color="#3b82f6" />
-                      </div>
-                      <div>
-                        <h3 style={{ ...styles.cardTitle, margin: 0 }}>Faculty Profile</h3>
-                        <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, marginTop: '4px' }}>Update account identity and details</p>
-                      </div>
-                    </div>
-
-                    {profileMessage.text && (
-                      <div style={{
-                        ...styles.statusAlert,
-                        ...(profileMessage.type === 'success' ? styles.statusSuccess : styles.statusDanger),
-                        marginBottom: '5px'
-                      }}>
-                        {profileMessage.text}
-                      </div>
-                    )}
-
-                    <form onSubmit={handleUpdateProfile} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                      <div style={styles.formGroup}>
-                        <label style={styles.formLabel}>Role & Status</label>
-                        <div>
-                          <span className="status-badge success" style={{ fontSize: '0.85rem', padding: '6px 12px', display: 'inline-block', fontWeight: 'bold' }}>
-                            {activeUser?.hasAdminAccess || user?.hasAdminAccess ? 'Administrator (Active)' : 'Faculty (Active)'}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div style={styles.formGroup}>
-                        <label style={styles.formLabel}>Full Name</label>
-                        <input
-                          type="text"
-                          className="glass-input"
-                          placeholder="Enter Faculty Name"
-                          value={profileForm.name}
-                          onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
-                          required
-                        />
-                      </div>
-
-                      <div style={styles.formGroup}>
-                        <label style={styles.formLabel}>Email Address</label>
-                        <input
-                          type="email"
-                          className="glass-input"
-                          placeholder="Enter Faculty Email Address"
-                          value={profileForm.email}
-                          onChange={(e) => setProfileForm({ ...profileForm, email: e.target.value.toLowerCase() })}
-                          required
-                        />
-                      </div>
-
-                      <div style={styles.formGroup}>
-                        <label style={styles.formLabel}>Mobile Number</label>
-                        <input
-                          type="tel"
-                          className="glass-input"
-                          placeholder="Enter Faculty Mobile Number"
-                          value={profileForm.mobile}
-                          onChange={(e) => setProfileForm({ ...profileForm, mobile: e.target.value })}
-                        />
-                      </div>
-
-                      <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: '10px' }} disabled={profileLoading}>
-                        {profileLoading ? 'Saving Changes...' : 'Save Profile Details'}
-                      </button>
-                    </form>
-                  </div>
-
-                  {/* CARD 2: CHANGE PASSWORD */}
-                  <div className="glass-panel" style={{ padding: isMobile ? '20px 16px' : '30px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '14px' }}>
-                      <div style={{ background: 'rgba(147, 51, 234, 0.15)', padding: '10px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <KeyRound size={24} color="#9333ea" />
-                      </div>
-                      <div>
-                        <h3 style={{ ...styles.cardTitle, margin: 0 }}>Change Password</h3>
-                        <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, marginTop: '4px' }}>Manage security and credentials</p>
-                      </div>
-                    </div>
-
-                    {settingsMessage.text && (
-                      <div style={{
-                        ...styles.statusAlert,
-                        ...(settingsMessage.type === 'success' ? styles.statusSuccess : styles.statusDanger),
-                        marginBottom: '5px'
-                      }}>
-                        {settingsMessage.text}
-                      </div>
-                    )}
-
-                    <form onSubmit={handlePasswordChangeSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                      <div style={styles.formGroup}>
-                        <label style={styles.formLabel}>Current Password</label>
-                        <input
-                          type="password"
-                          className="glass-input"
-                          placeholder="Enter current password"
-                          value={changePasswordForm.currentPassword}
-                          onChange={(e) => setChangePasswordForm({ ...changePasswordForm, currentPassword: e.target.value })}
-                          required
-                        />
-                      </div>
-
-                      <div style={styles.formGroup}>
-                        <label style={styles.formLabel}>New Password</label>
-                        <input
-                          type="password"
-                          className="glass-input"
-                          placeholder="Enter new password"
-                          value={changePasswordForm.newPassword}
-                          onChange={(e) => setChangePasswordForm({ ...changePasswordForm, newPassword: e.target.value })}
-                          required
-                        />
-                      </div>
-
-                      <div style={styles.formGroup}>
-                        <label style={styles.formLabel}>Confirm New Password</label>
-                        <input
-                          type="password"
-                          className="glass-input"
-                          placeholder="Confirm new password"
-                          value={changePasswordForm.confirmPassword}
-                          onChange={(e) => setChangePasswordForm({ ...changePasswordForm, confirmPassword: e.target.value })}
-                          required
-                        />
-                      </div>
-
-                      <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: '10px' }} disabled={settingsLoading}>
-                        {settingsLoading ? 'Updating...' : 'Update Password'}
-                      </button>
-                    </form>
-                  </div>
+                  <ProfileSettingsPanel
+                    user={activeUser || user}
+                    token={token}
+                    theme={theme}
+                    showToast={showToast}
+                    roleLabel={activeUser?.hasAdminAccess || user?.hasAdminAccess ? 'Administrator' : 'Faculty'}
+                    isFaculty={true}
+                    isMobile={isMobile}
+                    styles={styles}
+                    onProfileSynced={(updatedUser, updatedToken) => {
+                      if (onUpdateUser) {
+                        onUpdateUser(updatedUser, updatedToken);
+                      } else {
+                        if (updatedUser) localStorage.setItem('attendance_user', JSON.stringify(updatedUser));
+                        if (updatedToken) localStorage.setItem('attendance_token', updatedToken);
+                      }
+                      if (updatedUser) {
+                        setFetchedFacultyUser(updatedUser);
+                      }
+                      fetchMyProfile(updatedToken);
+                    }}
+                  />
 
                   {/* CARD 3: THEME SETTINGS (DARK / LIGHT MODE) */}
                   <div className="glass-panel" style={{ padding: isMobile ? '20px 16px' : '30px', display: 'flex', flexDirection: 'column', gap: '18px', gridColumn: '1 / -1' }}>

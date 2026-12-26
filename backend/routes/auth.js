@@ -20,6 +20,17 @@ const {
   revokeTokensForSubject,
   isTokenRevoked
 } = require('../utils/tokenRevocation');
+const {
+  issueSettingsOtp,
+  verifyAndConsumeSettingsOtp
+} = require('../utils/emailOtpStore');
+
+const settingsOtpRateLimiter = createRateLimitMiddleware({
+  windowMs: 10 * 60 * 1000,
+  maxRequests: 15,
+  keyPrefix: 'settings_otp_ip',
+  message: 'Too many OTP requests. Please wait a few minutes before requesting another code.'
+});
 
 const loginIpRateLimiter = createRateLimitMiddleware({
   windowMs: 5 * 60 * 1000,
@@ -388,11 +399,11 @@ function buildStudentJwtPayload(studentUser) {
 }
 
 /** Signs a JWT stamped with millisecond issuance precision for immediate password-change revocation. */
-function signJwtToken(payload, expiresIn = '24h') {
+function signJwtToken(payload, expiresIn = '24h', minIssuedAtMs = 0) {
   return jwt.sign(
     {
       ...payload,
-      tokenIssuedAtMs: Date.now()
+      tokenIssuedAtMs: Math.max(Date.now(), Number(minIssuedAtMs) || 0)
     },
     JWT_SECRET,
     { expiresIn }
@@ -1146,40 +1157,286 @@ const authenticateJWT = (req, res, next) => {
   }
 };
 
-// Change password (Admin & Student support)
-router.post('/change-password', authenticateJWT, async (req, res) => {
-  const { currentPassword, newPassword } = req.body;
+const isValidEmailAddress = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '').trim());
 
-  if (!currentPassword || !newPassword) {
-    return res.status(400).json({ error: 'Current password and new password are required' });
+const resolvePrimaryAdminForSettings = async (reqUser, override) => {
+  let { data: admin } = await supabase.from('admin').select('*').eq('id', reqUser.id).maybeSingle();
+  if (!admin && reqUser.email) {
+    const byEmail = await supabase.from('admin').select('*').eq('email', String(reqUser.email).trim().toLowerCase()).maybeSingle();
+    admin = byEmail.data;
+  }
+  if (!admin && override?.email) {
+    const byOverride = await supabase.from('admin').select('*').eq('email', String(override.email).trim().toLowerCase()).maybeSingle();
+    admin = byOverride.data;
+  }
+  if (!admin) {
+    const firstAdmin = await supabase.from('admin').select('*').limit(1).maybeSingle();
+    admin = firstAdmin.data;
+  }
+  return admin;
+};
+
+const resolveFacultyForSettings = async (reqUser) => {
+  let { data: faculty } = await supabase.from('faculty').select('*').eq('id', reqUser.id).maybeSingle();
+  if (!faculty && reqUser.faculty_id) {
+    const byFacId = await supabase.from('faculty').select('*').eq('id', reqUser.faculty_id).maybeSingle();
+    faculty = byFacId.data;
+  }
+  if (!faculty && reqUser.email) {
+    const safeEmail = toSafeFilterValue(String(reqUser.email).trim().toLowerCase());
+    const byEmail = await supabase.from('faculty').select('*').or(`email.eq.${safeEmail},username.eq.${safeEmail}`).maybeSingle();
+    faculty = byEmail.data;
+  }
+  return faculty;
+};
+
+const checkAdminEmailConflict = async (cleanAdminEmail, adminRow, override) => {
+  const { data: existingAdmin } = await supabase
+    .from('admin')
+    .select('id')
+    .eq('email', cleanAdminEmail)
+    .maybeSingle();
+
+  if (existingAdmin && (!adminRow || String(existingAdmin.id) !== String(adminRow.id))) {
+    return 'Email address is already in use by another admin account';
+  }
+
+  const safeCleanAdminEmail = toSafeFilterValue(cleanAdminEmail);
+  const { data: matchingFacs } = await supabase
+    .from('faculty')
+    .select('*')
+    .or(`email.eq.${safeCleanAdminEmail},username.eq.${safeCleanAdminEmail}`);
+  const conflictingFac = (matchingFacs || []).find(f => !isPrimaryAdminFacultyRow(f, override));
+  if (conflictingFac) {
+    return 'Email address is already in use by another faculty account';
+  }
+  return null;
+};
+
+const checkFacultyEmailConflict = async (cleanEmail, currentFac, override) => {
+  if (!isPrimaryAdminFacultyRow(currentFac, override)) {
+    const overrideEmail = override?.email ? String(override.email).trim().toLowerCase() : '';
+    if (overrideEmail && cleanEmail === overrideEmail) {
+      return 'Email address is already in use by admin account';
+    }
+    const { data: adminConflict } = await supabase
+      .from('admin')
+      .select('id')
+      .eq('email', cleanEmail)
+      .maybeSingle();
+    if (adminConflict) {
+      return 'Email address is already in use by admin account';
+    }
+  }
+
+  const safeNewEmail = toSafeFilterValue(cleanEmail);
+  const { data: existingFac } = await supabase
+    .from('faculty')
+    .select('id')
+    .or(`email.eq.${safeNewEmail},username.eq.${safeNewEmail}`)
+    .maybeSingle();
+
+  if (existingFac && String(existingFac.id) !== String(currentFac.id)) {
+    return 'Email address is already in use by another faculty account';
+  }
+  return null;
+};
+
+// Send 4-digit Gmail OTP for Admin / Faculty Settings actions (Email Change, Phone Change, Password Change, or Password Reset)
+router.post('/send-settings-otp', authenticateJWT, settingsOtpRateLimiter, async (req, res) => {
+  const { purpose, newEmail, newPhone, currentPassword, newPassword } = req.body || {};
+
+  if (purpose !== 'email_change' && purpose !== 'phone_change' && purpose !== 'password_change' && purpose !== 'password_reset') {
+    return res.status(400).json({ error: 'Invalid OTP purpose.' });
+  }
+
+  try {
+    const override = await fetchAdminOverride();
+    const isPrimaryAdmin = Boolean(req.user.role === 'admin' && (!req.user.isFacultyUser || req.user.isPrimaryAdmin));
+    const isFacultyActor = Boolean(!isPrimaryAdmin && (req.user.role === 'faculty' || req.user.isFacultyUser || req.user.hasFacultyAccess));
+
+    if (!isPrimaryAdmin && !isFacultyActor) {
+      return res.status(403).json({ error: 'Gmail OTP verification via Settings is only available for Admin and Faculty accounts.' });
+    }
+
+    let subjectKey = '';
+    let currentEmail = '';
+    let currentPhone = '';
+    let recipientName = req.user.name || 'User';
+    let storedHash = '';
+    let adminRow = null;
+    let facultyRow = null;
+
+    if (isPrimaryAdmin) {
+      adminRow = await resolvePrimaryAdminForSettings(req.user, override);
+      storedHash = override?.passwordHash || adminRow?.password || '';
+      currentEmail = String(override?.email || adminRow?.email || req.user.email || '').trim().toLowerCase();
+      currentPhone = String(override?.mobile !== undefined ? override.mobile : (adminRow?.mobile || req.user.mobile || '')).trim();
+      recipientName = override?.name || adminRow?.name || req.user.name || 'Administrator';
+      subjectKey = 'admin:primary';
+    } else {
+      facultyRow = await resolveFacultyForSettings(req.user);
+      if (!facultyRow) {
+        return res.status(404).json({ error: 'Faculty account not found' });
+      }
+      storedHash = facultyRow.password || '';
+      currentEmail = String(facultyRow.email || facultyRow.username || req.user.email || '').trim().toLowerCase();
+      currentPhone = String(facultyRow.mobile || req.user.mobile || '').trim();
+      recipientName = facultyRow.name || req.user.name || 'Faculty';
+      subjectKey = `faculty:${String(facultyRow.id)}`;
+    }
+
+    if (!isValidEmailAddress(currentEmail)) {
+      return res.status(400).json({ error: 'A valid current Gmail address is not configured on this account.' });
+    }
+
+    if (purpose === 'email_change') {
+      const cleanNewEmail = String(newEmail || '').trim().toLowerCase();
+      if (!isValidEmailAddress(cleanNewEmail)) {
+        return res.status(400).json({ error: 'Please enter a valid new Gmail address first.' });
+      }
+      if (cleanNewEmail === currentEmail) {
+        return res.status(400).json({ error: 'New email matches your current email. No OTP required.' });
+      }
+
+      const conflictError = isPrimaryAdmin
+        ? await checkAdminEmailConflict(cleanNewEmail, adminRow, override)
+        : await checkFacultyEmailConflict(cleanNewEmail, facultyRow, override);
+
+      if (conflictError) {
+        return res.status(400).json({ error: conflictError });
+      }
+
+      const result = await issueSettingsOtp({
+        subjectKey,
+        purpose: 'email_change',
+        targetEmail: currentEmail,
+        recipientName,
+        pendingEmail: cleanNewEmail
+      });
+
+      return res.json({
+        success: true,
+        ...result,
+        message: `4-digit verification OTP sent to your current Gmail (${result.sentTo}).`
+      });
+    }
+
+    if (purpose === 'phone_change') {
+      const cleanNewPhone = String(newPhone || '').trim();
+      const digitsOnly = cleanNewPhone.replace(/\D/g, '');
+      if (!cleanNewPhone || digitsOnly.length < 7) {
+        return res.status(400).json({ error: 'Please enter a valid new mobile number.' });
+      }
+      if (cleanNewPhone === currentPhone) {
+        return res.status(400).json({ error: 'New phone number matches your current phone number.' });
+      }
+
+      const result = await issueSettingsOtp({
+        subjectKey,
+        purpose: 'phone_change',
+        targetEmail: currentEmail,
+        recipientName,
+        pendingPhone: cleanNewPhone
+      });
+
+      return res.json({
+        success: true,
+        ...result,
+        message: `4-digit phone verification OTP sent to your registered Gmail (${result.sentTo}).`
+      });
+    }
+
+    // purpose === 'password_reset' (Forget Password inside authenticated Settings)
+    if (purpose === 'password_reset') {
+      const result = await issueSettingsOtp({
+        subjectKey,
+        purpose: 'password_reset',
+        targetEmail: currentEmail,
+        recipientName
+      });
+
+      return res.json({
+        success: true,
+        ...result,
+        message: `4-digit password reset OTP sent to your registered Gmail (${result.sentTo}).`
+      });
+    }
+
+    // purpose === 'password_change'
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ error: 'Current password and new password are required before requesting OTP.' });
+    }
+    if (!storedHash || !bcrypt.compareSync(currentPassword, storedHash)) {
+      return res.status(400).json({ error: 'Incorrect current password' });
+    }
+
+    const result = await issueSettingsOtp({
+      subjectKey,
+      purpose: 'password_change',
+      targetEmail: currentEmail,
+      recipientName
+    });
+
+    return res.json({
+      success: true,
+      ...result,
+      message: `4-digit verification OTP sent to your registered Gmail (${result.sentTo}).`
+    });
+  } catch (err) {
+    console.error('Send settings OTP error:', err);
+    return res.status(err.statusCode || 500).json({
+      error: err.message || 'Failed to send verification OTP.',
+      ...(err.retryAfterSeconds ? { retryAfterSeconds: err.retryAfterSeconds } : {})
+    });
+  }
+});
+
+// Change / Reset password (Admin, Faculty & Student support)
+router.post('/change-password', authenticateJWT, async (req, res) => {
+  const { currentPassword, newPassword, otp, resetWithOtp } = req.body;
+  const isStaffOtpReset = Boolean(resetWithOtp);
+
+  if (!newPassword || (!isStaffOtpReset && !currentPassword)) {
+    return res.status(400).json({
+      error: isStaffOtpReset
+        ? 'New password and verification OTP are required'
+        : 'Current password and new password are required'
+    });
   }
 
   try {
     const override = await fetchAdminOverride();
 
     if (req.user.role === 'admin' && (!req.user.isFacultyUser || req.user.isPrimaryAdmin)) {
-      let { data: admin } = await supabase.from('admin').select('*').eq('id', req.user.id).maybeSingle();
-      if (!admin && req.user.email) {
-        const byEmail = await supabase.from('admin').select('*').eq('email', String(req.user.email).trim().toLowerCase()).maybeSingle();
-        admin = byEmail.data;
-      }
-      if (!admin && override?.email) {
-        const byOverride = await supabase.from('admin').select('*').eq('email', String(override.email).trim().toLowerCase()).maybeSingle();
-        admin = byOverride.data;
-      }
-      if (!admin) {
-        const firstAdmin = await supabase.from('admin').select('*').limit(1).maybeSingle();
-        admin = firstAdmin.data;
-      }
+      const admin = await resolvePrimaryAdminForSettings(req.user, override);
 
       const storedHash = override?.passwordHash || admin?.password;
       if (!storedHash) {
         return res.status(404).json({ error: 'Admin account not found' });
       }
 
-      const isMatch = bcrypt.compareSync(currentPassword, storedHash);
-      if (!isMatch) {
-        return res.status(400).json({ error: 'Incorrect current password' });
+      if (!isStaffOtpReset) {
+        const isMatch = bcrypt.compareSync(currentPassword, storedHash);
+        if (!isMatch) {
+          return res.status(400).json({ error: 'Incorrect current password' });
+        }
+      }
+
+      if (!otp || !String(otp).trim()) {
+        return res.status(400).json({
+          error: 'Please enter the 4-digit OTP sent to your registered Gmail to update your password.',
+          otpRequired: true
+        });
+      }
+
+      const otpCheck = await verifyAndConsumeSettingsOtp({
+        subjectKey: 'admin:primary',
+        purpose: isStaffOtpReset ? 'password_reset' : 'password_change',
+        otp
+      });
+      if (!otpCheck.ok) {
+        return res.status(400).json({ error: otpCheck.error, otpRequired: true });
       }
 
       const hashedNewPassword = bcrypt.hashSync(newPassword, 10);
@@ -1205,26 +1462,41 @@ router.post('/change-password', authenticateJWT, async (req, res) => {
       }
       await revokeTokensForSubject(Array.from(new Set(adminRevokeKeys)));
 
-      res.json({ message: 'Password updated successfully' });
+      const freshTokenPayload = { ...req.user };
+      delete freshTokenPayload.iat;
+      delete freshTokenPayload.exp;
+      delete freshTokenPayload.tokenIssuedAtMs;
+      const freshToken = signJwtToken(freshTokenPayload, '24h', Date.now() + 2);
+
+      res.json({ message: 'Password updated successfully', token: freshToken });
 
     } else if (req.user.role === 'faculty' || (req.user.role === 'admin' && req.user.isFacultyUser)) {
-      let { data: faculty } = await supabase.from('faculty').select('*').eq('id', req.user.id).maybeSingle();
-      if (!faculty && req.user.faculty_id) {
-        const byFacId = await supabase.from('faculty').select('*').eq('id', req.user.faculty_id).maybeSingle();
-        faculty = byFacId.data;
-      }
-      if (!faculty && req.user.email) {
-        const cleanEmail = String(req.user.email).trim().toLowerCase();
-        const byEmail = await supabase.from('faculty').select('*').or(`email.eq.${cleanEmail},username.eq.${cleanEmail}`).maybeSingle();
-        faculty = byEmail.data;
-      }
+      const faculty = await resolveFacultyForSettings(req.user);
       if (!faculty) {
         return res.status(404).json({ error: 'Faculty account not found' });
       }
 
-      const isMatch = bcrypt.compareSync(currentPassword, faculty.password);
-      if (!isMatch) {
-        return res.status(400).json({ error: 'Incorrect current password' });
+      if (!isStaffOtpReset) {
+        const isMatch = bcrypt.compareSync(currentPassword, faculty.password);
+        if (!isMatch) {
+          return res.status(400).json({ error: 'Incorrect current password' });
+        }
+      }
+
+      if (!otp || !String(otp).trim()) {
+        return res.status(400).json({
+          error: 'Please enter the 4-digit OTP sent to your registered Gmail to update your password.',
+          otpRequired: true
+        });
+      }
+
+      const otpCheck = await verifyAndConsumeSettingsOtp({
+        subjectKey: `faculty:${String(faculty.id)}`,
+        purpose: isStaffOtpReset ? 'password_reset' : 'password_change',
+        otp
+      });
+      if (!otpCheck.ok) {
+        return res.status(400).json({ error: otpCheck.error, otpRequired: true });
       }
 
       const hashedNewPassword = bcrypt.hashSync(newPassword, 10);
@@ -1234,9 +1506,14 @@ router.post('/change-password', authenticateJWT, async (req, res) => {
       }).eq('id', faculty.id);
 
       await revokeTokensForSubject(`faculty:${String(faculty.id)}`);
-      notifyChange('FACULTY_CHANGED', { action: 'password_update', facultyId: faculty.id });
 
-      res.json({ message: 'Password updated successfully' });
+      const freshTokenPayload = { ...req.user };
+      delete freshTokenPayload.iat;
+      delete freshTokenPayload.exp;
+      delete freshTokenPayload.tokenIssuedAtMs;
+      const freshToken = signJwtToken(freshTokenPayload, '24h', Date.now() + 2);
+
+      res.json({ message: 'Password updated successfully', token: freshToken });
 
     } else if (req.user.role === 'student') {
       const { data: student } = await supabase.from('students').select('*').eq('id', req.user.id).maybeSingle();
@@ -1270,7 +1547,7 @@ router.post('/change-password', authenticateJWT, async (req, res) => {
 
 // Update profile details (Admin & Faculty support)
 router.post('/update-profile', authenticateJWT, async (req, res) => {
-  const { name, email, mobile } = req.body;
+  const { name, email, mobile, otp } = req.body;
 
   if (!name || !name.trim()) {
     return res.status(400).json({ error: 'Name is required' });
@@ -1285,45 +1562,66 @@ router.post('/update-profile', authenticateJWT, async (req, res) => {
       }
 
       const cleanAdminEmail = email.trim().toLowerCase();
-      const previousEmail = String(override?.email || req.user.email || 'admin@ljcca.edu').trim().toLowerCase();
-
-      // Resolve primary admin row reliably
-      let { data: adminRow } = await supabase.from('admin').select('*').eq('id', req.user.id).maybeSingle();
-      if (!adminRow) {
-        const byPrev = await supabase.from('admin').select('*').eq('email', previousEmail).maybeSingle();
-        adminRow = byPrev.data;
-      }
-      if (!adminRow) {
-        const firstAdmin = await supabase.from('admin').select('*').limit(1).maybeSingle();
-        adminRow = firstAdmin.data;
+      if (!isValidEmailAddress(cleanAdminEmail)) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
       }
 
-      if (cleanAdminEmail !== previousEmail) {
-        const { data: existingAdmin } = await supabase
-          .from('admin')
-          .select('id')
-          .eq('email', cleanAdminEmail)
-          .maybeSingle();
+      const adminRow = await resolvePrimaryAdminForSettings(req.user, override);
+      const previousEmail = String(override?.email || adminRow?.email || req.user.email || 'admin@ljcca.edu').trim().toLowerCase();
+      const previousMobile = String(override?.mobile !== undefined ? override.mobile : (adminRow?.mobile || req.user.mobile || '')).trim();
+      const cleanAdminMobile = mobile !== undefined && mobile !== null ? String(mobile).trim() : '';
+      const isEmailChanged = cleanAdminEmail !== previousEmail;
+      const isMobileChanged = cleanAdminMobile !== previousMobile;
 
-        if (existingAdmin && (!adminRow || String(existingAdmin.id) !== String(adminRow.id))) {
-          return res.status(400).json({ error: 'Email address is already in use by another admin account' });
+      if (isEmailChanged && isMobileChanged) {
+        return res.status(400).json({ error: 'Please update email and phone number separately so each change can be OTP verified.' });
+      }
+
+      if (isEmailChanged) {
+        const conflictError = await checkAdminEmailConflict(cleanAdminEmail, adminRow, override);
+        if (conflictError) {
+          return res.status(400).json({ error: conflictError });
         }
 
-        const safeCleanAdminEmail = toSafeFilterValue(cleanAdminEmail);
-        const { data: matchingFacs } = await supabase
-          .from('faculty')
-          .select('*')
-          .or(`email.eq.${safeCleanAdminEmail},username.eq.${safeCleanAdminEmail}`);
-        const conflictingFac = (matchingFacs || []).find(f => !isPrimaryAdminFacultyRow(f, override));
-        if (conflictingFac) {
-          return res.status(400).json({ error: 'Email address is already in use by another faculty account' });
+        if (!otp || !String(otp).trim()) {
+          return res.status(400).json({
+            error: 'Please enter the 4-digit OTP sent to your current Gmail to change your email address.',
+            otpRequired: true
+          });
+        }
+
+        const otpCheck = await verifyAndConsumeSettingsOtp({
+          subjectKey: 'admin:primary',
+          purpose: 'email_change',
+          otp,
+          expectedPendingEmail: cleanAdminEmail
+        });
+        if (!otpCheck.ok) {
+          return res.status(400).json({ error: otpCheck.error, otpRequired: true });
+        }
+      } else if (isMobileChanged) {
+        if (!otp || !String(otp).trim()) {
+          return res.status(400).json({
+            error: 'Please enter the 4-digit OTP sent to your registered Gmail to change your phone number.',
+            otpRequired: true
+          });
+        }
+
+        const otpCheck = await verifyAndConsumeSettingsOtp({
+          subjectKey: 'admin:primary',
+          purpose: 'phone_change',
+          otp,
+          expectedPendingPhone: cleanAdminMobile
+        });
+        if (!otpCheck.ok) {
+          return res.status(400).json({ error: otpCheck.error, otpRequired: true });
         }
       }
 
       const updatedData = {
         name: name.trim(),
         email: cleanAdminEmail,
-        mobile: mobile ? mobile.trim() : ''
+        mobile: cleanAdminMobile
       };
 
       if (adminRow && adminRow.id) {
@@ -1422,50 +1720,69 @@ router.post('/update-profile', authenticateJWT, async (req, res) => {
       }
 
       const cleanEmail = email.trim().toLowerCase();
+      if (!isValidEmailAddress(cleanEmail)) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+      }
       const cleanName = name.trim();
       const cleanMobile = mobile ? String(mobile).trim() : '';
 
       // Find faculty record in Supabase
-      let { data: currentFac } = await supabase
-        .from('faculty')
-        .select('*')
-        .eq('id', req.user.id)
-        .maybeSingle();
-
-      if (!currentFac && req.user.faculty_id) {
-        const { data: facById } = await supabase
-          .from('faculty')
-          .select('*')
-          .eq('id', req.user.faculty_id)
-          .maybeSingle();
-        currentFac = facById;
-      }
-
-      if (!currentFac && req.user.email) {
-        const safeUserEmail = toSafeFilterValue(String(req.user.email).toLowerCase());
-        const { data: facByEmail } = await supabase
-          .from('faculty')
-          .select('*')
-          .or(`email.eq.${safeUserEmail},username.eq.${safeUserEmail}`)
-          .maybeSingle();
-        currentFac = facByEmail;
-      }
+      const currentFac = await resolveFacultyForSettings(req.user);
 
       if (!currentFac) {
         return res.status(404).json({ error: 'Faculty account not found' });
       }
 
-      // Check email uniqueness if email is changing
-      if (cleanEmail !== (currentFac.email || '').toLowerCase() && cleanEmail !== (currentFac.username || '').toLowerCase()) {
-        const safeNewEmail = toSafeFilterValue(cleanEmail);
-        const { data: existingFac } = await supabase
-          .from('faculty')
-          .select('id')
-          .or(`email.eq.${safeNewEmail},username.eq.${safeNewEmail}`)
-          .maybeSingle();
+      const oldEmail = (currentFac.email || '').toLowerCase();
+      const oldUsername = (currentFac.username || '').toLowerCase();
+      const currentAccountEmail = oldEmail || oldUsername || String(req.user.email || '').trim().toLowerCase();
+      const previousFacMobile = String(currentFac.mobile || req.user.mobile || '').trim();
+      const isFacultyEmailChanged = cleanEmail !== currentAccountEmail;
+      const isFacultyMobileChanged = cleanMobile !== previousFacMobile;
 
-        if (existingFac && String(existingFac.id) !== String(currentFac.id)) {
-          return res.status(400).json({ error: 'Email address is already in use by another faculty account' });
+      if (isFacultyEmailChanged && isFacultyMobileChanged) {
+        return res.status(400).json({ error: 'Please update email and phone number separately so each change can be OTP verified.' });
+      }
+
+      // Check email uniqueness & verify OTP on registered Gmail if email or phone is changing
+      if (isFacultyEmailChanged) {
+        const conflictError = await checkFacultyEmailConflict(cleanEmail, currentFac, override);
+        if (conflictError) {
+          return res.status(400).json({ error: conflictError });
+        }
+
+        if (!otp || !String(otp).trim()) {
+          return res.status(400).json({
+            error: 'Please enter the 4-digit OTP sent to your current Gmail to change your email address.',
+            otpRequired: true
+          });
+        }
+
+        const otpCheck = await verifyAndConsumeSettingsOtp({
+          subjectKey: `faculty:${String(currentFac.id)}`,
+          purpose: 'email_change',
+          otp,
+          expectedPendingEmail: cleanEmail
+        });
+        if (!otpCheck.ok) {
+          return res.status(400).json({ error: otpCheck.error, otpRequired: true });
+        }
+      } else if (isFacultyMobileChanged) {
+        if (!otp || !String(otp).trim()) {
+          return res.status(400).json({
+            error: 'Please enter the 4-digit OTP sent to your registered Gmail to change your phone number.',
+            otpRequired: true
+          });
+        }
+
+        const otpCheck = await verifyAndConsumeSettingsOtp({
+          subjectKey: `faculty:${String(currentFac.id)}`,
+          purpose: 'phone_change',
+          otp,
+          expectedPendingPhone: cleanMobile
+        });
+        if (!otpCheck.ok) {
+          return res.status(400).json({ error: otpCheck.error, otpRequired: true });
         }
       }
 
@@ -1495,9 +1812,6 @@ router.post('/update-profile', authenticateJWT, async (req, res) => {
       }
 
       // Preserve/sync roles and subjects maps for persistent configuration
-      const oldEmail = (currentFac.email || '').toLowerCase();
-      const oldUsername = (currentFac.username || '').toLowerCase();
-
       const rolesMap = loadFacultyRolesMap();
       const currentRoles = rolesMap[currentFac.id] || rolesMap[String(currentFac.id)] || (oldEmail ? rolesMap[oldEmail] : null) || (oldUsername ? rolesMap[oldUsername] : null) || ['faculty'];
       rolesMap[currentFac.id] = currentRoles;

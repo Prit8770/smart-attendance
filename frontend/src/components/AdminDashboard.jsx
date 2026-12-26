@@ -17,6 +17,7 @@ import AdminModalCloseBtn from './AdminModalCloseBtn';
 import DeleteConfirmModal from './DeleteConfirmModal';
 import SidebarCollapseButton from './SidebarCollapseButton';
 import SidebarNavSearch from './SidebarNavSearch';
+import ProfileSettingsPanel from './ProfileSettingsPanel';
 import { buildApprovedLeaveLookup, hasApprovedLeaveOnDate, computeSessionsLeaveSummary, compareSubjectSemRows, mergeManualLogsIntoSessionMap, buildSubjectWiseReportRows, cleanSubjectTitle } from '../utils/leaveReportHelper';
 
 // Bulletproof Helper to get local date string YYYY-MM-DD
@@ -235,10 +236,11 @@ export default function AdminDashboard({
 
     const newNotices = targetList.map((s, idx) => {
       const pct = parseFloat(s.percentage) || 0;
-      const ruleAction = pct < 60
+      const reqPct = parseFloat(s.defaulterThreshold || appliedRule?.minPercentage || 75);
+      const ruleAction = s.statusKey === 'CRITICAL'
         ? 'Critical Defaulter Status. Please contact your HOD / Class Coordinator immediately along with your parent/guardian.'
         : 'Attendance Warning Status. Please report to your Subject Faculty to make up for missed lectures.';
-      const msg = `Dear ${s.name}, your attendance is currently ${s.percentage}%, which is below the mandatory 75% requirement. ${ruleAction}`;
+      const msg = `Dear ${s.name}, your attendance is currently ${s.percentage}%, which is below the mandatory ${reqPct}% requirement. ${ruleAction}`;
 
       return {
         id: 'notice_' + Date.now() + '_' + idx + '_' + Math.floor(Math.random() * 1000),
@@ -2031,28 +2033,111 @@ export default function AdminDashboard({
   const [newRuleSemester, setNewRuleSemester] = useState('All Semesters');
   const [newRuleSubject, setNewRuleSubject] = useState('All Subjects');
   const [newRuleSubjectType, setNewRuleSubjectType] = useState('All Types');
+  const [appliedRuleId, setAppliedRuleId] = useState(() => {
+    try {
+      const saved = localStorage.getItem('admin_applied_blacklist_rule_id');
+      return saved ? JSON.parse(saved) : null;
+    } catch (e) {
+      return null;
+    }
+  });
+  const [selectedRuleIdToApply, setSelectedRuleIdToApply] = useState(() => {
+    try {
+      const saved = localStorage.getItem('admin_applied_blacklist_rule_id');
+      const parsed = saved ? JSON.parse(saved) : null;
+      return parsed !== null && parsed !== undefined ? String(parsed) : '';
+    } catch (e) {
+      return '';
+    }
+  });
 
-  // Fetch rules from server on load
+  // Fetch rules and currently applied rule from server on load
   useEffect(() => {
-    const fetchRules = async () => {
+    const fetchRulesAndActive = async () => {
       try {
-        const res = await fetch('/api/rules', {
-          headers: token ? { Authorization: `Bearer ${token}` } : {}
-        });
-        if (res.ok) {
-          const data = await res.json();
+        const headers = token ? { Authorization: `Bearer ${token}` } : {};
+        const [rulesRes, activeRes] = await Promise.all([
+          fetch('/api/rules', { headers }),
+          fetch('/api/rules/active', { headers }).catch(() => null)
+        ]);
+        let cleanList = null;
+        if (rulesRes.ok) {
+          const data = await rulesRes.json();
           if (Array.isArray(data)) {
-            const clean = data.filter(r => !(r.id === 1 && r.name === 'Engineering Theory Cutoff') && !(r.id === 2 && r.name === 'Critical Defaulter Threshold'));
-            setBlacklistRules(clean);
-            localStorage.setItem('admin_blacklist_rules', JSON.stringify(clean));
+            cleanList = data.filter(r => !(r.id === 1 && r.name === 'Engineering Theory Cutoff') && !(r.id === 2 && r.name === 'Critical Defaulter Threshold'));
+            setBlacklistRules(cleanList);
+            localStorage.setItem('admin_blacklist_rules', JSON.stringify(cleanList));
+          }
+        }
+        if (activeRes && activeRes.ok) {
+          const activeData = await activeRes.json();
+          const serverActiveId = activeData && activeData.activeRuleId !== undefined ? activeData.activeRuleId : null;
+          const validMatch = serverActiveId !== null && (!cleanList || cleanList.some(r => String(r.id) === String(serverActiveId)));
+          if (validMatch) {
+            setAppliedRuleId(serverActiveId);
+            setSelectedRuleIdToApply(String(serverActiveId));
+            localStorage.setItem('admin_applied_blacklist_rule_id', JSON.stringify(serverActiveId));
+          } else {
+            setAppliedRuleId(null);
+            setSelectedRuleIdToApply('');
+            localStorage.removeItem('admin_applied_blacklist_rule_id');
           }
         }
       } catch (err) {
         console.warn('Error fetching rules from server:', err);
       }
     };
-    fetchRules();
+    fetchRulesAndActive();
   }, [token]);
+
+  const appliedRule = useMemo(() => {
+    if (appliedRuleId === null || appliedRuleId === undefined || appliedRuleId === '') return null;
+    return (blacklistRules || []).find(
+      r => String(r.id) === String(appliedRuleId) && (!r.status || r.status === 'Active')
+    ) || null;
+  }, [blacklistRules, appliedRuleId]);
+
+  const persistActiveRuleToServer = async (nextRuleId) => {
+    if (!token) return;
+    try {
+      await fetch('/api/rules/active', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ ruleId: nextRuleId })
+      });
+    } catch (err) {
+      console.error('Error saving active rule to server:', err);
+    }
+  };
+
+  const handleApplySelectedRule = () => {
+    if (!selectedRuleIdToApply) {
+      showToast('Please select a rule to apply.', 'error');
+      return;
+    }
+    const targetRule = (blacklistRules || []).find(r => String(r.id) === String(selectedRuleIdToApply));
+    if (!targetRule) {
+      showToast('Selected rule not found.', 'error');
+      return;
+    }
+    setAppliedRuleId(targetRule.id);
+    localStorage.setItem('admin_applied_blacklist_rule_id', JSON.stringify(targetRule.id));
+    setDefaulterPage(1);
+    persistActiveRuleToServer(targetRule.id);
+    showToast(`Applied rule "${targetRule.name}" (< ${targetRule.minPercentage}% Defaulter).`, 'success');
+  };
+
+  const handleClearAppliedRule = () => {
+    setAppliedRuleId(null);
+    setSelectedRuleIdToApply('');
+    localStorage.removeItem('admin_applied_blacklist_rule_id');
+    setDefaulterPage(1);
+    persistActiveRuleToServer(null);
+    showToast('Applied blacklist rule cleared.', 'info');
+  };
 
   // Fetch subjects from Supabase server DB
   const fetchDbSubjects = async () => {
@@ -2248,6 +2333,13 @@ export default function AdminDashboard({
     const updated = blacklistRules.filter(r => r.id !== ruleId);
     setBlacklistRules(updated);
     localStorage.setItem('admin_blacklist_rules', JSON.stringify(updated));
+    if (String(ruleId) === String(appliedRuleId)) {
+      setAppliedRuleId(null);
+      localStorage.removeItem('admin_applied_blacklist_rule_id');
+    }
+    if (String(ruleId) === String(selectedRuleIdToApply)) {
+      setSelectedRuleIdToApply('');
+    }
 
     if (token) {
       fetch(`/api/rules/${ruleId}`, {
@@ -2473,8 +2565,8 @@ export default function AdminDashboard({
     return subs;
   })();
 
-  // Calculate attendance & defaulter status for all students (Memoized to eliminate mobile lag)
-  const defaulterStudentList = useMemo(() => {
+  // Shared attendance & defaulter metric builder (supports optional single applied rule with scope filters)
+  const computeDefaulterMetrics = (targetRule = null) => {
     if (!students || !Array.isArray(students) || students.length === 0) return [];
 
     // Combine all system attendance logs from state
@@ -2496,6 +2588,39 @@ export default function AdminDashboard({
       if (!val) return 'ALL';
       const clean = String(val).replace(/Div(?:ision)?\s*/i, '').trim().toUpperCase();
       return clean === '' ? 'ALL' : clean;
+    };
+
+    const ruleProg = targetRule && targetRule.program && targetRule.program !== 'All Programs'
+      ? String(targetRule.program).trim().toLowerCase()
+      : '';
+    const ruleSem = targetRule && targetRule.semester && targetRule.semester !== 'All Semesters'
+      ? getSemNum(targetRule.semester)
+      : '';
+    const ruleSubject = targetRule && targetRule.subject && targetRule.subject !== 'All Subjects'
+      ? cleanSubjectTitle(targetRule.subject).toLowerCase()
+      : '';
+    const ruleSubjectType = targetRule && targetRule.subjectType && targetRule.subjectType !== 'All Types'
+      ? String(targetRule.subjectType).trim().toLowerCase()
+      : '';
+
+    const subjectTypeMap = new Map();
+    (allFacultySubjects || []).forEach(fs => {
+      if (!fs) return;
+      const key = cleanSubjectTitle(fs.subjectName || fs.name || '').toLowerCase();
+      if (key && !subjectTypeMap.has(key)) {
+        subjectTypeMap.set(key, String(fs.subjectType || fs.type || 'Theory').trim().toLowerCase());
+      }
+    });
+
+    const matchesRuleSubject = (subjVal, typeVal) => {
+      if (!ruleSubject && !ruleSubjectType) return true;
+      const cleanSubj = cleanSubjectTitle(subjVal || '').toLowerCase();
+      if (ruleSubject && cleanSubj !== ruleSubject) return false;
+      if (ruleSubjectType) {
+        const resolvedType = String(typeVal || subjectTypeMap.get(cleanSubj) || '').trim().toLowerCase();
+        if (resolvedType !== ruleSubjectType) return false;
+      }
+      return true;
     };
 
     // Extract all identifiers for a student or log object
@@ -2524,6 +2649,14 @@ export default function AdminDashboard({
       std,
       keys: getObjectKeys(std)
     }));
+
+    const scopedStudents = targetRule
+      ? students.filter(std => {
+        if (ruleSem && getSemNum(std.semester || std.sem || '1') !== ruleSem) return false;
+        if (ruleProg && String(std.course || std.department || '').trim().toLowerCase() !== ruleProg) return false;
+        return true;
+      })
+      : students;
 
     const leaveSourceList = (approvedLeaves && approvedLeaves.length > 0) ? approvedLeaves : allLeaves;
     const leaveLookup = buildApprovedLeaveLookup(leaveSourceList);
@@ -2562,6 +2695,7 @@ export default function AdminDashboard({
 
     (qrSessionHistory || []).forEach((sess, idx) => {
       if (!sess) return;
+      if (!matchesRuleSubject(sess.subject || sess.subject_name || '', sess.subject_type || sess.type || '')) return;
       const sem = getSemNum(sess.semester) || '1';
       const div = getDivCode(sess.division || 'ALL');
       const sKey = getSessKey(sess) || `hist_${idx}`;
@@ -2628,6 +2762,7 @@ export default function AdminDashboard({
     dedupSysLogs.forEach((log) => {
       const status = String(log.status || '').toLowerCase();
       if (status !== 'success' && status !== 'present' && status !== 'absent') return;
+      if (!matchesRuleSubject(log.subject || log.subject_name || '', log.subject_type || log.type || '')) return;
 
       const logKeys = getObjectKeys(log);
       const match = logKeys.length > 0 ? studentKeysListMap.find(item => item.keys.some(k => logKeys.includes(k))) : null;
@@ -2689,7 +2824,7 @@ export default function AdminDashboard({
 
     const activeRules = (blacklistRules || []).filter(r => !r.status || r.status === 'Active');
 
-    return students.map((std) => {
+    return scopedStudents.map((std) => {
       const semStr = getSemNum(std.semester || std.sem || '1');
       const divCode = getDivCode(std.division || std.div || 'A');
 
@@ -2721,13 +2856,15 @@ export default function AdminDashboard({
 
       let totalLectures, attendedLectures, absent, leaveCount = 0, percentage, statusKey, statusLabel, hasSession;
 
-      const matchedRule = activeRules.length > 0
-        ? ([...activeRules].reverse().find(r => {
-          const matchSem = !r.semester || r.semester === 'All Semesters' || getSemNum(r.semester) === semStr;
-          const matchProg = !r.program || r.program === 'All Programs' || String(r.program).toLowerCase() === String(std.course || std.department || '').toLowerCase();
-          return matchSem && matchProg;
-        }) || activeRules[activeRules.length - 1] || activeRules[0])
-        : null;
+      const matchedRule = targetRule || (
+        activeRules.length > 0
+          ? ([...activeRules].reverse().find(r => {
+            const matchSem = !r.semester || r.semester === 'All Semesters' || getSemNum(r.semester) === semStr;
+            const matchProg = !r.program || r.program === 'All Programs' || String(r.program).toLowerCase() === String(std.course || std.department || '').toLowerCase();
+            return matchSem && matchProg;
+          }) || activeRules[activeRules.length - 1] || activeRules[0])
+          : null
+      );
 
       const defaulterThreshold = matchedRule ? (parseFloat(matchedRule.minPercentage) || 75) : 75;
       const warningThreshold = matchedRule && matchedRule.warningPercentage !== undefined && matchedRule.warningPercentage !== null && matchedRule.warningPercentage !== ''
@@ -2794,10 +2931,22 @@ export default function AdminDashboard({
         statusLabel,
         defaulterThreshold,
         warningThreshold,
-        subjectName: matchedSub ? (matchedSub.subjectName || matchedSub.name || '-') : '-'
+        subjectName: ruleSubject && targetRule?.subject ? targetRule.subject : (matchedSub ? (matchedSub.subjectName || matchedSub.name || '-') : '-')
       };
     });
-  }, [students, liveLogs, dateLogs, reportData, qrSessionHistory, blacklistRules, allFacultySubjects, approvedLeaves, allLeaves]);
+  };
+
+  // Calculate overall attendance & defaulter status for Reports & Analytics (Memoized)
+  const defaulterStudentList = useMemo(
+    () => computeDefaulterMetrics(null),
+    [students, liveLogs, dateLogs, reportData, qrSessionHistory, blacklistRules, allFacultySubjects, approvedLeaves, allLeaves]
+  );
+
+  // Calculate Defaulters tab student list strictly from the single currently applied Blacklist Rule
+  const appliedRuleDefaulterList = useMemo(() => {
+    if (!appliedRule) return [];
+    return computeDefaulterMetrics(appliedRule);
+  }, [appliedRule, students, liveLogs, dateLogs, reportData, qrSessionHistory, allFacultySubjects, approvedLeaves, allLeaves]);
 
   const summaryReportData = (defaulterStudentList || []).map(std => {
     const semStr = std.semester ? `Sem ${std.semester}` : 'Sem 1';
@@ -3553,7 +3702,7 @@ export default function AdminDashboard({
   });
 
   const semDivFilteredList = useMemo(() => {
-    return (defaulterStudentList || []).filter(std => {
+    return (appliedRuleDefaulterList || []).filter(std => {
       if (defaulterSemFilter !== 'ALL') {
         const stdSem = String(std.semester || std.sem || '1').replace(/\D/g, '').trim();
         if (stdSem !== String(defaulterSemFilter).trim()) return false;
@@ -3564,7 +3713,7 @@ export default function AdminDashboard({
       }
       return true;
     });
-  }, [defaulterStudentList, defaulterSemFilter, defaulterDivFilter]);
+  }, [appliedRuleDefaulterList, defaulterSemFilter, defaulterDivFilter]);
 
   const totalDefaultersCount = semDivFilteredList.filter(s => s.statusKey === 'CRITICAL').length;
   const warningsIssuedCount = semDivFilteredList.filter(s => s.statusKey === 'WARNING').length;
@@ -4327,34 +4476,6 @@ export default function AdminDashboard({
     };
   }, [activeStatsList]);
 
-  // Change Password Settings State
-  const [changePasswordForm, setChangePasswordForm] = useState({
-    currentPassword: '',
-    newPassword: '',
-    confirmPassword: ''
-  });
-  const [settingsMessage, setSettingsMessage] = useState({ text: '', type: '' });
-  const [settingsLoading, setSettingsLoading] = useState(false);
-
-  // Profile Update State
-  const [profileForm, setProfileForm] = useState({
-    name: user?.name || '',
-    email: user?.email || '',
-    mobile: user?.mobile || ''
-  });
-  const [profileMessage, setProfileMessage] = useState({ text: '', type: '' });
-  const [profileLoading, setProfileLoading] = useState(false);
-
-  useEffect(() => {
-    if (user) {
-      setProfileForm({
-        name: user.name || '',
-        email: user.email || '',
-        mobile: user.mobile || ''
-      });
-    }
-  }, [user]);
-
   // Responsive mobile state
   const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' ? window.innerWidth <= 768 : false);
 
@@ -4603,20 +4724,24 @@ export default function AdminDashboard({
   };
 
   // Fetch faculty records (Non-blocking background refresh if cached)
-  const fetchFaculties = async (forceLoading = false) => {
+  const fetchFaculties = async (forceLoading = false, overrideToken = null) => {
     if (forceLoading || !faculties || faculties.length === 0) {
       setFacultyLoading(true);
     }
+    const reqToken = overrideToken || localStorage.getItem('attendance_token') || token;
     try {
       const res = await fetch('/api/faculty', {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${reqToken}` }
       });
       if (res.ok) {
         const data = await res.json();
         setFaculties(data);
         try { sessionStorage.setItem('cached_admin_faculties', JSON.stringify(data)); } catch (e) { }
       } else if (res.status === 401 || res.status === 403) {
-        if (onLogout) onLogout();
+        const latestToken = localStorage.getItem('attendance_token');
+        if (!latestToken || latestToken === reqToken) {
+          if (onLogout) onLogout();
+        }
       }
     } catch (err) {
       console.error('Error fetching faculties:', err);
@@ -5539,87 +5664,6 @@ export default function AdminDashboard({
       showToast('Error connecting to location search service.', 'error');
     } finally {
       setSearchLoading(false);
-    }
-  };
-
-  // Handle Profile Update Submission
-  const handleUpdateProfile = async (e) => {
-    e.preventDefault();
-    setProfileMessage({ text: '', type: '' });
-    setProfileLoading(true);
-    try {
-      const res = await fetch('/api/auth/update-profile', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          name: profileForm.name,
-          email: profileForm.email,
-          mobile: profileForm.mobile
-        })
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setProfileMessage({ text: 'Profile updated successfully! All details synchronized.', type: 'success' });
-        if (onUpdateUser) {
-          onUpdateUser(data.user, data.token);
-        } else {
-          localStorage.setItem('attendance_user', JSON.stringify(data.user));
-          if (data.token) localStorage.setItem('attendance_token', data.token);
-        }
-        fetchFaculties();
-        notifyDataChanged();
-      } else {
-        setProfileMessage({ text: data.error || 'Failed to update profile.', type: 'danger' });
-      }
-    } catch (err) {
-      console.error('Profile update error:', err);
-      setProfileMessage({ text: 'Network error. Failed to connect to server.', type: 'danger' });
-    } finally {
-      setProfileLoading(false);
-    }
-  };
-
-  // Change Admin Password Submission
-  const handleChangeAdminPassword = async (e) => {
-    e.preventDefault();
-    setSettingsMessage({ text: '', type: '' });
-
-    if (changePasswordForm.newPassword !== changePasswordForm.confirmPassword) {
-      setSettingsMessage({ text: 'New password and confirm password do not match.', type: 'danger' });
-      return;
-    }
-
-    setSettingsLoading(true);
-
-    try {
-      const res = await fetch('/api/auth/change-password', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          currentPassword: changePasswordForm.currentPassword,
-          newPassword: changePasswordForm.newPassword
-        })
-      });
-
-      const data = await res.json();
-
-      if (res.ok) {
-        setSettingsMessage({ text: 'Password changed successfully!', type: 'success' });
-        setChangePasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
-      } else {
-        setSettingsMessage({ text: data.error || 'Failed to change password.', type: 'danger' });
-      }
-    } catch (err) {
-      console.error('Password change error:', err);
-      setSettingsMessage({ text: 'Network error. Failed to connect to server.', type: 'danger' });
-    } finally {
-      setSettingsLoading(false);
     }
   };
 
@@ -9088,6 +9132,14 @@ export default function AdminDashboard({
             </button>
 
             <button
+              className={`admin-nav-item ${activeTab === 'blacklist_rules' ? 'active' : ''}`}
+              onClick={() => { setActiveTab('blacklist_rules'); setMobileSidebarOpen(false); }}
+            >
+              <ShieldAlert size={19} />
+              <span>Blacklist Rules</span>
+            </button>
+
+            <button
               className={`admin-nav-item ${activeTab === 'reports' ? 'active' : ''}`}
               onClick={() => { setActiveTab('reports'); setMobileSidebarOpen(false); }}
             >
@@ -9297,8 +9349,9 @@ export default function AdminDashboard({
                                     activeTab === 'location' ? 'College Location' :
                                       activeTab === 'leaves' ? 'Leave Request' :
                                         activeTab === 'defaulters' ? 'Defaulters' :
-                                          activeTab === 'reports' ? 'Reports' :
-                                            activeTab === 'settings' ? 'Profile & Settings' : 'Dashboard'}
+                                          activeTab === 'blacklist_rules' ? 'Blacklist Rules' :
+                                            activeTab === 'reports' ? 'Reports' :
+                                              activeTab === 'settings' ? 'Profile & Settings' : 'Dashboard'}
                   </h1>
                   <p className="admin-banner-subtitle" style={{ margin: 0 }}>
                     Welcome back, <strong className="admin-banner-username">{user?.name || 'Parth Joshi'}</strong> 👋
@@ -14808,11 +14861,9 @@ export default function AdminDashboard({
               </div>
             )}
 
-            {/* NEW PANEL: DEFAULTERS */}
-            {activeTab === 'defaulters' && (
+            {/* NEW PANEL: BLACKLIST RULES */}
+            {activeTab === 'blacklist_rules' && (
               <div className="admin-panel animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-
-                {/* CARD 1: BLACKLIST RULES CARD */}
                 <div className="glass-panel" style={{ padding: '28px 32px', borderRadius: '20px', background: '#ffffff', border: '1px solid #e2e8f0', boxShadow: '0 4px 20px rgba(0, 0, 0, 0.03)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
@@ -14829,7 +14880,7 @@ export default function AdminDashboard({
                           Blacklist Rules
                         </h3>
                         <p style={{ color: '#64748b', fontSize: '0.85rem', margin: '2px 0 0 0' }}>
-                          Set automatic attendance thresholds and criteria for flagging defaulters.
+                          Create and manage attendance thresholds and criteria for flagging defaulters.
                         </p>
                       </div>
                     </div>
@@ -14861,105 +14912,353 @@ export default function AdminDashboard({
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
                     {blacklistRules.length === 0 ? (
                       <div style={{ padding: '20px', color: '#94a3b8', fontStyle: 'italic', fontSize: '0.88rem' }}>
-                        No blacklist rules configured yet. Click "Add Rules" above to create your first rule.
+                        No blacklist rules configured yet. Click &quot;Add Rules&quot; above to create your first rule.
                       </div>
                     ) : (
-                      blacklistRules.map(rule => (
-                        <div key={rule.id} style={{
-                          background: '#f8fafc',
-                          border: '1.5px solid #e2e8f0',
-                          borderRadius: '14px',
-                          padding: '16px 20px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '12px'
-                        }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                            <div style={{
-                              width: '40px', height: '40px', borderRadius: '10px',
-                              background: 'rgba(225, 29, 72, 0.1)',
-                              display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
-                            }}>
-                              <FileText size={20} color="#e11d48" />
-                            </div>
-                            <div>
-                              <div style={{ fontWeight: '700', fontSize: '0.95rem', color: '#0f172a' }}>
-                                {rule.name}
+                      blacklistRules.map(rule => {
+                        const isCurrentlyApplied = appliedRule && String(appliedRule.id) === String(rule.id);
+                        return (
+                          <div key={rule.id} style={{
+                            background: isCurrentlyApplied ? '#fff1f2' : '#f8fafc',
+                            border: isCurrentlyApplied ? '1.5px solid #fda4af' : '1.5px solid #e2e8f0',
+                            borderRadius: '14px',
+                            padding: '16px 20px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '12px'
+                          }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                              <div style={{
+                                width: '40px', height: '40px', borderRadius: '10px',
+                                background: 'rgba(225, 29, 72, 0.1)',
+                                display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
+                              }}>
+                                <FileText size={20} color="#e11d48" />
                               </div>
-                              <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                                <span style={{ fontWeight: '700', color: '#e11d48', background: 'rgba(225, 29, 72, 0.1)', padding: '2px 8px', borderRadius: '6px' }}>
-                                  &lt; {rule.minPercentage}% Defaulter
-                                </span>
-                                {rule.warningPercentage && (
-                                  <span style={{ fontWeight: '700', color: '#d97706', background: 'rgba(217, 119, 6, 0.1)', padding: '2px 8px', borderRadius: '6px' }}>
-                                    &lt; {rule.warningPercentage}% Warning
+                              <div>
+                                <div style={{ fontWeight: '700', fontSize: '0.95rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                  <span>{rule.name}</span>
+                                  {isCurrentlyApplied && (
+                                    <span style={{
+                                      fontSize: '0.72rem',
+                                      fontWeight: '700',
+                                      background: '#10b981',
+                                      color: '#ffffff',
+                                      padding: '2px 8px',
+                                      borderRadius: '999px'
+                                    }}>
+                                      Applied
+                                    </span>
+                                  )}
+                                </div>
+                                <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                  <span style={{ fontWeight: '700', color: '#e11d48', background: 'rgba(225, 29, 72, 0.1)', padding: '2px 8px', borderRadius: '6px' }}>
+                                    &lt; {rule.minPercentage}% Defaulter
                                   </span>
-                                )}
-                                {rule.program && rule.program !== 'All Programs' && <span style={{ background: '#e2e8f0', color: '#334155', padding: '2px 6px', borderRadius: '4px', fontSize: '0.75rem' }}>{rule.program}</span>}
-                                {rule.semester && rule.semester !== 'All Semesters' && <span style={{ background: '#e2e8f0', color: '#334155', padding: '2px 6px', borderRadius: '4px', fontSize: '0.75rem' }}>{rule.semester}</span>}
-                                {rule.subject && rule.subject !== 'All Subjects' && <span style={{ background: '#e2e8f0', color: '#334155', padding: '2px 6px', borderRadius: '4px', fontSize: '0.75rem' }}>{rule.subject}</span>}
-                                {rule.subjectType && rule.subjectType !== 'All Types' && <span style={{ background: '#e2e8f0', color: '#334155', padding: '2px 6px', borderRadius: '4px', fontSize: '0.75rem' }}>{rule.subjectType}</span>}
+                                  {rule.warningPercentage && (
+                                    <span style={{ fontWeight: '700', color: '#d97706', background: 'rgba(217, 119, 6, 0.1)', padding: '2px 8px', borderRadius: '6px' }}>
+                                      &lt; {rule.warningPercentage}% Warning
+                                    </span>
+                                  )}
+                                  {rule.program && rule.program !== 'All Programs' && <span style={{ background: '#e2e8f0', color: '#334155', padding: '2px 6px', borderRadius: '4px', fontSize: '0.75rem' }}>{rule.program}</span>}
+                                  {rule.semester && rule.semester !== 'All Semesters' && <span style={{ background: '#e2e8f0', color: '#334155', padding: '2px 6px', borderRadius: '4px', fontSize: '0.75rem' }}>{rule.semester}</span>}
+                                  {rule.subject && rule.subject !== 'All Subjects' && <span style={{ background: '#e2e8f0', color: '#334155', padding: '2px 6px', borderRadius: '4px', fontSize: '0.75rem' }}>{rule.subject}</span>}
+                                  {rule.subjectType && rule.subjectType !== 'All Types' && <span style={{ background: '#e2e8f0', color: '#334155', padding: '2px 6px', borderRadius: '4px', fontSize: '0.75rem' }}>{rule.subjectType}</span>}
+                                </div>
                               </div>
                             </div>
-                          </div>
 
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <button
-                              onClick={() => handleEditRule(rule)}
-                              style={{
-                                background: 'rgba(15, 23, 42, 0.06)',
-                                border: '1px solid rgba(15, 23, 42, 0.18)',
-                                color: '#000000',
-                                cursor: 'pointer',
-                                padding: '7px 8px',
-                                borderRadius: '8px',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                transition: 'all 0.15s ease'
-                              }}
-                              onMouseEnter={(e) => { e.currentTarget.style.color = '#2563eb'; e.currentTarget.style.background = 'rgba(37, 99, 235, 0.12)'; e.currentTarget.style.borderColor = 'rgba(37, 99, 235, 0.3)'; }}
-                              onMouseLeave={(e) => { e.currentTarget.style.color = '#000000'; e.currentTarget.style.background = 'rgba(15, 23, 42, 0.06)'; e.currentTarget.style.borderColor = 'rgba(15, 23, 42, 0.18)'; }}
-                              title="Edit Rule"
-                            >
-                              <Edit size={16} color="#000000" />
-                            </button>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <button
+                                onClick={() => handleEditRule(rule)}
+                                style={{
+                                  background: 'rgba(15, 23, 42, 0.06)',
+                                  border: '1px solid rgba(15, 23, 42, 0.18)',
+                                  color: '#000000',
+                                  cursor: 'pointer',
+                                  padding: '7px 8px',
+                                  borderRadius: '8px',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  transition: 'all 0.15s ease'
+                                }}
+                                onMouseEnter={(e) => { e.currentTarget.style.color = '#2563eb'; e.currentTarget.style.background = 'rgba(37, 99, 235, 0.12)'; e.currentTarget.style.borderColor = 'rgba(37, 99, 235, 0.3)'; }}
+                                onMouseLeave={(e) => { e.currentTarget.style.color = '#000000'; e.currentTarget.style.background = 'rgba(15, 23, 42, 0.06)'; e.currentTarget.style.borderColor = 'rgba(15, 23, 42, 0.18)'; }}
+                                title="Edit Rule"
+                              >
+                                <Edit size={16} color="#000000" />
+                              </button>
 
-                            <button
-                              onClick={() => handleDeleteRule(rule.id)}
-                              style={{
-                                background: 'rgba(15, 23, 42, 0.06)',
-                                border: '1px solid rgba(15, 23, 42, 0.18)',
-                                color: '#000000',
-                                cursor: 'pointer',
-                                padding: '7px 8px',
-                                borderRadius: '8px',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                transition: 'all 0.15s ease'
-                              }}
-                              onMouseEnter={(e) => { e.currentTarget.style.color = '#ef4444'; e.currentTarget.style.background = 'rgba(239, 68, 68, 0.12)'; e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.3)'; }}
-                              onMouseLeave={(e) => { e.currentTarget.style.color = '#000000'; e.currentTarget.style.background = 'rgba(15, 23, 42, 0.06)'; e.currentTarget.style.borderColor = 'rgba(15, 23, 42, 0.18)'; }}
-                              title="Delete Rule"
-                            >
-                              <Trash2 size={16} color="#000000" />
-                            </button>
+                              <button
+                                onClick={() => handleDeleteRule(rule.id)}
+                                style={{
+                                  background: 'rgba(15, 23, 42, 0.06)',
+                                  border: '1px solid rgba(15, 23, 42, 0.18)',
+                                  color: '#000000',
+                                  cursor: 'pointer',
+                                  padding: '7px 8px',
+                                  borderRadius: '8px',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  transition: 'all 0.15s ease'
+                                }}
+                                onMouseEnter={(e) => { e.currentTarget.style.color = '#ef4444'; e.currentTarget.style.background = 'rgba(239, 68, 68, 0.12)'; e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.3)'; }}
+                                onMouseLeave={(e) => { e.currentTarget.style.color = '#000000'; e.currentTarget.style.background = 'rgba(15, 23, 42, 0.06)'; e.currentTarget.style.borderColor = 'rgba(15, 23, 42, 0.18)'; }}
+                                title="Delete Rule"
+                              >
+                                <Trash2 size={16} color="#000000" />
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                      ))
+                        );
+                      })
                     )}
                   </div>
+                </div>
+              </div>
+            )}
+
+            {/* NEW PANEL: DEFAULTERS */}
+            {activeTab === 'defaulters' && (
+              <div className="admin-panel animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+
+                {/* CARD 1: APPLY RULES CARD */}
+                <div className="glass-panel" style={{ padding: '28px 32px', borderRadius: '20px', background: '#ffffff', border: '1px solid #e2e8f0', boxShadow: '0 4px 20px rgba(0, 0, 0, 0.03)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                      <div style={{
+                        width: '46px', height: '46px', borderRadius: '14px',
+                        background: 'linear-gradient(135deg, #1e1b4b, #312e81)',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        boxShadow: '0 4px 14px rgba(30, 27, 75, 0.35)'
+                      }}>
+                        <SlidersHorizontal size={22} color="#ffffff" />
+                      </div>
+                      <div>
+                        <h3 style={{ fontSize: '1.25rem', fontWeight: '800', color: '#0f172a', margin: 0, letterSpacing: '-0.02em' }}>
+                          Apply Rules
+                        </h3>
+                        <p style={{ color: '#64748b', fontSize: '0.85rem', margin: '2px 0 0 0' }}>
+                          Select one blacklist rule from Blacklist Rules and apply it to view matching defaulter students below.
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('blacklist_rules')}
+                      style={{
+                        padding: '8px 14px',
+                        fontSize: '0.82rem',
+                        fontWeight: '700',
+                        borderRadius: '10px',
+                        border: '1.5px solid #cbd5e1',
+                        background: '#f8fafc',
+                        color: '#0f172a',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px'
+                      }}
+                    >
+                      <ShieldAlert size={15} color="#e11d48" />
+                      <span>Manage Blacklist Rules</span>
+                    </button>
+                  </div>
+
+                  {blacklistRules.length === 0 ? (
+                    <div style={{
+                      padding: '16px 20px',
+                      borderRadius: '12px',
+                      background: '#f8fafc',
+                      border: '1.5px dashed #cbd5e1',
+                      color: '#64748b',
+                      fontSize: '0.88rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '12px'
+                    }}>
+                      <span>No blacklist rules created yet. Add a rule inside <strong>Blacklist Rules</strong> first.</span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('blacklist_rules')}
+                        style={{
+                          padding: '8px 16px',
+                          fontSize: '0.84rem',
+                          fontWeight: '700',
+                          borderRadius: '10px',
+                          border: 'none',
+                          background: 'linear-gradient(135deg, #e11d48, #be123c)',
+                          color: '#ffffff',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Go to Blacklist Rules
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                        <select
+                          value={selectedRuleIdToApply}
+                          onChange={(e) => setSelectedRuleIdToApply(e.target.value)}
+                          style={{
+                            flex: '1 1 300px',
+                            padding: '11px 14px',
+                            borderRadius: '12px',
+                            border: '1.5px solid #cbd5e1',
+                            background: '#ffffff',
+                            color: '#0f172a',
+                            fontSize: '0.9rem',
+                            fontWeight: '600',
+                            outline: 'none',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <option value="">-- Select a Blacklist Rule --</option>
+                          {blacklistRules.map(rule => {
+                            const scopeParts = [];
+                            if (rule.program && rule.program !== 'All Programs') scopeParts.push(rule.program);
+                            if (rule.semester && rule.semester !== 'All Semesters') scopeParts.push(rule.semester);
+                            if (rule.subject && rule.subject !== 'All Subjects') scopeParts.push(rule.subject);
+                            if (rule.subjectType && rule.subjectType !== 'All Types') scopeParts.push(rule.subjectType);
+                            const scopeLabel = scopeParts.length > 0 ? ` • ${scopeParts.join(', ')}` : '';
+                            return (
+                              <option key={rule.id} value={String(rule.id)}>
+                                {rule.name} (&lt; {rule.minPercentage}% Defaulter{rule.warningPercentage ? `, < ${rule.warningPercentage}% Warning` : ''}{scopeLabel})
+                              </option>
+                            );
+                          })}
+                        </select>
+
+                        <button
+                          type="button"
+                          onClick={handleApplySelectedRule}
+                          disabled={!selectedRuleIdToApply}
+                          style={{
+                            padding: '11px 22px',
+                            fontSize: '0.88rem',
+                            fontWeight: '700',
+                            borderRadius: '12px',
+                            border: 'none',
+                            background: selectedRuleIdToApply ? 'linear-gradient(135deg, #e11d48, #be123c)' : '#cbd5e1',
+                            color: '#ffffff',
+                            cursor: selectedRuleIdToApply ? 'pointer' : 'not-allowed',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            boxShadow: selectedRuleIdToApply ? '0 4px 14px rgba(225, 29, 72, 0.35)' : 'none',
+                            transition: 'all 0.15s ease'
+                          }}
+                        >
+                          <Check size={17} color="#ffffff" />
+                          <span style={{ color: '#ffffff', fontWeight: '700' }}>Apply Rule</span>
+                        </button>
+
+                        {appliedRule && (
+                          <button
+                            type="button"
+                            onClick={handleClearAppliedRule}
+                            style={{
+                              padding: '11px 16px',
+                              fontSize: '0.86rem',
+                              fontWeight: '700',
+                              borderRadius: '12px',
+                              border: '1.5px solid #cbd5e1',
+                              background: '#ffffff',
+                              color: '#475569',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+
+                      {appliedRule && (
+                        <div style={{
+                          marginTop: '14px',
+                          padding: '12px 16px',
+                          borderRadius: '12px',
+                          background: '#f8fafc',
+                          border: '1px solid #e2e8f0',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '10px',
+                          flexWrap: 'wrap',
+                          fontSize: '0.82rem'
+                        }}>
+                          <span style={{ fontWeight: '700', color: '#0f172a' }}>
+                            Active Rule: {appliedRule.name}
+                          </span>
+                          <span style={{ fontWeight: '700', color: '#e11d48', background: 'rgba(225, 29, 72, 0.1)', padding: '2px 8px', borderRadius: '6px' }}>
+                            &lt; {appliedRule.minPercentage}% Defaulter
+                          </span>
+                          {appliedRule.warningPercentage && (
+                            <span style={{ fontWeight: '700', color: '#d97706', background: 'rgba(217, 119, 6, 0.1)', padding: '2px 8px', borderRadius: '6px' }}>
+                              &lt; {appliedRule.warningPercentage}% Warning
+                            </span>
+                          )}
+                          {appliedRule.program && appliedRule.program !== 'All Programs' && <span style={{ background: '#e2e8f0', color: '#334155', padding: '2px 8px', borderRadius: '6px' }}>{appliedRule.program}</span>}
+                          {appliedRule.semester && appliedRule.semester !== 'All Semesters' && <span style={{ background: '#e2e8f0', color: '#334155', padding: '2px 8px', borderRadius: '6px' }}>{appliedRule.semester}</span>}
+                          {appliedRule.subject && appliedRule.subject !== 'All Subjects' && <span style={{ background: '#e2e8f0', color: '#334155', padding: '2px 8px', borderRadius: '6px' }}>{appliedRule.subject}</span>}
+                          {appliedRule.subjectType && appliedRule.subjectType !== 'All Types' && <span style={{ background: '#e2e8f0', color: '#334155', padding: '2px 8px', borderRadius: '6px' }}>{appliedRule.subjectType}</span>}
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
 
                 {/* CARD 2: ATTENDANCE DEFAULTERS CARD */}
                 <div className="glass-panel" style={{ padding: '32px', borderRadius: '20px', background: '#ffffff', border: '1px solid #e2e8f0', boxShadow: '0 4px 20px rgba(0, 0, 0, 0.03)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
-                    <AlertTriangle size={24} color="#e11d48" style={{ strokeWidth: 2.5 }} />
-                    <h3 style={{ fontSize: '1.35rem', fontWeight: '800', color: '#0f172a', margin: 0, letterSpacing: '-0.02em' }}>
-                      Attendance Defaulters
-                    </h3>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '24px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                      <AlertTriangle size={24} color="#e11d48" style={{ strokeWidth: 2.5 }} />
+                      <h3 style={{ fontSize: '1.35rem', fontWeight: '800', color: '#0f172a', margin: 0, letterSpacing: '-0.02em' }}>
+                        Attendance Defaulters
+                      </h3>
+                    </div>
+
+                    {filteredDefaulterList.length > 0 && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                        <button
+                          onClick={() => setShowBulkSmsConfirmModal(true)}
+                          className="admin-glass-btn admin-glass-btn-rose"
+                          title="Send SMS Notice to all listed students at once"
+                        >
+                          <Send size={15} />
+                          <span>Send SMS to All ({filteredDefaulterList.length})</span>
+                        </button>
+
+                        <button
+                          onClick={() => {
+                            const exportRows = filteredDefaulterList.map((s, i) => ({
+                              'Roll No': s.roll_no || s.rollNo || (i + 1),
+                              'Student Name': s.name,
+                              'Sem & Div': `Sem ${s.semester || '1'} ${s.division ? '(Div ' + s.division + ')' : ''}`,
+                              'Subject': s.subjectName,
+                              'Attended / Total': `${s.attendedLectures} / ${s.totalLectures}`,
+                              'Attendance %': `${s.percentage}%`,
+                              'Status': s.statusKey === 'CRITICAL' ? 'Defaulter' : 'Warning'
+                            }));
+                            const worksheet = XLSX.utils.json_to_sheet(exportRows);
+                            const workbook = XLSX.utils.book_new();
+                            XLSX.utils.book_append_sheet(workbook, worksheet, 'Defaulters List');
+                            XLSX.writeFile(workbook, `Defaulters_Report_${new Date().toISOString().split('T')[0]}.xlsx`);
+                            showToast(`Exported ${filteredDefaulterList.length} defaulters to Excel!`, 'success');
+                          }}
+                          className="admin-glass-btn admin-glass-btn-green"
+                        >
+                          <Download size={15} />
+                          <span>Export List</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '24px' }}>
@@ -14971,7 +15270,7 @@ export default function AdminDashboard({
                       <div>
                         <span style={{ fontSize: '0.9rem', color: '#64748b', fontWeight: '600', display: 'block', marginBottom: '2px', lineHeight: 1.2 }}>Total<br />Students</span>
                         <div style={{ fontSize: '2.2rem', fontWeight: '800', color: '#09355c', margin: 0, lineHeight: 1, letterSpacing: '-0.02em', fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}>
-                          {stats.totalStudents || 0}
+                          {appliedRule ? semDivFilteredList.length : (stats.totalStudents || 0)}
                         </div>
                       </div>
                     </div>
@@ -15120,44 +15419,6 @@ export default function AdminDashboard({
 
                   {/* Defaulters & Warning Students Table */}
                   <div style={{ marginTop: '24px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '10px', marginBottom: '14px' }}>
-                      {filteredDefaulterList.length > 0 && (
-                        <>
-                          <button
-                            onClick={() => setShowBulkSmsConfirmModal(true)}
-                            className="admin-glass-btn admin-glass-btn-rose"
-                            title="Send SMS Notice to all listed students at once"
-                          >
-                            <Send size={15} />
-                            <span>Send SMS to All ({filteredDefaulterList.length})</span>
-                          </button>
-
-                          <button
-                            onClick={() => {
-                              const exportRows = filteredDefaulterList.map((s, i) => ({
-                                'Roll No': s.roll_no || s.rollNo || (i + 1),
-                                'Student Name': s.name,
-                                'Sem & Div': `Sem ${s.semester || '1'} ${s.division ? '(Div ' + s.division + ')' : ''}`,
-                                'Subject': s.subjectName,
-                                'Attended / Total': `${s.attendedLectures} / ${s.totalLectures}`,
-                                'Attendance %': `${s.percentage}%`,
-                                'Status': s.statusKey === 'CRITICAL' ? 'Defaulter' : 'Warning'
-                              }));
-                              const worksheet = XLSX.utils.json_to_sheet(exportRows);
-                              const workbook = XLSX.utils.book_new();
-                              XLSX.utils.book_append_sheet(workbook, worksheet, 'Defaulters List');
-                              XLSX.writeFile(workbook, `Defaulters_Report_${new Date().toISOString().split('T')[0]}.xlsx`);
-                              showToast(`Exported ${filteredDefaulterList.length} defaulters to Excel!`, 'success');
-                            }}
-                            className="admin-glass-btn admin-glass-btn-green"
-                          >
-                            <Download size={15} />
-                            <span>Export List</span>
-                          </button>
-                        </>
-                      )}
-                    </div>
-
                     {(() => {
                       const DEFAULTER_PAGE_SIZE = 50;
                       const totalDefaulterCount = filteredDefaulterList.length;
@@ -15168,12 +15429,16 @@ export default function AdminDashboard({
 
                       return (
                         <div className="custom-table-container" style={{ border: '1px solid #e2e8f0', borderRadius: '12px', overflow: 'hidden' }}>
-                          {(blacklistRules || []).filter(r => !r.status || r.status === 'Active').length === 0 ? (
+                          {!appliedRule ? (
                             <div style={{ textAlign: 'center', padding: '40px 20px', color: '#64748b' }}>
                               <ShieldAlert size={44} color="#f59e0b" style={{ marginBottom: '10px', opacity: 0.8 }} />
-                              <h5 style={{ fontSize: '1rem', fontWeight: '700', color: '#0f172a', margin: '0 0 4px 0' }}>No Blacklist Rules Configured</h5>
+                              <h5 style={{ fontSize: '1rem', fontWeight: '700', color: '#0f172a', margin: '0 0 4px 0' }}>
+                                {blacklistRules.length === 0 ? 'No Blacklist Rules Configured' : 'No Blacklist Rule Applied'}
+                              </h5>
                               <p style={{ fontSize: '0.85rem', margin: 0, color: '#64748b' }}>
-                                Please click <strong>"Add Rules"</strong> above to set blacklist thresholds. Warning and defaulter student lists will be generated automatically.
+                                {blacklistRules.length === 0
+                                  ? <>Go to <strong>Blacklist Rules</strong> in the sidebar to add a rule, then select and apply it above.</>
+                                  : <>Please select a rule in <strong>Apply Rules</strong> above and click <strong>&quot;Apply Rule&quot;</strong> to view the matching defaulter and warning students.</>}
                               </p>
                             </div>
                           ) : totalDefaulterCount === 0 ? (
@@ -15211,9 +15476,9 @@ export default function AdminDashboard({
                                           borderRadius: '12px',
                                           fontSize: '0.82rem',
                                           fontWeight: '800',
-                                          background: s.percentage < 75 ? '#fef2f2' : '#fffbeb',
-                                          color: s.percentage < 75 ? '#dc2626' : '#d97706',
-                                          border: `1px solid ${s.percentage < 75 ? '#fca5a5' : '#fcd34d'}`
+                                          background: s.statusKey === 'CRITICAL' ? '#fef2f2' : '#fffbeb',
+                                          color: s.statusKey === 'CRITICAL' ? '#dc2626' : '#d97706',
+                                          border: `1px solid ${s.statusKey === 'CRITICAL' ? '#fca5a5' : '#fcd34d'}`
                                         }}>
                                           {s.percentage}%
                                         </span>
@@ -15234,9 +15499,9 @@ export default function AdminDashboard({
                                       <td style={{ textAlign: 'center' }}>
                                         <button
                                           onClick={() => {
-                                            const matchedRule = blacklistRules.find(r => (parseFloat(s.percentage) || 0) < r.minPercentage);
-                                            const ruleAction = matchedRule ? matchedRule.action : 'Dear Student, your attendance is below requirement. Please contact HOD immediately.';
-                                            const smsMessage = `Dear ${s.name}, your attendance is currently ${s.percentage}%, which is below the mandatory 75% requirement. Action Required: ${ruleAction}`;
+                                            const reqPct = parseFloat(s.defaulterThreshold || appliedRule?.minPercentage || 75);
+                                            const ruleAction = appliedRule?.action || 'Dear Student, your attendance is below requirement. Please contact HOD immediately.';
+                                            const smsMessage = `Dear ${s.name}, your attendance is currently ${s.percentage}%, which is below the mandatory ${reqPct}% requirement. Action Required: ${ruleAction}`;
 
                                             const newNotice = {
                                               id: 'notice_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
@@ -17355,143 +17620,26 @@ export default function AdminDashboard({
               <div style={styles.tabPanel}>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '24px', maxWidth: '1000px', margin: '0 auto', width: '100%' }}>
 
-                  {/* CARD 1: UPDATE PROFILE DETAILS */}
-                  <div className="glass-panel" style={{ padding: '30px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '14px' }}>
-                      <div style={{ background: 'rgba(59, 130, 246, 0.15)', padding: '10px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <User size={24} color="#3b82f6" />
-                      </div>
-                      <div>
-                        <h3 style={{ ...styles.cardTitle, margin: 0 }}>Admin Profile</h3>
-                        <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, marginTop: '4px' }}>Update account identity and details</p>
-                      </div>
-                    </div>
-
-                    {profileMessage.text && (
-                      <div style={{
-                        ...styles.statusAlert,
-                        ...(profileMessage.type === 'success' ? styles.statusSuccess : styles.statusDanger),
-                        marginBottom: '5px'
-                      }}>
-                        {profileMessage.text}
-                      </div>
-                    )}
-
-                    <form onSubmit={handleUpdateProfile} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                      <div style={styles.formGroup}>
-                        <label style={styles.formLabel}>Role & Status</label>
-                        <div>
-                          <span className="status-badge success" style={{ fontSize: '0.85rem', padding: '6px 12px', display: 'inline-block', fontWeight: 'bold' }}>
-                            Administrator (Active)
-                          </span>
-                        </div>
-                      </div>
-
-                      <div style={styles.formGroup}>
-                        <label style={styles.formLabel}>Full Name</label>
-                        <input
-                          type="text"
-                          className="glass-input"
-                          placeholder="Enter Admin Name"
-                          value={profileForm.name}
-                          onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
-                          required
-                        />
-                      </div>
-
-                      <div style={styles.formGroup}>
-                        <label style={styles.formLabel}>Email Address</label>
-                        <input
-                          type="email"
-                          className="glass-input"
-                          placeholder="Enter Admin Email Address"
-                          value={profileForm.email}
-                          onChange={(e) => setProfileForm({ ...profileForm, email: e.target.value.toLowerCase() })}
-                          required
-                        />
-                      </div>
-
-                      <div style={styles.formGroup}>
-                        <label style={styles.formLabel}>Mobile Number</label>
-                        <input
-                          type="tel"
-                          className="glass-input"
-                          placeholder="Enter Admin Mobile Number"
-                          value={profileForm.mobile}
-                          onChange={(e) => setProfileForm({ ...profileForm, mobile: e.target.value })}
-                        />
-                      </div>
-
-                      <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: '10px' }} disabled={profileLoading}>
-                        {profileLoading ? 'Saving Changes...' : 'Save Profile Details'}
-                      </button>
-                    </form>
-                  </div>
-
-                  {/* CARD 2: CHANGE PASSWORD */}
-                  <div className="glass-panel" style={{ padding: '30px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '14px' }}>
-                      <div style={{ background: 'rgba(147, 51, 234, 0.15)', padding: '10px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <KeyRound size={24} color="#9333ea" />
-                      </div>
-                      <div>
-                        <h3 style={{ ...styles.cardTitle, margin: 0 }}>Change Password</h3>
-                        <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, marginTop: '4px' }}>Manage security and credentials</p>
-                      </div>
-                    </div>
-
-                    {settingsMessage.text && (
-                      <div style={{
-                        ...styles.statusAlert,
-                        ...(settingsMessage.type === 'success' ? styles.statusSuccess : styles.statusDanger),
-                        marginBottom: '5px'
-                      }}>
-                        {settingsMessage.text}
-                      </div>
-                    )}
-
-                    <form onSubmit={handleChangeAdminPassword} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                      <div style={styles.formGroup}>
-                        <label style={styles.formLabel}>Current Password</label>
-                        <input
-                          type="password"
-                          className="glass-input"
-                          placeholder="Enter current password"
-                          value={changePasswordForm.currentPassword}
-                          onChange={(e) => setChangePasswordForm({ ...changePasswordForm, currentPassword: e.target.value })}
-                          required
-                        />
-                      </div>
-
-                      <div style={styles.formGroup}>
-                        <label style={styles.formLabel}>New Password</label>
-                        <input
-                          type="password"
-                          className="glass-input"
-                          placeholder="Enter new password"
-                          value={changePasswordForm.newPassword}
-                          onChange={(e) => setChangePasswordForm({ ...changePasswordForm, newPassword: e.target.value })}
-                          required
-                        />
-                      </div>
-
-                      <div style={styles.formGroup}>
-                        <label style={styles.formLabel}>Confirm New Password</label>
-                        <input
-                          type="password"
-                          className="glass-input"
-                          placeholder="Confirm new password"
-                          value={changePasswordForm.confirmPassword}
-                          onChange={(e) => setChangePasswordForm({ ...changePasswordForm, confirmPassword: e.target.value })}
-                          required
-                        />
-                      </div>
-
-                      <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: '10px' }} disabled={settingsLoading}>
-                        {settingsLoading ? 'Updating...' : 'Update Password'}
-                      </button>
-                    </form>
-                  </div>
+                  <ProfileSettingsPanel
+                    user={user}
+                    token={token}
+                    theme={theme}
+                    showToast={showToast}
+                    roleLabel="Administrator"
+                    isFaculty={false}
+                    isMobile={isMobile}
+                    styles={styles}
+                    onProfileSynced={(updatedUser, updatedToken) => {
+                      if (onUpdateUser) {
+                        onUpdateUser(updatedUser, updatedToken);
+                      } else {
+                        if (updatedUser) localStorage.setItem('attendance_user', JSON.stringify(updatedUser));
+                        if (updatedToken) localStorage.setItem('attendance_token', updatedToken);
+                      }
+                      fetchFaculties(false, updatedToken);
+                      notifyDataChanged();
+                    }}
+                  />
 
                   {/* CARD: APPEARANCE & THEME SETTINGS */}
                   {/* CARD: THEME SETTINGS (DARK / LIGHT MODE) */}

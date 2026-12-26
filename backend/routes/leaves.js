@@ -119,7 +119,7 @@ async function findLeaveRecordById(id) {
   try {
     const { data, error } = await supabase.from('leaves').select('*').eq('id', leaveId).maybeSingle();
     if (!error && data) return data;
-  } catch (e) {}
+  } catch (e) { }
   return getLocalLeaves().find(l => String(l.id) === String(id)) || null;
 }
 
@@ -403,7 +403,7 @@ router.put('/:id/status', authenticateJWT, async (req, res) => {
       if (attendanceRouter && typeof attendanceRouter.invalidateMatrixCache === 'function') {
         attendanceRouter.invalidateMatrixCache();
       }
-    } catch (cacheErr) {}
+    } catch (cacheErr) { }
     notifyChange('ATTENDANCE_CHANGED', { action: 'leave_status_updated', leaveId: id, status });
     notifyChange('DATA_CHANGED', { entity: 'leaves', action: 'leave_status_updated', leaveId: id, status });
 
@@ -452,7 +452,7 @@ router.delete('/:id', authenticateJWT, async (req, res) => {
       if (attendanceRouter && typeof attendanceRouter.invalidateMatrixCache === 'function') {
         attendanceRouter.invalidateMatrixCache();
       }
-    } catch (cacheErr) {}
+    } catch (cacheErr) { }
     notifyChange('ATTENDANCE_CHANGED', { action: 'leave_deleted', leaveId: id });
     notifyChange('DATA_CHANGED', { entity: 'leaves', action: 'leave_deleted', leaveId: id });
 

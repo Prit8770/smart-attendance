@@ -7,21 +7,25 @@ const { authenticateJWT } = require('./auth');
 const { notifyChange } = require('../syncEmitter');
 
 const rulesFilePath = path.join(__dirname, '../data/defaulter_rules.json');
+const activeRuleFilePath = path.join(__dirname, '../data/active_defaulter_rule.json');
 const dataDir = path.join(__dirname, '../data');
 if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
+}
+
+function cleanLegacyRules(parsed) {
+  if (!Array.isArray(parsed)) return [];
+  // Filter out legacy hardcoded dummy rules
+  return parsed.filter(
+    r => !(r.id === 1 && r.name === 'Engineering Theory Cutoff') && !(r.id === 2 && r.name === 'Critical Defaulter Threshold')
+  );
 }
 
 function getLocalRules() {
   if (fs.existsSync(rulesFilePath)) {
     try {
       const content = fs.readFileSync(rulesFilePath, 'utf8');
-      const parsed = JSON.parse(content);
-      if (Array.isArray(parsed)) {
-        // Filter out legacy hardcoded dummy rules
-        return parsed.filter(r => !(r.id === 1 && r.name === 'Engineering Theory Cutoff') && !(r.id === 2 && r.name === 'Critical Defaulter Threshold'));
-      }
-      return [];
+      return cleanLegacyRules(JSON.parse(content));
     } catch (e) {
       console.error('Error reading defaulter_rules.json:', e);
       return [];
@@ -38,31 +42,131 @@ function saveLocalRules(rules) {
   }
 }
 
+function getLocalActiveRuleId() {
+  if (fs.existsSync(activeRuleFilePath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(activeRuleFilePath, 'utf8'));
+      return parsed && parsed.activeRuleId !== undefined ? parsed.activeRuleId : null;
+    } catch (e) {
+      console.error('Error reading active_defaulter_rule.json:', e);
+      return null;
+    }
+  }
+  return null;
+}
+
+function saveLocalActiveRuleId(activeRuleId) {
+  try {
+    fs.writeFileSync(activeRuleFilePath, JSON.stringify({ activeRuleId: activeRuleId ?? null }, null, 2), 'utf8');
+  } catch (e) {
+    console.error('Error writing active_defaulter_rule.json:', e);
+  }
+}
+
+async function loadAllRules() {
+  try {
+    const { data, error } = await supabase
+      .from('settings')
+      .select('value')
+      .eq('key', 'defaulter_rules')
+      .maybeSingle();
+    if (!error && data && data.value) {
+      return cleanLegacyRules(JSON.parse(data.value));
+    }
+  } catch (e) {}
+  return getLocalRules();
+}
+
+async function loadActiveRuleId() {
+  try {
+    const { data, error } = await supabase
+      .from('settings')
+      .select('value')
+      .eq('key', 'active_defaulter_rule_id')
+      .maybeSingle();
+    if (!error && data && data.value !== undefined && data.value !== null) {
+      return JSON.parse(data.value);
+    }
+  } catch (e) {}
+  return getLocalActiveRuleId();
+}
+
+async function persistActiveRuleId(activeRuleId) {
+  const normalized = activeRuleId ?? null;
+  try {
+    await supabase.from('settings').upsert({
+      key: 'active_defaulter_rule_id',
+      value: JSON.stringify(normalized)
+    });
+  } catch (dbErr) {
+    console.warn('Supabase active rule save fallback:', dbErr.message);
+  }
+  saveLocalActiveRuleId(normalized);
+  return normalized;
+}
+
 // GET /api/rules - Fetch all active rules (Authenticated users)
 router.get('/', authenticateJWT, async (req, res) => {
   try {
-    // 1. Try Supabase settings table if available
-    try {
-      const { data, error } = await supabase
-        .from('settings')
-        .select('value')
-        .eq('key', 'defaulter_rules')
-        .maybeSingle();
-      if (!error && data && data.value) {
-        const parsed = JSON.parse(data.value);
-        if (Array.isArray(parsed)) {
-          const clean = parsed.filter(r => !(r.id === 1 && r.name === 'Engineering Theory Cutoff') && !(r.id === 2 && r.name === 'Critical Defaulter Threshold'));
-          return res.json(clean);
-        }
-      }
-    } catch (e) {}
-
-    // 2. Return local JSON rules (strictly empty if not added by user)
-    const local = getLocalRules();
-    return res.json(local);
+    const rules = await loadAllRules();
+    return res.json(rules);
   } catch (err) {
     console.error('Error fetching rules:', err);
     return res.status(500).json({ error: 'Failed to fetch rules.' });
+  }
+});
+
+// GET /api/rules/active - Fetch currently applied rule ID (Authenticated users)
+router.get('/active', authenticateJWT, async (req, res) => {
+  try {
+    const [rules, activeRuleId] = await Promise.all([loadAllRules(), loadActiveRuleId()]);
+    if (activeRuleId === null || activeRuleId === undefined || activeRuleId === '') {
+      return res.json({ activeRuleId: null });
+    }
+    const matched = rules.find(r => String(r.id) === String(activeRuleId));
+    return res.json({ activeRuleId: matched ? matched.id : null });
+  } catch (err) {
+    console.error('Error fetching active rule:', err);
+    return res.status(500).json({ error: 'Failed to fetch active rule.' });
+  }
+});
+
+// POST /api/rules/active - Set or clear the single applied rule (Admin only)
+router.post('/active', authenticateJWT, async (req, res) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Admin access required.' });
+  }
+
+  const { ruleId } = req.body || {};
+  try {
+    if (ruleId === null || ruleId === undefined || ruleId === '') {
+      await persistActiveRuleId(null);
+      notifyChange('DATA_CHANGED', { entity: 'rules', action: 'active', activeRuleId: null });
+      return res.json({
+        success: true,
+        message: 'Active rule cleared.',
+        activeRuleId: null
+      });
+    }
+
+    const rules = await loadAllRules();
+    const matched = rules.find(r => String(r.id) === String(ruleId));
+    if (!matched) {
+      return res.status(404).json({ error: 'Selected rule not found.' });
+    }
+
+    await persistActiveRuleId(matched.id);
+    notifyChange('DATA_CHANGED', { entity: 'rules', action: 'active', activeRuleId: matched.id });
+
+    return res.json({
+      success: true,
+      message: 'Active rule applied successfully.',
+      activeRuleId: matched.id,
+      rule: matched
+    });
+  } catch (err) {
+    console.error('Error setting active rule:', err);
+    return res.status(500).json({ error: 'Failed to set active rule.' });
   }
 });
 
@@ -78,7 +182,7 @@ router.post('/', authenticateJWT, async (req, res) => {
   }
 
   try {
-    const cleanRules = rules.filter(r => !(r.id === 1 && r.name === 'Engineering Theory Cutoff') && !(r.id === 2 && r.name === 'Critical Defaulter Threshold'));
+    const cleanRules = cleanLegacyRules(rules);
 
     // Save to Supabase settings if possible
     try {
@@ -92,6 +196,15 @@ router.post('/', authenticateJWT, async (req, res) => {
 
     // Save to local JSON
     saveLocalRules(cleanRules);
+
+    const currentActiveId = await loadActiveRuleId();
+    if (
+      currentActiveId !== null &&
+      currentActiveId !== undefined &&
+      !cleanRules.some(r => String(r.id) === String(currentActiveId))
+    ) {
+      await persistActiveRuleId(null);
+    }
 
     notifyChange('DATA_CHANGED', { entity: 'rules', count: cleanRules.length });
 
@@ -114,8 +227,8 @@ router.delete('/:id', authenticateJWT, async (req, res) => {
 
   const targetId = req.params.id;
   try {
-    const local = getLocalRules();
-    const updated = local.filter(r => String(r.id) !== String(targetId));
+    const currentRules = await loadAllRules();
+    const updated = currentRules.filter(r => String(r.id) !== String(targetId));
 
     try {
       await supabase.from('settings').upsert({
@@ -125,6 +238,11 @@ router.delete('/:id', authenticateJWT, async (req, res) => {
     } catch (e) {}
 
     saveLocalRules(updated);
+
+    const currentActiveId = await loadActiveRuleId();
+    if (currentActiveId !== null && currentActiveId !== undefined && String(currentActiveId) === String(targetId)) {
+      await persistActiveRuleId(null);
+    }
 
     notifyChange('DATA_CHANGED', { entity: 'rules', action: 'delete', targetId });
 

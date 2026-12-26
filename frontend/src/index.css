@@ -6801,3 +6801,160 @@ button.compact-date-btn {
     display: none;
   }
 }
+
+/* ==========================================================================
+   ANIMATED 6-DIGIT OTP VERIFICATION UI (.otp-v2-*)
+   ========================================================================== */
+.otp-v2-digit-input,
+.admin-main-wrapper.content-light .otp-v2-digit-input,
+.admin-main-wrapper.content-light .otp-v2-digit-input:hover,
+.admin-main-wrapper.content-light .otp-v2-digit-input:focus,
+.light-theme .otp-v2-digit-input,
+.light-theme .otp-v2-digit-input:hover,
+.light-theme .otp-v2-digit-input:focus {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  text-align: center !important;
+}
+
+@keyframes otpV2CursorBlink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+.otp-v2-cursor {
+  animation: otpV2CursorBlink 1s infinite;
+}
+
+@keyframes otpV2Shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-7px); }
+  40% { transform: translateX(7px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(5px); }
+}
+
+.otp-v2-shake {
+  animation: otpV2Shake 0.36s ease;
+}
+
+@keyframes otpV2SpinBeam {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.otp-v2-orbit-beam {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 110px;
+  height: 110px;
+  margin-top: -55px;
+  margin-left: -55px;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 235deg,
+    rgba(56, 189, 248, 0.35) 275deg,
+    #38bdf8 335deg,
+    #0284c7 355deg,
+    transparent 360deg
+  );
+  animation: otpV2SpinBeam 1.05s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes otpV2LineDraw {
+  from {
+    stroke-dasharray: 90;
+    stroke-dashoffset: 90;
+    opacity: 0.2;
+  }
+  to {
+    stroke-dasharray: 90;
+    stroke-dashoffset: 0;
+    opacity: 0.95;
+  }
+}
+
+.otp-v2-line-draw {
+  stroke-dasharray: 90;
+  stroke-dashoffset: 90;
+  opacity: 0;
+  animation: otpV2LineDraw 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.otp-v2-line-1 { animation-delay: 0.28s; }
+.otp-v2-line-2 { animation-delay: 0.52s; }
+.otp-v2-line-3 { animation-delay: 0.76s; }
+.otp-v2-line-4 { animation-delay: 1.00s; }
+
+@keyframes otpV2CheckPop {
+  0% {
+    transform: scale(0.45);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.otp-v2-check-pop {
+  animation: otpV2CheckPop 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes otpV2RingExpand {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+.otp-v2-ring-expand {
+  animation: otpV2RingExpand 0.8s ease-out forwards;
+}
+
+@keyframes otpV2ConfettiBurst {
+  0% {
+    transform: translate(0, 0) scale(0.3) rotate(0deg);
+    opacity: 1;
+  }
+  75% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate(var(--tx), var(--ty)) scale(1) rotate(220deg);
+    opacity: 0;
+  }
+}
+
+.otp-v2-confetti {
+  animation: otpV2ConfettiBurst 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes otpV2FadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.otp-v2-fade-up {
+  animation: otpV2FadeUp 0.35s ease forwards;
+}

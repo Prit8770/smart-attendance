@@ -15,7 +15,7 @@ const loadSemDeptMap = () => {
     if (fs.existsSync(semDeptFilePath)) {
       return JSON.parse(fs.readFileSync(semDeptFilePath, 'utf8'));
     }
-  } catch (e) {}
+  } catch (e) { }
   return {};
 };
 
@@ -24,7 +24,7 @@ const saveSemDeptMap = (map) => {
     const dir = path.dirname(semDeptFilePath);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(semDeptFilePath, JSON.stringify(map, null, 2), 'utf8');
-  } catch (e) {}
+  } catch (e) { }
 };
 
 const readLocalExtraSemesters = () => {
@@ -33,7 +33,7 @@ const readLocalExtraSemesters = () => {
       const parsed = JSON.parse(fs.readFileSync(extraSemFilePath, 'utf8'));
       if (Array.isArray(parsed)) return parsed;
     }
-  } catch (e) {}
+  } catch (e) { }
   return [];
 };
 
@@ -42,7 +42,7 @@ const writeLocalExtraSemesters = (list) => {
     const dir = path.dirname(extraSemFilePath);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(extraSemFilePath, JSON.stringify(list || [], null, 2), 'utf8');
-  } catch (e) {}
+  } catch (e) { }
 };
 
 const loadExtraSemesters = async () => {
@@ -61,7 +61,7 @@ const loadExtraSemesters = async () => {
         return remoteList;
       }
     }
-  } catch (e) {}
+  } catch (e) { }
   return localList;
 };
 
@@ -72,7 +72,7 @@ const saveExtraSemesters = async (list) => {
     await supabase
       .from('settings')
       .upsert({ key: EXTRA_SEMESTERS_SETTINGS_KEY, value: JSON.stringify(cleanList) }, { onConflict: 'key' });
-  } catch (e) {}
+  } catch (e) { }
   return cleanList;
 };
 
@@ -106,7 +106,7 @@ const normalizeDeptKey = (dept) => {
         }
       }
     }
-  } catch (e) {}
+  } catch (e) { }
   return clean;
 };
 
