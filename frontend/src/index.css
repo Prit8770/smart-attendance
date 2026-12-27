@@ -6958,3 +6958,25 @@ button.compact-date-btn {
 .otp-v2-fade-up {
   animation: otpV2FadeUp 0.35s ease forwards;
 }
+
+/* ==========================================================================
+   MODAL BACKGROUND SCROLL LOCK (Freeze background page while any modal is open)
+   ========================================================================== */
+.admin-main-wrapper {
+  scrollbar-gutter: stable;
+}
+
+html.modal-scroll-locked,
+body.modal-scroll-locked,
+html.profile-modal-scroll-locked,
+body.profile-modal-scroll-locked {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
+.admin-main-wrapper.modal-scroll-locked,
+html.modal-scroll-locked .admin-main-wrapper,
+html.profile-modal-scroll-locked .admin-main-wrapper {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}

@@ -2415,8 +2415,23 @@ export default function AdminDashboard({
     showAddDepartmentModal ||
     showAssignFacultyModal ||
     showAddRuleModal ||
+    deleteConfirmState?.isOpen ||
+    leaveStatusConfirm?.isOpen ||
+    showBulkSmsConfirmModal ||
+    selectedCellInfo ||
     (typeof promoteStep === 'number' && promoteStep > 0)
   );
+
+  // Lock background page & wrapper scroll whenever any Admin modal is open
+  useEffect(() => {
+    if (!isAnyAdminModalOpen) return undefined;
+    document.documentElement.classList.add('modal-scroll-locked');
+    document.body.classList.add('modal-scroll-locked');
+    return () => {
+      document.documentElement.classList.remove('modal-scroll-locked');
+      document.body.classList.remove('modal-scroll-locked');
+    };
+  }, [isAnyAdminModalOpen]);
 
   const handleApplyDefaulterFilters = () => {
     setAppliedDefaulterSem(defaulterSemFilter);
@@ -9315,7 +9330,7 @@ export default function AdminDashboard({
           </div>
         </aside>
 
-        <div className="admin-main-wrapper content-light">
+        <div className={`admin-main-wrapper content-light ${isAnyAdminModalOpen ? 'modal-scroll-locked' : ''}`.trim()}>
           <header
             className={`admin-top-header-banner ${activeTab === 'dashboard' ? 'dashboard-header-tall' : ''}`}
             style={{ background: 'linear-gradient(90deg, #003366 0%, #004080 50%, #003366 100%)' }}
@@ -11258,7 +11273,7 @@ export default function AdminDashboard({
 
                   {/* Modal Body / Form */}
                   <form onSubmit={handleAddSubjectSubmit}>
-                    <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px', background: '#ffffff', maxHeight: '70vh', overflowY: 'auto' }}>
+                    <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px', background: '#ffffff', maxHeight: '70vh', overflowY: 'auto', overscrollBehavior: 'contain' }}>
                       {/* Subject Name Input */}
                       <div>
                         <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: '700', color: '#1e293b', marginBottom: '6px' }}>
@@ -11523,7 +11538,7 @@ export default function AdminDashboard({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                zIndex: 99999,
+                zIndex: 999999,
                 padding: '16px',
                 boxSizing: 'border-box'
               }}
@@ -11534,6 +11549,9 @@ export default function AdminDashboard({
                   style={{
                     maxWidth: '480px',
                     width: '100%',
+                    maxHeight: '90vh',
+                    overflowY: 'auto',
+                    overscrollBehavior: 'contain',
                     background: '#ffffff',
                     border: '1.5px solid #cbd5e1',
                     borderRadius: '20px',
@@ -11713,7 +11731,7 @@ export default function AdminDashboard({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                zIndex: 99999,
+                zIndex: 999999,
                 padding: '16px',
                 boxSizing: 'border-box'
               }}
@@ -11724,6 +11742,9 @@ export default function AdminDashboard({
                   style={{
                     maxWidth: '480px',
                     width: '100%',
+                    maxHeight: '90vh',
+                    overflowY: 'auto',
+                    overscrollBehavior: 'contain',
                     background: '#ffffff',
                     border: '1.5px solid #cbd5e1',
                     borderRadius: '20px',
@@ -19051,7 +19072,7 @@ export default function AdminDashboard({
 
                 {/* Modal Form */}
                 <form onSubmit={handleSaveRule} style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
-                  <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px', overflowY: 'auto', flex: 1, maxHeight: '65vh' }}>
+                  <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px', overflowY: 'auto', overscrollBehavior: 'contain', flex: 1, maxHeight: '65vh' }}>
 
                     {/* Rule Name */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -19614,7 +19635,8 @@ const styles = {
     justifyContent: 'center',
     zIndex: 999999,
     padding: '16px',
-    boxSizing: 'border-box'
+    boxSizing: 'border-box',
+    overscrollBehavior: 'contain'
   },
   modalContent: {
     width: '100%',
@@ -19648,6 +19670,7 @@ const styles = {
     flexDirection: 'column',
     gap: '14px',
     overflowY: 'auto',
+    overscrollBehavior: 'contain',
     paddingRight: '6px',
     paddingBottom: '6px',
     paddingTop: '2px',

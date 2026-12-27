@@ -111,12 +111,18 @@ export default function ProfileSettingsPanel({
   }, [passwordOtpState.cooldown]);
 
   useEffect(() => {
-    if (!activeSubForm) return;
+    if (!activeSubForm) return undefined;
+    document.documentElement.classList.add('profile-modal-scroll-locked');
+    document.body.classList.add('profile-modal-scroll-locked');
     const handleEsc = (e) => {
       if (e.key === 'Escape') setActiveSubForm(null);
     };
     window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('keydown', handleEsc);
+      document.documentElement.classList.remove('profile-modal-scroll-locked');
+      document.body.classList.remove('profile-modal-scroll-locked');
+    };
   }, [activeSubForm]);
 
   const openSubForm = (mode) => {
