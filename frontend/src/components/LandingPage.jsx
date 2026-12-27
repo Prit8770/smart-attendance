@@ -796,7 +796,7 @@ const LandingPage = ({ onGetStarted }) => {
                       className="landing-feature-reveal-slot"
                       style={{
                         position: 'relative',
-                        zIndex: rawT >= 0.98 ? 1 : 12 - i,
+                        zIndex: 12 - i,
                         transform: `translate3d(${curX.toFixed(2)}px, ${curY.toFixed(2)}px, 0) scale(${curScale.toFixed(4)}) rotate(${curRot.toFixed(2)}deg)`,
                         opacity: Number(curOpacity.toFixed(3)),
                         pointerEvents: featuresScrollProgress >= 0.9 ? 'auto' : 'none',
